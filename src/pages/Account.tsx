@@ -60,8 +60,8 @@ export default function Account() {
         <div className="space-y-4">
           <Field label="Full name"><Input value={name} onChange={(e) => setName(e.target.value)} /></Field>
           <Field label="Job title"><Input value={title} onChange={(e) => setTitle(e.target.value)} /></Field>
-          <div><span className="mb-1 block text-[13px] font-semibold text-slate-600">Birthday</span>
-            <BirthdayField className="max-w-sm" month={bm} day={bd} onChange={(m, d) => { setBm(m); setBd(d); }} /></div>
+          {me?.role !== "intern" && <div><span className="mb-1 block text-[13px] font-semibold text-slate-600">Birthday</span>
+            <BirthdayField className="max-w-sm" month={bm} day={bd} onChange={(m, d) => { setBm(m); setBd(d); }} /></div>}
           <Field label="Avatar colour"><ColorPicker value={color} onChange={setColor} colors={SWATCHES} /></Field>
           <Button variant="primary" loading={busy === "profile"} disabled={!name.trim()} onClick={saveProfile}>Save profile</Button>
         </div>

@@ -114,7 +114,7 @@ function PeopleAdmin() {
                 <Avatar person={p} size={34} />
                 <div className="min-w-0">
                   <p className="truncate text-sm font-medium">{p.full_name} {self && <span className="text-xs font-normal text-slate-400">(you)</span>}</p>
-                  <p className="truncate text-xs text-slate-500">{p.job_title || "No job title"} · {p.birth_month ? `Birthday ${fmtBirthday(p)}` : "no birthday"} <span className="max-sm:hidden"> · added {fmtDate(p.created_at)}</span></p>
+                  <p className="truncate text-xs text-slate-500">{p.job_title || "No job title"}{p.role !== "intern" && <> · {p.birth_month ? `Birthday ${fmtBirthday(p)}` : "no birthday"}</>} <span className="max-sm:hidden"> · added {fmtDate(p.created_at)}</span></p>
                 </div>
               </div>
               <span className="font-mono text-sm text-slate-600">{p.username}</span>
@@ -247,8 +247,8 @@ function EditPersonModal({ person, onClose }: { person: Profile | null; onClose:
       <div className="space-y-4">
         <Field label="Full name"><Input value={name} onChange={(e) => setName(e.target.value)} /></Field>
         <Field label="Job title"><Input value={title} onChange={(e) => setTitle(e.target.value)} /></Field>
-        <div><span className="mb-1 block text-[13px] font-semibold text-slate-600">Birthday</span>
-          <BirthdayField month={bm} day={bd} onChange={(m, d) => { setBm(m); setBd(d); }} /></div>
+        {person.role !== "intern" && <div><span className="mb-1 block text-[13px] font-semibold text-slate-600">Birthday</span>
+          <BirthdayField month={bm} day={bd} onChange={(m, d) => { setBm(m); setBd(d); }} /></div>}
         <Field label="Avatar colour"><ColorPicker value={color} onChange={setColor} colors={SWATCHES} /></Field>
       </div>
     </Modal>

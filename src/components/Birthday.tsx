@@ -21,7 +21,7 @@ export function BirthdayPrompt() {
   const [bd, setBd] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [hidden, setHidden] = useState(false);
-  if (!me || me.birthday_asked || me.must_change_password || hidden) return null;
+  if (!me || me.role === "intern" || me.birthday_asked || me.must_change_password || hidden) return null;
 
   async function save(skip: boolean) {
     const be = skip ? "" : birthdayError(bm, bd);

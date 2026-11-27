@@ -19,7 +19,7 @@ export default function Birthdays() {
   const [replay, setReplay] = useState(false);
   const today = new Date();
 
-  const people = useMemo(() => store.profiles.filter((p) => p.is_active && p.birth_month && p.birth_day), [store.profiles]);
+  const people = useMemo(() => store.profiles.filter((p) => p.is_active && p.role !== "intern" && p.birth_month && p.birth_day), [store.profiles]);
   const byDay = useMemo(() => {
     const m = new Map<number, Profile[]>();
     for (const p of people) {
@@ -32,7 +32,7 @@ export default function Birthdays() {
     .map((p) => ({ p, d: nextBirthday(p, today)! }))
     .sort((a, b) => a.d.getTime() - b.d.getTime())
     .slice(0, 8), [people]); // eslint-disable-line react-hooks/exhaustive-deps
-  const missing = store.profiles.filter((p) => p.is_active && !p.birth_month).length;
+  const missing = store.profiles.filter((p) => p.is_active && p.role !== "intern" && !p.birth_month).length;
 
   if (!store.ready) return <Spinner />;
   const first = startOfMonth(month);

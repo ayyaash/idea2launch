@@ -64,11 +64,11 @@ export default function SetPassword() {
             <input autoComplete="organization-title" value={title} onChange={(e) => setTitle(e.target.value)}
               placeholder="e.g. R&D Engineer" className={field} />
           </label>
-          <div>
+          {me?.role !== "intern" && <div>
             <span className="mb-1 block text-sm font-medium text-slate-700">Your birthday <span className="font-normal text-slate-400">(optional)</span></span>
             <BirthdayField plain={field} month={bm} day={bd} onChange={(m, d) => { setBm(m); setBd(d); }} />
             <span className="mt-1 block text-xs text-slate-500">Only the day and month, so the team can celebrate it. No year needed.</span>
-          </div>
+          </div>}
           <label className="block">
             <span className="mb-1 block text-sm font-medium text-slate-700">New password</span>
             <input type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} required className={field} />
