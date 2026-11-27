@@ -26,8 +26,9 @@ export function Layout() {
   useEffect(() => {
     if (!menu) return;
     const f = (e: MouseEvent) => { if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenu(false); };
-    document.addEventListener("mousedown", f);
-    return () => document.removeEventListener("mousedown", f);
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape") setMenu(false); };
+    document.addEventListener("mousedown", f); document.addEventListener("keydown", k);
+    return () => { document.removeEventListener("mousedown", f); document.removeEventListener("keydown", k); };
   }, [menu]);
 
   const links = [

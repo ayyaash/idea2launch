@@ -181,3 +181,7 @@ button, a, input, select, textarea { transition-property: color, background-colo
   .bday-balloon, .bday-confetti { animation: none; display: none; }
   .bday-pop { animation: none; }
 }
+
+/* horizontal strips (tabs, action rows) scroll by swipe without a visible bar */
+.no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }

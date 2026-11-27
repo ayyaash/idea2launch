@@ -30,11 +30,11 @@ export function SearchBox() {
   return (
     <div className="relative max-w-md" ref={box}>
       <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400" />
-      <input value={q} onChange={(e) => { setQ(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)}
+      <input value={q} onChange={(e) => { setQ(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)} onKeyDown={(e) => { if (e.key === "Escape") { setOpen(false); e.currentTarget.blur(); } }}
         placeholder="Search projects and tasks" aria-label="Search"
         className="h-9 w-full rounded-lg bg-slate-100 pr-3 pl-9 text-sm placeholder:text-slate-500 focus:bg-white focus:ring-2 focus:ring-brand-500 focus:outline-none" />
       {open && q.trim().length >= 2 && (
-        <div className="absolute z-50 mt-2 w-full overflow-hidden rounded-xl bg-white py-1 shadow-xl ring-1 ring-line">
+        <div className="absolute z-50 mt-2 w-full overflow-hidden max-sm:fixed max-sm:inset-x-3 max-sm:top-14 max-sm:w-auto rounded-xl bg-white py-1 shadow-xl ring-1 ring-line">
           {results.p.length + results.t.length === 0 && <p className="px-4 py-3 text-sm text-slate-500">No matches</p>}
           {results.p.map((p) => (
             <button key={p.id} onClick={() => go(`/projects/${p.id}`)} className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm hover:bg-slate-50">

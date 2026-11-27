@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { addDays, differenceInCalendarDays, eachWeekOfInterval, format, max as maxDate, min as minDate, startOfDay } from "date-fns";
-import { List, KanbanSquare, GanttChart, Users, Pencil, Trash2, Download, ArrowLeft, CalendarRange, X, Lock, ChevronRight, Copy as CopyIcon, GripVertical, Upload, Plus } from "lucide-react";
+import { List, KanbanSquare, GanttChart, Users, Pencil, Trash2, Download, ArrowLeft, CalendarRange, X, Lock, ChevronRight, Copy as CopyIcon, GripVertical, Upload, Plus, ChevronDown } from "lucide-react";
 import { useStore } from "../lib/store";
 import { useAuth } from "../lib/auth";
 import { supabase } from "../lib/supabase";
@@ -89,12 +89,14 @@ export default function ProjectPage() {
           <h1 className="mt-1 text-xl font-bold tracking-tight text-ink sm:text-2xl">{project.name}</h1>
           <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-slate-600">
             {canManage ? (
-              <span className={cx("inline-flex items-center rounded-full pl-2.5", PROJECT_STATUS_STYLE[project.status])}>
-                <Select aria-label="Project status" value={project.status} className="field-quiet h-7 w-auto rounded-full py-0 pl-1 text-[12.5px] font-semibold text-current hover:bg-transparent hover:ring-transparent focus:bg-transparent"
+              <label className={cx("relative inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full pr-2 pl-2.5 text-[12.5px] font-semibold focus-within:ring-2 focus-within:ring-navy-400", PROJECT_STATUS_STYLE[project.status])}>
+                {PROJECT_STATUS_LABEL[project.status]}
+                <ChevronDown className="size-3.5 opacity-70" />
+                <select aria-label="Project status" value={project.status} className="absolute inset-0 cursor-pointer appearance-none opacity-0"
                   onChange={(e) => store.patchProject(project.id, { status: e.target.value as ProjectStatus })}>
                   {PROJECT_STATUSES.map((s) => <option key={s} value={s}>{PROJECT_STATUS_LABEL[s]}</option>)}
-                </Select>
-              </span>
+                </select>
+              </label>
             ) : <StatusText s={project.status} />}
             <span className="flex items-center gap-1.5"><Avatar person={lead} size={22} />{lead ? `Lead: ${lead.full_name}` : "No lead"}</span>
             <span className="flex items-center gap-1.5"><CalendarRange className="size-4 text-slate-400" />{fmtDate(project.start_date) || "?"} – {fmtDate(project.end_date) || "open"}</span>
@@ -106,10 +108,10 @@ export default function ProjectPage() {
           {project.description && <p className="mt-3 max-w-3xl text-sm whitespace-pre-wrap text-slate-600">{project.description}</p>}
         </div>
         <div className="flex gap-2">
-          {canAdd && <Button icon={<Upload className="size-4" />} onClick={() => setImportOpen(true)}>Import</Button>}
-          <Button icon={<Download className="size-4" />} onClick={() => exportToExcel(`${project.code}.xlsx`, [project], allTasks, store)}>Excel</Button>
-          {canContribute(me) && <Button icon={<CopyIcon className="size-4" />} onClick={() => setCopyOpen(true)}>Copy</Button>}
-          {canManage && <Button icon={<Pencil className="size-4" />} onClick={() => setEditOpen(true)}>Edit</Button>}
+          {canAdd && <Button title="Import tasks" icon={<Upload className="size-4" />} onClick={() => setImportOpen(true)}><span className="max-sm:sr-only">Import</span></Button>}
+          <Button title="Download as Excel" icon={<Download className="size-4" />} onClick={() => exportToExcel(`${project.code}.xlsx`, [project], allTasks, store)}><span className="max-sm:sr-only">Excel</span></Button>
+          {canContribute(me) && <Button title="Copy project" icon={<CopyIcon className="size-4" />} onClick={() => setCopyOpen(true)}><span className="max-sm:sr-only">Copy</span></Button>}
+          {canManage && <Button title="Edit project" icon={<Pencil className="size-4" />} onClick={() => setEditOpen(true)}><span className="max-sm:sr-only">Edit</span></Button>}
           {isManager(me) && <IconButton label="Delete project" onClick={del} className="size-9 bg-white shadow-card ring-1 ring-line hover:text-red-600"><Trash2 className="size-4" /></IconButton>}
         </div>
       </div>

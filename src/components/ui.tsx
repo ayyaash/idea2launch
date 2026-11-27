@@ -86,7 +86,7 @@ export function Avatar({ person, size = 28, ring }: { person?: Profile | null; s
     <span title={name}
       className={cx("inline-flex shrink-0 items-center justify-center rounded-full font-semibold text-on-accent select-none", ring && "ring-2 ring-white",
         !person && "bg-slate-200 text-slate-400")}
-      style={{ width: size, height: size, fontSize: Math.max(10, size * 0.38), background: person ? person.color : undefined }}>
+      style={{ width: size, height: size, fontSize: size < 24 ? size * 0.4 : Math.max(10, size * 0.38), letterSpacing: size < 24 ? "-0.02em" : undefined, background: person ? person.color : undefined }}>
       {person ? initials(name) : "–"}
     </span>
   );
@@ -95,8 +95,8 @@ export function Avatar({ person, size = 28, ring }: { person?: Profile | null; s
 export function AvatarStack({ people, max = 4, size = 24 }: { people: (Profile | undefined)[]; max?: number; size?: number }) {
   const list = people.filter(Boolean) as Profile[];
   return (
-    <span className="flex -space-x-1.5">
-      {list.slice(0, max).map((p) => <Avatar key={p.id} person={p} size={size} ring />)}
+    <span className="flex -space-x-1">
+      {list.slice(0, max).map((p, i) => <span key={p.id} className="relative inline-flex rounded-full" style={{ zIndex: max - i }}><Avatar person={p} size={size} ring /></span>)}
       {list.length > max && (
         <span className="inline-flex items-center justify-center rounded-full bg-slate-100 text-[10px] font-semibold text-slate-600 ring-2 ring-white"
           style={{ width: size, height: size }}>+{list.length - max}</span>
@@ -167,12 +167,12 @@ export function Card({ className, children }: { className?: string; children: Re
 
 export function Tabs<T extends string>({ value, onChange, tabs }: { value: T; onChange: (v: T) => void; tabs: { id: T; label: string; icon?: ReactNode }[] }) {
   return (
-    <div className="flex gap-1 overflow-x-auto border-b border-line" role="tablist">
+    <div className="no-scrollbar flex max-w-full min-w-0 gap-1 overflow-x-auto overflow-y-hidden shadow-[inset_0_-1px_0_var(--color-line)]" role="tablist">
       {tabs.map((t) => (
         <button key={t.id} role="tab" aria-selected={value === t.id} onClick={() => onChange(t.id)}
-          className={cx("-mb-px flex items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-semibold",
+          className={cx("flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-2 py-2.5 text-sm font-semibold sm:px-3",
             value === t.id ? "border-brand-500 text-ink" : "border-transparent text-slate-500 hover:text-slate-800")}>
-          {t.icon}{t.label}
+          {t.icon && <span className="max-sm:hidden">{t.icon}</span>}{t.label}
         </button>
       ))}
     </div>

@@ -245,7 +245,7 @@ function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => void })
             <Input type="date" aria-label="Due date" value={task.due_date ?? ""} disabled={!canEdit} className="field-quiet max-w-44"
               min={(task.start_date ?? parent?.start_date) ?? undefined} max={parent?.due_date ?? undefined}
               onChange={(e) => setDate("due_date", e.target.value || null)} />
-            <DueBadge task={task} />
+            <DueBadge task={task} alertsOnly />
           </dd>
           {parent && (parent.start_date || parent.due_date) && (
             <dd className="col-start-2 px-2 text-xs text-slate-500">
@@ -386,9 +386,9 @@ function Section({ title, icon, children }: { title: string; icon?: React.ReactN
   );
 }
 
-export function DueBadge({ task }: { task: Task }) {
+export function DueBadge({ task, alertsOnly }: { task: Task; alertsOnly?: boolean }) {
   const d = dueLabel(task.due_date, task.status === "done");
-  if (!d) return null;
+  if (!d || (alertsOnly && d.tone !== "late" && d.tone !== "soon")) return null;
   return (
     <span className={cx("text-xs font-semibold whitespace-nowrap", d.tone === "late" ? "inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-red-700 before:size-1.5 before:rounded-full before:bg-current" : d.tone === "soon" ? "text-cta" : "text-slate-500")}>
       {d.text}

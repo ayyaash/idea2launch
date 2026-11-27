@@ -165,7 +165,7 @@ export default function Workload() {
           </Filter>
           <Filter label="Count tasks where they are">
             <Select aria-label="Count tasks where they are" value={f.countAs} onChange={(e) => set("countAs", e.target.value as CountAs)}>
-              <option value="both">Owner or collaborator</option>
+              <option value="both">Either</option>
               <option value="owner">Owner only</option>
               <option value="collab">Collaborator only</option>
             </Select>

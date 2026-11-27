@@ -47,7 +47,7 @@ export default function SetPassword() {
   return (
     <div className="flex min-h-full items-center justify-center bg-gradient-to-br from-[#041a3e] via-[#072a62] to-[#0d3270] p-4">
       <div className="w-full max-w-sm rounded-2xl bg-white p-7 shadow-2xl">
-        <img src="/logo.png" alt="Idea2Launch" className="mx-auto mb-5 h-16 w-auto" />
+        <img src="/logo.png" alt="Idea2Launch" className="mx-auto mb-5 h-16 w-auto dark:rounded-2xl dark:bg-[#fff] dark:px-3 dark:py-1.5 dark:h-20" />
         <h1 className="text-lg font-semibold text-navy-900">Set up your account</h1>
         <p className="mt-1 mb-5 text-sm text-slate-600">
           Welcome, {me?.username}. Tell us your name and choose your own password. Your admin won't know it.

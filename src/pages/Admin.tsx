@@ -113,7 +113,7 @@ function PeopleAdmin() {
                 <Avatar person={p} size={34} />
                 <div className="min-w-0">
                   <p className="truncate text-sm font-medium">{p.full_name} {self && <span className="text-xs font-normal text-slate-400">(you)</span>}</p>
-                  <p className="truncate text-xs text-slate-500">{p.job_title || "No job title"} · {p.birth_month ? `🎂 ${fmtBirthday(p)}` : "no birthday"} · added {fmtDate(p.created_at)}</p>
+                  <p className="truncate text-xs text-slate-500">{p.job_title || "No job title"} · {p.birth_month ? `🎂 ${fmtBirthday(p)}` : "no birthday"} <span className="max-sm:hidden"> · added {fmtDate(p.created_at)}</span></p>
                 </div>
               </div>
               <span className="font-mono text-sm text-slate-600">{p.username}</span>

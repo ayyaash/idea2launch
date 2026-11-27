@@ -56,9 +56,9 @@ export default function Birthdays() {
         </>} />
 
       {celebrating.length > 0 && (
-        <div className="mb-4 flex flex-wrap items-center gap-3 rounded-2xl bg-pink-500/10 px-4 py-3 ring-1 ring-pink-500/30">
-          <PartyPopper className="size-5 text-pink-500" />
-          <p className="text-sm text-ink">
+        <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl bg-pink-500/10 px-4 py-3 ring-1 ring-pink-500/30">
+          <PartyPopper className="size-5 shrink-0 text-pink-500" />
+          <p className="min-w-0 flex-1 text-sm text-ink">
             <span className="font-semibold">Birthday week: </span>
             {celebrating.map((p) => `${p.full_name} (${fmtBirthday(p)})`).join(", ")}
           </p>

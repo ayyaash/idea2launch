@@ -68,7 +68,7 @@ export default function Projects() {
           <option value="none">No category</option>
         </Select>
         <Select aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value as typeof status)}>
-          <option value="open">Open (not finished)</option>
+          <option value="open">Open projects</option>
           <option value="">All statuses</option>
           {PROJECT_STATUSES.map((s) => <option key={s} value={s}>{PROJECT_STATUS_LABEL[s]}</option>)}
         </Select>
@@ -96,14 +96,14 @@ export default function Projects() {
               const team = [...store.membersOf(p.id)].map((id) => store.profileById.get(id));
               return (
                 <li key={p.id} className="border-b border-line-soft last:border-0">
-                  <Link to={`/projects/${p.id}`} className="grid gap-x-3 gap-y-1 px-4 py-3 hover:bg-slate-50 lg:grid-cols-[110px_minmax(0,1fr)_150px_170px_110px_150px_110px] lg:items-center">
+                  <Link to={`/projects/${p.id}`} className="grid gap-x-3 gap-y-1 px-4 py-3 hover:bg-slate-50 lg:grid-cols-[110px_minmax(0,1fr)_170px_160px_110px_140px_110px] lg:items-center">
                     <span className="font-mono text-xs text-slate-500">{p.code}</span>
                     <span className="min-w-0">
                       <span className="flex min-w-0 items-center gap-2"><span className="truncate font-medium text-ink">{p.name}</span><ApprovalPill project={p} /></span>
-                      <span className="mt-0.5 flex items-center gap-2"><AvatarStack people={team} size={20} max={5} /></span>
+                      <span className="mt-0.5 flex items-center gap-2"><AvatarStack people={team} size={22} max={5} /></span>
                     </span>
-                    <span className="flex items-center gap-1.5 text-sm text-slate-600">
-                      {cat ? <><span className="size-2.5 rounded-full" style={{ background: cat.color }} />{cat.name}</> : <span className="text-slate-400">–</span>}
+                    <span className="flex min-w-0 items-center gap-1.5 text-sm text-slate-600">
+                      {cat ? <><span className="size-2.5 shrink-0 rounded-full" style={{ background: cat.color }} /><span className="truncate" title={cat.name}>{cat.name}</span></> : <span className="text-slate-400">–</span>}
                     </span>
                     <span className="flex min-w-0 items-center gap-2 text-sm text-slate-600">
                       <Avatar person={lead} size={22} /><span className="truncate">{lead?.full_name ?? "No lead"}</span>

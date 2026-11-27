@@ -23,7 +23,7 @@ export default function Login() {
   return (
     <div className="flex min-h-full items-center justify-center bg-gradient-to-br from-[#041a3e] via-[#072a62] to-[#0d3270] p-4">
       <div className="w-full max-w-sm rounded-2xl bg-white p-7 shadow-2xl">
-        <img src="/logo.png" alt="Idea2Launch" className="mx-auto mb-6 h-20 w-auto" />
+        <img src="/logo.png" alt="Idea2Launch" className="mx-auto mb-6 h-20 w-auto dark:rounded-2xl dark:bg-[#fff] dark:px-4 dark:py-2 dark:h-24" />
         {!isConfigured && (
           <p className="mb-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900 ring-1 ring-amber-200">
             The app isn't connected to its database yet. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY (see SETUP.md).

@@ -87,8 +87,17 @@ export default function Dashboard() {
   useEffect(() => setMore(0), [year]);
   const win = scrollWindow(yearProjects, store.tasks, year, more);
   // Near the right edge, add another year so the timeline keeps going.
+  // Which part of the track (0..1) is on screen, so bars scrolled out of view can leave a hint.
+  const [seen, setSeen] = useState({ l: 0, r: 1 });
+  const measureSeen = () => {
+    const el = scroller.current; if (!el) return;
+    const w = el.scrollWidth - PROJECT_COL; if (w <= 0) return;
+    const l = el.scrollLeft / w, r = (el.scrollLeft + el.clientWidth - PROJECT_COL) / w;
+    setSeen((o) => (Math.abs(o.l - l) < 0.002 && Math.abs(o.r - r) < 0.002 ? o : { l, r }));
+  };
   const onTimelineScroll = () => {
     const el = scroller.current; if (!el) return;
+    measureSeen();
     if (el.scrollLeft + el.clientWidth > el.scrollWidth - monthPx() * span && more < 120) setMore((m) => m + 12);
   };
   const monthPx = () => { const el = scroller.current; return el ? (el.clientWidth - PROJECT_COL) / span : 0; };
@@ -103,7 +112,7 @@ export default function Dashboard() {
   useEffect(() => {
     const now0 = new Date();
     const target = year === now0.getFullYear() && now0 >= fit.start ? new Date(now0.getFullYear(), now0.getMonth() - 1, 1) : fit.start;
-    requestAnimationFrame(() => scrollToMonth(target < fit.start ? fit.start : target, false));
+    requestAnimationFrame(() => { scrollToMonth(target < fit.start ? fit.start : target, false); requestAnimationFrame(measureSeen); });
   // eslint-disable-next-line react-hooks/exhaustive-deps -- re-place only when the year, zoom or span changes
   }, [firstKey, yearProjects.length > 0]);
   // A mouse wheel over the month header scrolls through time.
@@ -234,7 +243,7 @@ export default function Dashboard() {
                       <span className="font-semibold text-slate-400">{g.projects.length}</span>
                     </button>
                     </div>
-                    {!folded.has(g.id) && g.projects.map((p) => <TimelineRow key={p.id} p={p} win={win} todayPos={todayPos} tasks={store.tasks} onOpen={() => nav(`/projects/${p.id}`)} />)}
+                    {!folded.has(g.id) && g.projects.map((p) => <TimelineRow key={p.id} p={p} win={win} seen={seen} todayPos={todayPos} tasks={store.tasks} onOpen={() => nav(`/projects/${p.id}`)} />)}
                   </div>
                 ))}
               </div>
@@ -308,9 +317,11 @@ function Kpi({ icon, label, value, tone, onClick, active }: { icon: React.ReactN
   );
 }
 
-function TimelineRow({ p, win, todayPos, tasks, onOpen }: { p: Project; win: Window; todayPos: number | null; tasks: Task[]; onOpen: () => void }) {
+function TimelineRow({ p, win, seen, todayPos, tasks, onOpen }: { p: Project; win: Window; seen: { l: number; r: number }; todayPos: number | null; tasks: Task[]; onOpen: () => void }) {
   const store = useStore();
   const bar = windowBar(p, win);
+  // a bar that exists but is scrolled out of view gets the same hint as one outside the range
+  const offscreen = bar.outside ? bar.outside : bar.left + bar.width < seen.l ? "before" : bar.left > seen.r ? "after" : null;
   const prog = progressOf(p.id, tasks);
   const lead = p.lead_id ? store.profileById.get(p.lead_id) : undefined;
   const color = PROJECT_STATUS_BAR[p.status];
@@ -325,19 +336,23 @@ function TimelineRow({ p, win, todayPos, tasks, onOpen }: { p: Project; win: Win
           </span>
         </span>
       </button>
-      <div className="relative">
+      <div className="relative flex min-h-12">
         <div className="absolute inset-0 grid" style={{ gridTemplateColumns: `repeat(${win.months.length}, minmax(0, 1fr))` }}>{win.months.map((m) => <div key={m.toISOString()} className={cx("border-l", m.getMonth() === 0 ? "border-slate-300" : "border-line-soft")} />)}</div>
         {todayPos !== null && <div className="absolute inset-y-0 w-0.5 bg-brand-500" style={{ left: `${todayPos * 100}%` }} aria-hidden />}
-        {bar.outside ? (
-          <button onClick={onOpen} className={cx("absolute inset-y-0 flex items-center px-2 text-[11px] text-slate-400 hover:text-brand-600", bar.outside === "before" ? "left-0" : "right-0")}>
-            {bar.outside === "before" ? `← ${p.code} ended ${fmtShort(p.end_date)}` : `${p.code} starts ${fmtShort(p.start_date)} →`}
+        {offscreen && (
+          <button onClick={onOpen} style={offscreen === "before" ? { left: PROJECT_COL } : undefined}
+            className={cx("sticky top-0 z-[1] flex h-12 items-center gap-1 self-center px-3 text-[11.5px] font-medium whitespace-nowrap text-slate-500 hover:text-navy-700", offscreen === "after" && "right-0 ml-auto")}>
+            {offscreen === "before"
+              ? <><ChevronLeft className="size-3.5" />{p.end_date ? `Ended ${fmtShort(p.end_date)}` : "Earlier"} · {PROJECT_STATUS_LABEL[p.status]}</>
+              : <>{p.start_date ? `Starts ${fmtShort(p.start_date)}` : "Later"} · {PROJECT_STATUS_LABEL[p.status]}<ChevronRight className="size-3.5" /></>}
           </button>
-        ) : (
+        )}
+        {bar.outside ? null : (
         <button onClick={onOpen} title={`${p.name}: ${fmtShort(p.start_date) || "?"} – ${fmtShort(p.end_date) || "open"} · ${PROJECT_STATUS_LABEL[p.status]} · ${prog.done}/${prog.total} tasks done`}
-          className={cx("absolute top-1/2 h-7 -translate-y-1/2 overflow-hidden text-left transition-[filter] hover:brightness-95", bar.openStart ? "rounded-l-none" : "rounded-l-lg", bar.openEnd ? "rounded-r-none" : "rounded-r-lg")}
+          className={cx("absolute top-1/2 h-7 -translate-y-1/2 overflow-clip text-left transition-[filter] hover:brightness-95", bar.openStart ? "rounded-l-none" : "rounded-l-lg", bar.openEnd ? "rounded-r-none" : "rounded-r-lg")}
           style={{ left: `${bar.left * 100}%`, width: `${bar.width * 100}%`, background: `${color}24` }}>
           <span className="absolute inset-y-0 left-0" style={{ width: `${prog.pct}%`, background: `${color}55` }} />
-          <span className="relative block truncate px-2.5 text-[11.5px] leading-7 font-semibold" style={{ color: `color-mix(in srgb, ${color} 70%, var(--color-ink))` }}>{PROJECT_STATUS_LABEL[p.status]} · {prog.pct}%</span>
+          <span className="sticky block w-fit max-w-full truncate px-2.5 text-[11.5px] leading-7 font-semibold" style={{ left: PROJECT_COL, color: `color-mix(in srgb, ${color} 70%, var(--color-ink))` }}>{PROJECT_STATUS_LABEL[p.status]} · {prog.pct}%</span>
         </button>
         )}
       </div>
