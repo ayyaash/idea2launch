@@ -16,7 +16,7 @@ import { DueBadge } from "../components/TaskPanel";
 
 /** How many months fit in the visible part of the timeline (the rest scrolls). */
 type Span = 3 | 6 | 12;
-const PROJECT_COL = typeof window !== "undefined" && window.innerWidth < 640 ? 150 : 200;
+const PROJECT_COL = typeof window !== "undefined" && window.innerWidth < 640 ? 170 : 270;
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -100,7 +100,8 @@ export default function Dashboard() {
     measureSeen();
     if (el.scrollLeft + el.clientWidth > el.scrollWidth - monthPx() * span && more < 120) setMore((m) => m + 12);
   };
-  const monthPx = () => { const el = scroller.current; return el ? (el.clientWidth - PROJECT_COL) / span : 0; };
+  // real month width (on phones the track has a minimum width, so it can be wider than the screen / span)
+  const monthPx = () => { const el = scroller.current; return el ? (el.scrollWidth - PROJECT_COL) / win.months.length : 0; };
   const scrollToMonth = (d: Date, smooth = true) => {
     const el = scroller.current; if (!el) return;
     const i = (d.getFullYear() - win.start.getFullYear()) * 12 + d.getMonth() - win.start.getMonth();
@@ -330,7 +331,7 @@ function TimelineRow({ p, win, seen, todayPos, tasks, onOpen }: { p: Project; wi
       <button onClick={onOpen} className="sticky left-0 z-10 flex min-w-0 items-center gap-2.5 bg-white px-4 py-2.5 text-left group-hover:bg-slate-50">
         <span className="hidden sm:block"><Avatar person={lead} size={26} /></span>
         <span className="min-w-0">
-          <span className="block truncate text-[13.5px] font-semibold text-ink group-hover:text-navy-700">{p.name}</span>
+          <span title={p.name} className="block text-[13.5px] leading-snug font-semibold break-words text-ink group-hover:text-navy-700">{p.name}</span>
           <span className="flex items-center gap-1.5 text-xs text-slate-500">
             <span className="font-mono text-[11px]">{p.code}</span>·<span>{prog.pct}%</span>
           </span>
