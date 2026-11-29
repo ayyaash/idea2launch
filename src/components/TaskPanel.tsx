@@ -12,7 +12,7 @@ import {
 import { canApprove, canDeleteTask, canEditProject, canContribute, internOnTask, isManager } from "../lib/perms";
 import { addDays, differenceInCalendarDays, format, parseISO } from "date-fns";
 import type { Attachment, Comment, Task, TaskStatus } from "../lib/types";
-import { Avatar, Button, IconButton, Input, Select, Textarea, cx, useConfirm } from "./ui";
+import { Avatar, Button, IconButton, Input, Select, Textarea, cx, useConfirm, useWeekendCheck } from "./ui";
 import { OwnerQuickPick, PeoplePicker, PersonChip } from "./pickers";
 import { useToast } from "./Toast";
 import { CopyTaskModal } from "./CopyTaskModal";
@@ -126,13 +126,15 @@ function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => void })
   const done = task.status === "done";
 
   const patch = (p: Partial<Task>) => store.patchTask(task.id, p);
+  const weekendOk = useWeekendCheck();
 
   /** Subtask dates must stay inside the main task's dates. */
-  function setDate(key: "start_date" | "due_date", v: string | null) {
+  async function setDate(key: "start_date" | "due_date", v: string | null) {
     if (v && parent) {
       if (parent.start_date && v < parent.start_date) { toast.error(`A subtask can't start before its main task (${fmtDate(parent.start_date, "d MMM yyyy")}).`); return; }
       if (parent.due_date && v > parent.due_date) { toast.error(`A subtask can't end after its main task (${fmtDate(parent.due_date, "d MMM yyyy")}).`); return; }
     }
+    if (!(await weekendOk(v, key === "start_date" ? "The start date" : "The due date"))) return;
     patch({ [key]: v });
   }
 

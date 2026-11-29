@@ -3,7 +3,7 @@ import { CheckCircle2, Circle, ChevronRight, Lock, ListTree } from "lucide-react
 import { useStore } from "../lib/store";
 import { PRIORITIES, PRIORITY_LABEL, PRIORITY_MARK, PRIORITY_STYLE, TASK_STATUSES, TASK_STATUS_LABEL, TASK_STATUS_STYLE, dueLabel, fmtDate, fmtRange, fmtShort } from "../lib/format";
 import type { Task } from "../lib/types";
-import { Input, Pill, cx } from "./ui";
+import { Input, Pill, cx, useWeekendCheck } from "./ui";
 import { DueBadge, useOpenTask, useStatusChange } from "./TaskPanel";
 import { OwnerQuickPick, QuickOption, QuickPopover } from "./pickers";
 import { useToast } from "./Toast";
@@ -27,8 +27,9 @@ export function TaskRow({ task, canEdit, showProject, depth = 0, expanded, onTog
   const toast = useToast();
   const { me } = useAuth();
   const canStatus = canEdit || internOnTask(me, task, store.collaborators.filter((c) => c.task_id === task.id).map((c) => c.user_id));
+  const weekendOk = useWeekendCheck();
   const mainTask = task.parent_id ? store.taskById.get(task.parent_id) : undefined;
-  function setDate(key: "start_date" | "due_date", v: string | null) {
+  async function setDate(key: "start_date" | "due_date", v: string | null) {
     if (v && mainTask) {
       if (mainTask.start_date && v < mainTask.start_date) { toast.error(`A subtask can't start before its main task (${fmtDate(mainTask.start_date, "d MMM yyyy")}).`); return; }
       if (mainTask.due_date && v > mainTask.due_date) { toast.error(`A subtask can't end after its main task (${fmtDate(mainTask.due_date, "d MMM yyyy")}).`); return; }
@@ -36,6 +37,7 @@ export function TaskRow({ task, canEdit, showProject, depth = 0, expanded, onTog
     const start = key === "start_date" ? v : task.start_date;
     const due = key === "due_date" ? v : task.due_date;
     if (start && due && due < start) { toast.error("The due date can't be before the start date."); return; }
+    if (!(await weekendOk(v, key === "start_date" ? "The start date" : "The due date"))) return;
     store.patchTask(task.id, { [key]: v });
   }
   const parent = task.parent_id && showProject ? store.taskById.get(task.parent_id) : undefined;

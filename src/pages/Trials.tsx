@@ -7,7 +7,7 @@ import { supabase, errorText } from "../lib/supabase";
 import { canApprove, canContribute } from "../lib/perms";
 import { fmtDate } from "../lib/format";
 import type { Profile } from "../lib/types";
-import { Avatar, Button, Card, EmptyState, Field, Input, Modal, PageHeader, Select, Spinner, Textarea, cx, useConfirm } from "../components/ui";
+import { Avatar, Button, Card, EmptyState, Field, Input, Modal, PageHeader, Select, Spinner, Textarea, cx, useConfirm, useWeekendCheck } from "../components/ui";
 import { PersonSelect } from "../components/pickers";
 import { useToast } from "../components/Toast";
 
@@ -267,6 +267,8 @@ function TrialForm({ trial, month, moulds, internNames, onClose, onSaved }: { tr
     feedback: trial?.feedback ?? "",
   });
   const [busy, setBusy] = useState(false);
+  const weekendOk = useWeekendCheck();
+  const setDay = async (k: "request_date" | "planned_date" | "actual_date", v: string, what: string) => { if (await weekendOk(v, what)) set(k, v); };
   const ownerIsIntern = !!d.owner_id && store.profileById.get(d.owner_id)?.role === "intern";
   // names used before on tasks and trials, as suggestions
   const pastInterns = [...new Set([...store.tasks.map((t) => t.intern_name), ...internNames].filter(Boolean))].sort((a, b) => a.localeCompare(b));
@@ -333,10 +335,10 @@ function TrialForm({ trial, month, moulds, internNames, onClose, onSaved }: { tr
       </>}>
       <fieldset disabled={!editable} className="space-y-4">
         <div className={cx("grid gap-4", trial ? "sm:grid-cols-2 lg:grid-cols-4" : "sm:grid-cols-2")}>
-          <Field label="Request date"><Input type="date" required value={d.request_date} onChange={(e) => set("request_date", e.target.value)} /></Field>
-          <Field label="Planned date (optional)" hint={d.planned_date ? undefined : "Add it later if not known yet"}><Input type="date" value={d.planned_date} min={d.request_date || undefined} onChange={(e) => set("planned_date", e.target.value)} /></Field>
+          <Field label="Request date"><Input type="date" required value={d.request_date} onChange={(e) => setDay("request_date", e.target.value, "The request date")} /></Field>
+          <Field label="Planned date (optional)" hint={d.planned_date ? undefined : "Add it later if not known yet"}><Input type="date" value={d.planned_date} min={d.request_date || undefined} onChange={(e) => setDay("planned_date", e.target.value, "The planned date")} /></Field>
           {trial && <>
-            <Field label="Actual trial date" hint={d.actual_date ? undefined : "Fill in after the trial runs"}><Input type="date" value={d.actual_date} min={d.planned_date || undefined} onChange={(e) => set("actual_date", e.target.value)} /></Field>
+            <Field label="Actual trial date" hint={d.actual_date ? undefined : "Fill in after the trial runs"}><Input type="date" value={d.actual_date} min={d.planned_date || undefined} onChange={(e) => setDay("actual_date", e.target.value, "The trial date")} /></Field>
             <Field label="Status">
               <Select value={d.status} onChange={(e) => set("status", e.target.value as TrialStatus)}>
                 {(Object.keys(STATUS_LABEL) as TrialStatus[]).map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}

@@ -191,7 +191,7 @@ export function ColorPicker({ value, onChange, colors }: { value: string; onChan
 }
 
 /* ---- confirm dialog ---- */
-interface ConfirmOpts { title: string; text?: string; confirm?: string; danger?: boolean }
+interface ConfirmOpts { title: string; text?: string; confirm?: string; cancel?: string; danger?: boolean }
 const ConfirmCtx = createContext<(o: ConfirmOpts) => Promise<boolean>>(async () => false);
 
 export function ConfirmProvider({ children }: { children: ReactNode }) {
@@ -204,7 +204,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
       {children}
       <Modal open={!!opts} onClose={() => close(false)} title={opts?.title ?? ""}
         footer={<>
-          <Button onClick={() => close(false)}>Cancel</Button>
+          <Button onClick={() => close(false)}>{opts?.cancel ?? "Cancel"}</Button>
           <Button variant={opts?.danger ? "danger" : "primary"} onClick={() => close(true)} autoFocus>{opts?.confirm ?? "OK"}</Button>
         </>}>
         <p className="text-sm text-slate-600">{opts?.text}</p>
@@ -213,3 +213,17 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
   );
 }
 export const useConfirm = () => useContext(ConfirmCtx);
+
+/** Asks before a Saturday or Sunday is used as a date. Resolves true to go ahead. */
+export function useWeekendCheck() {
+  const confirm = useConfirm();
+  return useCallback(async (iso: string | null | undefined, what = "This date") => {
+    if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return true;
+    const [y, m, d] = iso.split("-").map(Number);
+    const day = new Date(y, m - 1, d).getDay();
+    if (day !== 0 && day !== 6) return true;
+    const name = day === 6 ? "Saturday" : "Sunday";
+    const nice = new Date(y, m - 1, d).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+    return confirm({ title: `${what} is a ${name}`, text: `${nice} falls on a weekend. Do you want to use it anyway?`, confirm: "Use this date", cancel: "Pick another day" });
+  }, [confirm]);
+}
