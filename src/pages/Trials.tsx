@@ -14,7 +14,8 @@ import { useToast } from "../components/Toast";
 export type TrialStatus = "planned" | "done" | "postponed" | "cancelled";
 export interface Trial {
   id: string;
-  planned_date: string;
+  request_date: string;
+  planned_date: string | null;
   actual_date: string | null;
   mould: string;
   purpose: string;
@@ -35,8 +36,9 @@ const STATUS_STYLE: Record<TrialStatus, string> = {
   cancelled: "bg-slate-100 text-slate-600 ring-slate-200",
 };
 
-const isLate = (t: Trial) => !!t.actual_date && t.actual_date > t.planned_date;
-const isOverdue = (t: Trial) => t.status === "planned" && t.planned_date < format(new Date(), "yyyy-MM-dd");
+const isLate = (t: Trial) => !!t.actual_date && !!t.planned_date && t.actual_date > t.planned_date;
+const isOverdue = (t: Trial) => t.status === "planned" && !!t.planned_date && t.planned_date < format(new Date(), "yyyy-MM-dd");
+const lateDays = (t: Trial) => Math.round((parseISO(t.actual_date!).getTime() - parseISO(t.planned_date!).getTime()) / 86400000);
 
 function canEditTrial(me: Profile | null, t: Trial) {
   return !!me && canContribute(me) && (t.created_by === me.id || t.owner_id === me.id || canApprove(me));
@@ -57,7 +59,7 @@ export default function Trials() {
     const from = format(startOfMonth(month), "yyyy-MM-dd");
     const to = format(endOfMonth(month), "yyyy-MM-dd");
     const [{ data }, { data: m }] = await Promise.all([
-      supabase.from("trials").select("*").gte("planned_date", from).lte("planned_date", to).order("planned_date").order("created_at"),
+      supabase.from("trials").select("*").gte("list_date", from).lte("list_date", to).order("list_date").order("created_at"),
       supabase.from("trials").select("mould").neq("mould", "").limit(1000),
     ]);
     setRows((data ?? []) as Trial[]);
@@ -93,19 +95,19 @@ export default function Trials() {
     const s = (v: string | null | undefined) => (v ? { value: v, type: String } : null);
     const d = (v: string | null) => (v ? { value: parseISO(v), type: Date, format: "yyyy-mm-dd" } : null);
     const data = [
-      ["Planned date", "Actual date", "Mould", "Purpose", "Project", "Responsible", "Status", "Late (days)", "Document link", "Feedback"].map(h),
+      ["Request date", "Planned date", "Actual date", "Product", "Purpose", "Project", "Responsible", "Status", "Late (days)", "Document link", "Feedback"].map(h),
       ...shown.map((t) => {
         const p = t.project_id ? store.projectById.get(t.project_id) : undefined;
-        const late = isLate(t) ? Math.round((parseISO(t.actual_date!).getTime() - parseISO(t.planned_date).getTime()) / 86400000) : 0;
+        const late = isLate(t) ? lateDays(t) : 0;
         return [
-          d(t.planned_date), d(t.actual_date), s(t.mould), s(t.purpose), s(p ? `${p.code} · ${p.name}` : ""),
+          d(t.request_date), d(t.planned_date), d(t.actual_date), s(t.mould), s(t.purpose), s(p ? `${p.code} · ${p.name}` : ""),
           s(t.owner_id ? store.profileById.get(t.owner_id)?.full_name : ""), s(STATUS_LABEL[t.status]),
           late ? { value: late, type: Number } : null,
           s(t.doc_url), s(t.feedback),
         ];
       }),
     ];
-    await writeExcelFile([{ data, sheet: format(month, "MMM yyyy"), columns: [12, 12, 20, 36, 30, 20, 11, 10, 40, 50].map((width) => ({ width })) }] as never)
+    await writeExcelFile([{ data, sheet: format(month, "MMM yyyy"), columns: [12, 12, 12, 20, 36, 30, 20, 11, 10, 40, 50].map((width) => ({ width })) }] as never)
       .toFile(`R&D trials ${format(month, "yyyy-MM")}.xlsx`);
   }
 
@@ -114,7 +116,7 @@ export default function Trials() {
 
   return (
     <div className="mx-auto max-w-[1400px]">
-      <PageHeader title="R&D Trials" subtitle="Mould trials by month: when they were planned, when they ran, and what came out of them."
+      <PageHeader title="R&D Trials" subtitle="Product trials by month: when they were requested and planned, when they ran, and what came out of them."
         actions={<>
           <div className="flex items-center rounded-lg bg-white ring-1 ring-line shadow-card">
             <button aria-label="Previous month" className="p-2 text-slate-500 hover:text-ink" onClick={() => setMonth(addMonths(month, -1))}><ChevronLeft className="size-4" /></button>
@@ -138,7 +140,7 @@ export default function Trials() {
         <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2.5">
           <div className="relative min-w-48 flex-1 sm:max-w-72">
             <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-slate-400" />
-            <Input aria-label="Search trials" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search mould, purpose, feedback…" className="pl-8" />
+            <Input aria-label="Search trials" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search product, purpose, feedback…" className="pl-8" />
           </div>
           <Select aria-label="Project" value={project} onChange={(e) => setProject(e.target.value)} className="w-auto">
             <option value="">All projects</option>
@@ -155,18 +157,19 @@ export default function Trials() {
         {rows === null ? <Spinner /> : shown.length === 0 ? (
           <div className="p-4">
             <EmptyState icon={<FlaskConical className="size-8" />}
-              title={rows.length ? "No trials match these filters" : `No trials planned for ${format(month, "MMMM yyyy")}`}
-              text={rows.length ? undefined : "Log a trial with its planned date. Fill in the actual date, document and feedback after it runs."}
+              title={rows.length ? "No trials match these filters" : `No trials for ${format(month, "MMMM yyyy")}`}
+              text={rows.length ? undefined : "Log a trial when it's requested. Add the planned date when you know it, and the actual date, document and feedback after it runs."}
               action={!rows.length && canContribute(me) ? <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setEditing("new")}>New trial</Button> : undefined} />
           </div>
         ) : (
           <div className="overflow-x-auto scroll-thin">
-            <table className="w-full min-w-[1000px] text-sm">
+            <table className="w-full min-w-[1080px] text-sm">
               <thead className="bg-slate-50 text-left text-xs text-slate-500">
                 <tr>
-                  <th className="px-4 py-2 font-medium">Planned</th>
+                  <th className="px-4 py-2 font-medium">Requested</th>
+                  <th className="px-2 py-2 font-medium">Planned</th>
                   <th className="px-2 py-2 font-medium">Actual</th>
-                  <th className="px-2 py-2 font-medium">Mould</th>
+                  <th className="px-2 py-2 font-medium">Product</th>
                   <th className="px-2 py-2 font-medium">Purpose</th>
                   <th className="px-2 py-2 font-medium">Project</th>
                   <th className="px-2 py-2 font-medium">Responsible</th>
@@ -209,10 +212,11 @@ function TrialRow({ t, onOpen }: { t: Trial; onOpen: () => void }) {
   const overdue = isOverdue(t);
   return (
     <tr className="cursor-pointer align-top hover:bg-slate-50" onClick={onOpen}>
-      <td className="whitespace-nowrap px-4 py-2.5 font-medium text-ink">{fmtDate(t.planned_date, "d MMM")}
+      <td className="whitespace-nowrap px-4 py-2.5 text-slate-700">{fmtDate(t.request_date, "d MMM")}</td>
+      <td className="whitespace-nowrap px-2 py-2.5 font-medium text-ink">{t.planned_date ? fmtDate(t.planned_date, "d MMM") : <span className="font-normal text-slate-400">Not set</span>}
         {overdue && <span className="block text-[11px] font-semibold text-red-600">Not run yet</span>}</td>
       <td className="whitespace-nowrap px-2 py-2.5 text-slate-700">{t.actual_date ? fmtDate(t.actual_date, "d MMM") : <span className="text-slate-300">–</span>}
-        {late && <span className="block text-[11px] font-semibold text-amber-700">{Math.round((parseISO(t.actual_date!).getTime() - parseISO(t.planned_date).getTime()) / 86400000)} days late</span>}</td>
+        {late && <span className="block text-[11px] font-semibold text-amber-700">{lateDays(t)} days late</span>}</td>
       <td className="max-w-44 px-2 py-2.5 font-medium text-ink"><span className="line-clamp-2">{t.mould || <span className="text-slate-300">–</span>}</span></td>
       <td className="max-w-64 px-2 py-2.5 text-slate-700"><span className="line-clamp-2">{t.purpose}</span></td>
       <td className="max-w-44 px-2 py-2.5 text-slate-600">{p ? <span className="line-clamp-2"><span className="font-mono text-xs">{p.code}</span> {p.name}</span> : <span className="text-slate-300">–</span>}</td>
@@ -246,9 +250,9 @@ function TrialForm({ trial, month, moulds, onClose, onSaved }: { trial: Trial | 
   const confirm = useConfirm();
   const editable = trial ? canEditTrial(me, trial) : canContribute(me);
   const today = format(new Date(), "yyyy-MM-dd");
-  const defaultPlanned = format(startOfMonth(month), "yyyy-MM") === today.slice(0, 7) ? today : format(startOfMonth(month), "yyyy-MM-dd");
   const [d, setD] = useState({
-    planned_date: trial?.planned_date ?? defaultPlanned,
+    request_date: trial?.request_date ?? today,
+    planned_date: trial?.planned_date ?? "",
     actual_date: trial?.actual_date ?? "",
     mould: trial?.mould ?? "",
     purpose: trial?.purpose ?? "",
@@ -269,14 +273,17 @@ function TrialForm({ trial, month, moulds, onClose, onSaved }: { trial: Trial | 
 
   async function save() {
     setErr("");
-    if (!d.planned_date) { setErr("The planned date is required."); return; }
-    if (!d.mould.trim() && !d.purpose.trim()) { setErr("Fill in the mould or the purpose."); return; }
+    if (!d.request_date) { setErr("The request date is required."); return; }
+    if (d.planned_date && d.planned_date < d.request_date) { setErr("The planned date can't be before the request date."); return; }
+    if (d.actual_date && !d.planned_date) { setErr("Add the planned date before the actual date."); return; }
+    if (!d.mould.trim()) { setErr("The product is required."); return; }
+    if (!d.purpose.trim()) { setErr("The trial purpose is required."); return; }
     if (d.doc_url && !/^https?:\/\//i.test(d.doc_url.trim())) { setErr("The document link should start with http:// or https://"); return; }
     if (d.status === "done" && !d.actual_date) { setErr("A done trial needs its actual date."); return; }
     setBusy(true);
     try {
       const row = {
-        planned_date: d.planned_date, actual_date: d.actual_date || null, mould: d.mould.trim(), purpose: d.purpose.trim(),
+        request_date: d.request_date, planned_date: d.planned_date || null, actual_date: d.actual_date || null, mould: d.mould.trim(), purpose: d.purpose.trim(),
         project_id: d.project_id || null, owner_id: d.owner_id || null, status: d.status,
         doc_url: d.doc_url.trim(), feedback: d.feedback.trim(),
       };
@@ -286,7 +293,8 @@ function TrialForm({ trial, month, moulds, onClose, onSaved }: { trial: Trial | 
       if (r.error) throw r.error;
       if (!r.data?.length) throw new Error("You don't have permission to change this trial.");
       toast.success(trial ? "Trial saved" : "Trial added");
-      if (format(parseISO(d.planned_date), "yyyy-MM") !== format(month, "yyyy-MM")) toast.success(`It's listed under ${format(parseISO(d.planned_date), "MMMM yyyy")}.`);
+      const listed = d.planned_date || d.request_date;
+      if (format(parseISO(listed), "yyyy-MM") !== format(month, "yyyy-MM")) toast.success(`It's listed under ${format(parseISO(listed), "MMMM yyyy")}.`);
       onSaved();
     } catch (e) {
       setErr(errorText(e));
@@ -316,18 +324,21 @@ function TrialForm({ trial, month, moulds, onClose, onSaved }: { trial: Trial | 
         {editable && <Button variant="primary" loading={busy} onClick={save}>{trial ? "Save" : "Add trial"}</Button>}
       </>}>
       <fieldset disabled={!editable} className="space-y-4">
-        <div className="grid gap-4 sm:grid-cols-3">
-          <Field label="Planned date"><Input type="date" value={d.planned_date} onChange={(e) => set("planned_date", e.target.value)} /></Field>
-          <Field label="Actual trial date" hint={d.actual_date ? undefined : "Fill in after the trial runs"}><Input type="date" value={d.actual_date} onChange={(e) => set("actual_date", e.target.value)} /></Field>
-          <Field label="Status">
-            <Select value={d.status} onChange={(e) => set("status", e.target.value as TrialStatus)}>
-              {(Object.keys(STATUS_LABEL) as TrialStatus[]).map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
-            </Select>
-          </Field>
+        <div className={cx("grid gap-4", trial ? "sm:grid-cols-2 lg:grid-cols-4" : "sm:grid-cols-2")}>
+          <Field label="Request date"><Input type="date" required value={d.request_date} onChange={(e) => set("request_date", e.target.value)} /></Field>
+          <Field label="Planned date (optional)" hint={d.planned_date ? undefined : "Add it later if not known yet"}><Input type="date" value={d.planned_date} min={d.request_date || undefined} onChange={(e) => set("planned_date", e.target.value)} /></Field>
+          {trial && <>
+            <Field label="Actual trial date" hint={d.actual_date ? undefined : "Fill in after the trial runs"}><Input type="date" value={d.actual_date} min={d.planned_date || undefined} onChange={(e) => set("actual_date", e.target.value)} /></Field>
+            <Field label="Status">
+              <Select value={d.status} onChange={(e) => set("status", e.target.value as TrialStatus)}>
+                {(Object.keys(STATUS_LABEL) as TrialStatus[]).map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
+              </Select>
+            </Field>
+          </>}
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Mould">
-            <Input list="trial-moulds" value={d.mould} onChange={(e) => set("mould", e.target.value)} placeholder="e.g. Pump housing M-12" />
+          <Field label="Product">
+            <Input list="trial-moulds" required value={d.mould} onChange={(e) => set("mould", e.target.value)} placeholder="Which product is being trialled?" />
             <datalist id="trial-moulds">{moulds.map((m) => <option key={m} value={m} />)}</datalist>
           </Field>
           <Field label="Project (optional)">
@@ -337,14 +348,15 @@ function TrialForm({ trial, month, moulds, onClose, onSaved }: { trial: Trial | 
             </Select>
           </Field>
         </div>
-        <Field label="Trial purpose"><Textarea value={d.purpose} onChange={(e) => set("purpose", e.target.value)} placeholder="What is this trial checking?" className="min-h-16" /></Field>
+        <Field label="Trial purpose"><Textarea required value={d.purpose} onChange={(e) => set("purpose", e.target.value)} placeholder="What is this trial checking?" className="min-h-16" /></Field>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Responsible"><PersonSelect value={d.owner_id || null} onChange={(v) => set("owner_id", v ?? "")} placeholder="No one yet" /></Field>
-          <Field label="Trial document link">
+          {trial && <Field label="Trial document link">
             <Input type="url" value={d.doc_url} onChange={(e) => set("doc_url", e.target.value)} placeholder="Paste a SharePoint, OneDrive or Drive link" />
-          </Field>
+          </Field>}
         </div>
-        <Field label="Trial feedback"><Textarea value={d.feedback} onChange={(e) => set("feedback", e.target.value)} placeholder="What happened, issues found, next steps…" className="min-h-24" /></Field>
+        {trial ? <Field label="Trial feedback"><Textarea value={d.feedback} onChange={(e) => set("feedback", e.target.value)} placeholder="What happened, issues found, next steps…" className="min-h-24" /></Field>
+          : <p className="text-xs text-slate-500">The actual trial date, document link and feedback are added after the trial runs. Open the trial to fill them in.</p>}
       </fieldset>
       {!editable && trial && <p className="mt-3 text-xs text-slate-500">Only the person who added this trial, the person responsible, and Project Coordinators, Managers and Admins can change it.</p>}
       {err && <p className="mt-3 text-sm text-red-600">{err}</p>}
