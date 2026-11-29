@@ -414,16 +414,19 @@ function SettingsAdmin() {
 
 /* ---------------------------- Roles ---------------------------- */
 function RolesHelp() {
+  // columns follow ROLES: Admin, Manager, Coordinator, Member, Intern, Viewer
   const rows: [string, boolean[]][] = [
-    ["See all projects and tasks", [true, true, true, true, true]],
-    ["Comment on tasks", [true, true, true, true, false]],
-    ["Add tasks to any approved project, edit tasks in projects they're on", [true, true, true, true, false]],
-    ["Add projects (a Member's project waits for approval)", [true, true, true, true, false]],
-    ["Approve projects, delete tasks", [true, true, true, false, false]],
-    ["Edit details and people of projects they lead", [true, true, true, false, false]],
-    ["Edit and delete any project, fix anyone's time", [true, true, false, false, false]],
-    ["Manage categories", [true, true, false, false, false]],
-    ["Add people, reset passwords, change settings", [true, false, false, false, false]],
+    ["See all projects, tasks and trials", [true, true, true, true, true, true]],
+    ["Complete and comment on tasks assigned to them", [true, true, true, true, true, false]],
+    ["Comment on any task", [true, true, true, true, false, false]],
+    ["Add tasks to any approved project, edit tasks in projects they're on", [true, true, true, true, false, false]],
+    ["Add and edit R&D trials", [true, true, true, true, false, false]],
+    ["Add projects (a Member's project waits for approval)", [true, true, true, true, false, false]],
+    ["Approve projects, delete tasks", [true, true, true, false, false, false]],
+    ["Edit details and people of projects they lead", [true, true, true, false, false, false]],
+    ["Edit and delete any project", [true, true, false, false, false, false]],
+    ["Manage categories", [true, true, false, false, false, false]],
+    ["Add people, reset passwords, change settings", [true, false, false, false, false, false]],
   ];
   return (
     <Card className="overflow-x-auto">
@@ -444,7 +447,7 @@ function RolesHelp() {
         </tbody>
       </table>
       <p className="px-4 py-3 text-xs text-slate-500">
-        "Projects they're on" means they lead it, were added on its People tab, or own or collaborate on one of its tasks. Change someone's role on the People tab.
+        "Projects they're on" means they lead it, were added on its People tab, or own or collaborate on one of its tasks. Interns can only change the status of their own tasks and comment on them; Viewers can only look. Change someone's role on the People tab.
       </p>
     </Card>
   );
