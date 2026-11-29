@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { addMonths, addWeeks, endOfMonth, format, isSameMonth, isSameWeek, parseISO, startOfMonth } from "date-fns";
-import { ChevronLeft, ChevronRight, AlertTriangle, Info, X } from "lucide-react";
+import { addDays, addMonths, addWeeks, endOfDay, endOfMonth, format, isSameDay, isSameMonth, isSameWeek, isWeekend, parseISO, startOfMonth } from "date-fns";
+import { ChevronLeft, ChevronRight, AlertTriangle, CalendarDays, Info, X } from "lucide-react";
 import { useStore } from "../lib/store";
 import { useAuth } from "../lib/auth";
 import { PRIORITIES, PRIORITY_LABEL, ROLES, ROLE_LABEL, TASK_STATUS_LABEL } from "../lib/format";
@@ -14,10 +14,10 @@ type Unit = "week" | "month";
 type CountAs = "both" | "owner" | "collab";
 interface Filters {
   unit: Unit; count: number; from: string; category: string; project: string; role: "" | Role; person: string;
-  status: "" | TaskStatus; priority: "" | Priority; countAs: CountAs; hideEmpty: boolean;
+  status: "" | TaskStatus; priority: "" | Priority; countAs: CountAs; hideEmpty: boolean; days: boolean;
 }
 const OPEN_STATUSES: TaskStatus[] = ["todo", "in_progress", "review"];
-const DEFAULTS: Filters = { unit: "week", count: 8, from: "", category: "", project: "", role: "", person: "", status: "", priority: "", countAs: "both", hideEmpty: false };
+const DEFAULTS: Filters = { unit: "week", count: 8, from: "", category: "", project: "", role: "", person: "", status: "", priority: "", countAs: "both", hideEmpty: false, days: true };
 const STORE_KEY = "i2l.workloadFilters";
 function loadFilters(): Filters {
   try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(STORE_KEY) ?? "{}"), from: "" }; } catch { return DEFAULTS; }
@@ -32,11 +32,14 @@ export default function Workload() {
     try { localStorage.setItem(STORE_KEY, JSON.stringify(n)); } catch { /* ignore */ }
     return n;
   });
-  const [selected, setSelected] = useState<{ person: string; week: number | "none" } | null>(null);
+  // week: a column index, "none" for undated, or { day } for one day of the week shown by day
+  const [selected, setSelected] = useState<{ person: string; week: number | "none" | { day: number } } | null>(null);
   const threshold = Number(store.settings.overload_threshold) || 25;
   const ws = store.settings.week_starts_on;
   // the overload limit is per week; a month column allows about 4.3 weeks of it
   const limit = f.unit === "month" ? Math.round(threshold * 4.3) : threshold;
+  // a day allows a fifth of the weekly limit (five working days)
+  const dayLimit = Math.max(1, Math.round(threshold / 5));
 
   const fromDate = f.from ? parseISO(f.from) : today();
   const weeks = useMemo(() => Array.from({ length: f.count }, (_, i) => f.unit === "week"
@@ -44,6 +47,13 @@ export default function Workload() {
     : { start: startOfMonth(addMonths(fromDate, i)), end: endOfMonth(addMonths(fromDate, i)) }),
   // eslint-disable-next-line react-hooks/exhaustive-deps
   [f.from, f.unit, f.count, ws]);
+  // the week that holds the From date, one column per day
+  const days = useMemo(() => {
+    if (!f.days) return [];
+    const ws0 = weekRange(fromDate, ws).start;
+    return Array.from({ length: 7 }, (_, i) => { const d = addDays(ws0, i); return { start: d, end: endOfDay(d) }; });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [f.from, f.days, ws]);
   const shift = (dir: number) => {
     const step = Math.max(1, Math.floor(f.count / 2)) * dir;
     const d = f.unit === "week" ? addWeeks(fromDate, step) : addMonths(fromDate, step);
@@ -64,8 +74,8 @@ export default function Workload() {
   }), [store.tasks, store.projectById, f.status, f.priority, f.project, f.category]);
 
   const grid = useMemo(() => {
-    const rows = new Map<string, { weeks: Task[][]; none: Task[]; total: number; overdue: number }>();
-    for (const p of people) rows.set(p.id, { weeks: weeks.map(() => []), none: [], total: 0, overdue: 0 });
+    const rows = new Map<string, { weeks: Task[][]; days: Task[][]; none: Task[]; total: number; overdue: number }>();
+    for (const p of people) rows.set(p.id, { weeks: weeks.map(() => []), days: days.map(() => []), none: [], total: 0, overdue: 0 });
     // A task counts for its owner and for each collaborator (unless filtered to one of them).
     const collabs = new Map<string, string[]>();
     for (const c of store.collaborators) collabs.set(c.task_id, [...(collabs.get(c.task_id) ?? []), c.user_id]);
@@ -82,10 +92,11 @@ export default function Workload() {
         if (isOverdue(t)) row.overdue++;
         if (!w) { row.none.push(t); continue; }
         weeks.forEach((wk, i) => { if (overlaps(w, wk)) row.weeks[i].push(t); });
+        days.forEach((d, i) => { if (overlaps(w, d)) row.days[i].push(t); });
       }
     }
     return rows;
-  }, [people, openTasks, weeks, store.collaborators, f.countAs]);
+  }, [people, openTasks, weeks, days, store.collaborators, f.countAs]);
 
   const sorted = useMemo(() => [...people]
     .filter((p) => !f.hideEmpty || (grid.get(p.id)?.total ?? 0) > 0)
@@ -97,17 +108,29 @@ export default function Workload() {
 
   if (!store.ready) return <Spinner />;
   const overloaded = sorted.filter((p) => grid.get(p.id)!.weeks.some((w) => w.length > limit));
-  const selTasks = selected ? (selected.week === "none" ? grid.get(selected.person)!.none : grid.get(selected.person)!.weeks[selected.week]) : [];
+  const sw = selected?.week;
+  const selTasks = selected ? (sw === "none" ? grid.get(selected.person)!.none
+    : typeof sw === "object" ? grid.get(selected.person)!.days[sw.day] : grid.get(selected.person)!.weeks[sw as number]) : [];
+  const isSel = (person: string, w: number | "none" | { day: number }) => selected?.person === person
+    && (typeof w === "object" ? typeof selected.week === "object" && selected.week.day === w.day : selected.week === w);
+  const toggleSel = (person: string, w: number | "none" | { day: number }) => setSelected(isSel(person, w) ? null : { person, week: w });
   const selPerson = selected ? store.profileById.get(selected.person) : undefined;
 
   return (
     <div className="mx-auto max-w-[1400px]">
       <PageHeader title="Workload" subtitle={<>Open tasks per person per {f.unit}. More than <b className="font-medium text-ink">{threshold}</b> in a week counts as overloaded{me?.role === "admin" ? <> · <Link to="/admin?tab=settings" className="font-medium text-cta hover:underline">Change limit</Link></> : null}</>}
         actions={
+          <div className="flex items-center gap-2">
+          <button aria-pressed={f.days} onClick={() => set("days", !f.days)} title={f.days ? "Hide the days of this week" : "Show this week day by day"}
+            className={cx("flex h-9 items-center gap-1.5 rounded-lg px-3 text-[13px] font-semibold shadow-card ring-1 transition-colors",
+              f.days ? "bg-brand-50 text-cta ring-brand-200" : "bg-white text-slate-600 ring-line hover:text-ink")}>
+            <CalendarDays className="size-4" /><span className="max-sm:sr-only">Days</span>
+          </button>
           <div className="flex h-9 items-center rounded-lg bg-white shadow-card ring-1 ring-line">
             <button aria-label="Earlier" className="p-2 text-slate-500 hover:text-ink" onClick={() => shift(-1)}><ChevronLeft className="size-4" /></button>
             <button className="px-2 text-[13px] font-semibold" onClick={() => set("from", "")}>{f.unit === "week" ? "This week" : "This month"}</button>
             <button aria-label="Later" className="p-2 text-slate-500 hover:text-ink" onClick={() => shift(1)}><ChevronRight className="size-4" /></button>
+          </div>
           </div>
         } />
 
@@ -193,11 +216,33 @@ export default function Workload() {
 
       <Card className="overflow-hidden">
         <div className="overflow-x-auto scroll-thin">
-          <table className="w-full min-w-[900px] border-collapse text-sm">
+          <table className={cx("w-full border-collapse text-sm", days.length ? "min-w-[1300px]" : "min-w-[900px]")}>
             <thead>
+              {days.length > 0 && (
+                <tr className="bg-slate-50 text-[11px] text-slate-500">
+                  <th className="sticky left-0 z-10 bg-slate-50" colSpan={1} />
+                  <th />
+                  <th colSpan={7} className="px-2 pt-2 text-left font-medium">
+                    <span className="flex items-center gap-1.5 border-b border-line pb-1">
+                      <CalendarDays className="size-3.5" />
+                      {isSameWeek(days[0].start, today(), { weekStartsOn: ws }) ? "This week" : `Week of ${format(days[0].start, "d MMM")}`} by day
+                    </span>
+                  </th>
+                  <th colSpan={weeks.length + 1} />
+                </tr>
+              )}
               <tr className="border-b border-line-soft bg-slate-50 text-xs text-slate-500">
                 <th className="sticky left-0 z-10 bg-slate-50 px-4 py-2.5 text-left font-semibold">Person</th>
                 <th className="px-2 py-2.5 font-semibold">Open</th>
+                {days.map((d, i) => {
+                  const now = isSameDay(d.start, today());
+                  return (
+                    <th key={`d${i}`} className={cx("whitespace-nowrap px-1 py-2 font-semibold leading-tight", now ? "text-cta" : isWeekend(d.start) && "text-slate-400", i === 6 && "border-r border-line")}>
+                      <span className="block text-[11px] font-medium">{format(d.start, "EEE")}</span>
+                      {format(d.start, "d")}
+                    </th>
+                  );
+                })}
                 {weeks.map((w, i) => (
                   <th key={i} className={cx("whitespace-nowrap px-2 py-2.5 font-semibold", isCurrent(w.start) && "text-cta")}>
                     {f.unit === "week" ? format(w.start, "d MMM") : format(w.start, "MMM yy")}
@@ -208,7 +253,7 @@ export default function Workload() {
             </thead>
             <tbody>
               {sorted.length === 0 && (
-                <tr><td colSpan={weeks.length + 3} className="px-4 py-6 text-center text-sm text-slate-500">No one matches these filters.</td></tr>
+                <tr><td colSpan={weeks.length + days.length + 3} className="px-4 py-6 text-center text-sm text-slate-500">No one matches these filters.</td></tr>
               )}
               {sorted.map((p) => {
                 const row = grid.get(p.id)!;
@@ -227,15 +272,18 @@ export default function Workload() {
                       <span className={cx("text-[15px] font-semibold tabular-nums", row.total === 0 && "text-slate-300")}>{row.total}</span>
                       {row.overdue > 0 && <span className="block text-[11px] font-semibold text-red-600">{row.overdue} late</span>}
                     </td>
+                    {row.days.map((list, i) => (
+                      <td key={`d${i}`} className={cx("px-0.5 py-1.5 text-center", i === 6 && "border-r border-line pr-1.5")}>
+                        <Cell n={list.length} threshold={dayLimit} compact active={isSel(p.id, { day: i })} onClick={() => toggleSel(p.id, { day: i })} />
+                      </td>
+                    ))}
                     {row.weeks.map((list, i) => (
                       <td key={i} className="px-1 py-1.5 text-center">
-                        <Cell n={list.length} threshold={limit} active={selected?.person === p.id && selected.week === i}
-                          onClick={() => setSelected(selected?.person === p.id && selected.week === i ? null : { person: p.id, week: i })} />
+                        <Cell n={list.length} threshold={limit} active={isSel(p.id, i)} onClick={() => toggleSel(p.id, i)} />
                       </td>
                     ))}
                     <td className="px-1 py-1.5 text-center">
-                      <Cell n={row.none.length} threshold={Infinity} muted active={selected?.person === p.id && selected.week === "none"}
-                        onClick={() => setSelected(selected?.person === p.id && selected.week === "none" ? null : { person: p.id, week: "none" })} />
+                      <Cell n={row.none.length} threshold={Infinity} muted active={isSel(p.id, "none")} onClick={() => toggleSel(p.id, "none")} />
                     </td>
                   </tr>
                 );
@@ -247,7 +295,7 @@ export default function Workload() {
           <Legend className="bg-emerald-50" label="Light" />
           <Legend className="bg-emerald-200/80" label="Steady" />
           <Legend className="bg-amber-200/80" label={`Busy (over ${Math.round(limit * 0.7)})`} />
-          <Legend className="bg-red-600" label={`Overloaded (over ${limit}${f.unit === "month" ? " a month" : ""})`} />
+          <Legend className="bg-red-600" label={`Overloaded (over ${limit}${f.unit === "month" ? " a month" : ""}${days.length ? `, over ${dayLimit} a day` : ""})`} />
           <span className="flex items-center gap-1 lg:ml-auto"><Info className="size-3.5" />A task counts in every {f.unit} between its start and due date. Late tasks count up to today.</span>
         </div>
       </Card>
@@ -256,7 +304,7 @@ export default function Workload() {
         <Card className="mt-4">
           <div className="flex items-center justify-between border-b border-line px-4 py-3">
             <h3 className="text-sm font-semibold">
-              {selPerson.full_name} · {selected.week === "none" ? "tasks without dates" : f.unit === "week" ? `week of ${format(weeks[selected.week].start, "d MMM")}` : format(weeks[selected.week].start, "MMMM yyyy")} ({selTasks.length})
+              {selPerson.full_name} · {sw === "none" ? "tasks without dates" : typeof sw === "object" ? format(days[sw.day].start, "EEEE d MMM") : f.unit === "week" ? `week of ${format(weeks[sw as number].start, "d MMM")}` : format(weeks[sw as number].start, "MMMM yyyy")} ({selTasks.length})
             </h3>
             <Button size="sm" variant="ghost" onClick={() => setSelected(null)}>Close</Button>
           </div>
@@ -274,14 +322,14 @@ function Filter({ label, children }: { label: string; children: React.ReactNode 
   return <label className="block min-w-0"><span className="mb-1 block text-xs font-medium text-slate-500">{label}</span>{children}</label>;
 }
 
-function Cell({ n, threshold, onClick, active, muted }: { n: number; threshold: number; onClick: () => void; active: boolean; muted?: boolean }) {
+function Cell({ n, threshold, onClick, active, muted, compact }: { n: number; threshold: number; onClick: () => void; active: boolean; muted?: boolean; compact?: boolean }) {
   const over = !muted && n > threshold;
   const tone = n === 0 ? "text-slate-300" : muted ? "bg-slate-100 text-slate-600"
     : over ? "bg-red-600 text-on-accent" : n > threshold * 0.7 ? "bg-amber-200/80 text-amber-900" : n > threshold * 0.3 ? "bg-emerald-200/80 text-emerald-900" : "bg-emerald-50 text-emerald-800";
   return (
     <button onClick={onClick} disabled={n === 0} aria-label={`${n} tasks${over ? ", overloaded" : ""}`}
-      className={cx("inline-flex h-9 w-full min-w-12 items-center justify-center gap-1 rounded-lg font-medium tabular-nums transition-[filter]", tone, active && "ring-2 ring-brand-500 ring-offset-1", n > 0 && "hover:brightness-95")}>
-      {over && <AlertTriangle className="size-3.5" />}{n || "–"}
+      className={cx("inline-flex h-9 w-full items-center justify-center gap-1 rounded-lg font-medium tabular-nums transition-[filter]", compact ? "min-w-9" : "min-w-12", tone, active && "ring-2 ring-brand-500 ring-offset-1", n > 0 && "hover:brightness-95")}>
+      {over && !compact && <AlertTriangle className="size-3.5" />}{n || "–"}
     </button>
   );
 }
