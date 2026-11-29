@@ -9,7 +9,7 @@ import { fmtDate } from "../lib/format";
 import type { Project } from "../lib/types";
 import { Button, Field, Input, Modal } from "./ui";
 import { PersonSelect } from "./pickers";
-import { suggestCode } from "./ProjectForm";
+import { suggestCode } from "../lib/projectCode";
 
 /** Copy an existing project (its tasks, subtasks and dependencies) to start a new one. */
 export function CopyProjectModal({ open, project, onClose }: { open: boolean; project: Project; onClose: () => void }) {
@@ -21,6 +21,7 @@ export function CopyProjectModal({ open, project, onClose }: { open: boolean; pr
   const [start, setStart] = useState("");
   const [lead, setLead] = useState<string | null>(null);
   const [people, setPeople] = useState(true);
+  const [autoCode, setAutoCode] = useState(true);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
 
@@ -30,13 +31,15 @@ export function CopyProjectModal({ open, project, onClose }: { open: boolean; pr
     if (!open) { filled.current = false; return; }
     if (filled.current) return;
     filled.current = true;
-    setCode(suggestCode(store.projects));
+    const today = new Date().toISOString().slice(0, 10);
+    setCode(suggestCode(store.projects, project.category_id ? store.categoryById.get(project.category_id) : null, today));
     setName(`${project.name} (copy)`);
-    setStart(new Date().toISOString().slice(0, 10));
+    setStart(today);
     setLead(canApprove(me) ? project.lead_id : me?.id ?? null);
     setPeople(true);
+    setAutoCode(true);
     setErr("");
-  }, [open, project, store.projects, me]);
+  }, [open, project, store.projects, store.categoryById, me]);
 
   const tasks = store.tasks.filter((t) => t.project_id === project.id);
   const main = tasks.filter((t) => !t.parent_id).length;
@@ -62,14 +65,17 @@ export function CopyProjectModal({ open, project, onClose }: { open: boolean; pr
         {tasks.length > main ? ` and ${tasks.length - main} subtask${tasks.length - main === 1 ? "" : "s"}` : ""} are copied as "To do".
       </p>
       <div className="grid gap-4 sm:grid-cols-[160px_1fr]">
-        <Field label="New project code"><Input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} /></Field>
+        <Field label="New project code"><Input value={code} className="font-mono" onChange={(e) => { setAutoCode(false); setCode(e.target.value.toUpperCase()); }} /></Field>
         <Field label="New project name"><Input autoFocus value={name} onChange={(e) => setName(e.target.value)} /></Field>
       </div>
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
         <Field label="Start date" hint={project.start_date
           ? `Task dates move by the same amount${shift ? ` (${shift > 0 ? "+" : ""}${shift} days)` : ""}.${newEnd ? ` New end date: ${fmtDate(newEnd)}.` : ""}`
           : "The original has no start date, so task dates stay the same."}>
-          <Input type="date" value={start} onChange={(e) => setStart(e.target.value)} />
+          <Input type="date" value={start} onChange={(e) => {
+            setStart(e.target.value);
+            if (autoCode) setCode(suggestCode(store.projects, project.category_id ? store.categoryById.get(project.category_id) : null, e.target.value));
+          }} />
         </Field>
         <Field label="Project lead"><PersonSelect value={lead} onChange={setLead} placeholder="No lead yet" /></Field>
       </div>

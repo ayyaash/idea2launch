@@ -6,6 +6,7 @@ import { UserPlus, KeyRound, Trash2, Tags, SlidersHorizontal, Users, ShieldCheck
 import { useStore } from "../lib/store";
 import { useAuth } from "../lib/auth";
 import { supabase, errorText } from "../lib/supabase";
+import { categoryCode, initials } from "../lib/projectCode";
 import { ROLES, ROLE_HELP, ROLE_LABEL, SWATCHES, fmtDate } from "../lib/format";
 import type { Category, Profile, Role } from "../lib/types";
 import { Avatar, Button, Card, ColorPicker, Field, IconButton, Input, Modal, PageHeader, Pill, Select, Spinner, Tabs, cx, useConfirm } from "../components/ui";
@@ -276,6 +277,7 @@ function CategoriesAdmin() {
   const confirm = useConfirm();
   const [name, setName] = useState("");
   const [color, setColor] = useState(SWATCHES[7]);
+  const [short, setShort] = useState("");
   const [editing, setEditing] = useState<Category | null>(null);
   const cats = store.categories;
   const count = (id: string) => store.projects.filter((p) => p.category_id === id).length;
@@ -283,8 +285,9 @@ function CategoriesAdmin() {
   async function add() {
     if (!name.trim()) return;
     const sort = cats.length ? Math.max(...cats.map((c) => c.sort_order)) + 1 : 0;
-    const r = await store.mutate(() => supabase.from("categories").insert({ name: name.trim(), color, sort_order: sort }), { success: "Category added" });
-    if (r) setName("");
+    const code = (short.trim() || initials(name)).toUpperCase();
+    const r = await store.mutate(() => supabase.from("categories").insert({ name: name.trim(), color, sort_order: sort, short_code: code }), { success: "Category added" });
+    if (r) { setName(""); setShort(""); }
   }
   async function move(i: number, dir: -1 | 1) {
     const a = cats[i], b = cats[i + dir];
@@ -303,6 +306,7 @@ function CategoriesAdmin() {
         {cats.map((c, i) => (
           <div key={c.id} className="flex items-center gap-3 border-b border-line-soft px-4 py-2.5 last:border-0">
             <span className="size-4 shrink-0 rounded-full" style={{ background: c.color }} />
+            <span className="w-9 shrink-0 font-mono text-xs text-slate-500" title="Short code used in project codes">{categoryCode(c)}</span>
             <span className="flex-1 text-sm font-medium">{c.name}</span>
             <span className="text-xs text-slate-500">{count(c.id)} project{count(c.id) === 1 ? "" : "s"}</span>
             <IconButton label={`Move ${c.name} up`} disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp className="size-4" /></IconButton>
@@ -320,6 +324,9 @@ function CategoriesAdmin() {
         <h3 className="mb-3 text-sm font-semibold">Add a category</h3>
         <div className="space-y-3">
           <Field label="Name"><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Product development" onKeyDown={(e) => e.key === "Enter" && add()} /></Field>
+          <Field label="Short code" hint={`Used in project codes, like RD-${String(new Date().getFullYear()).slice(2)}-${(short.trim() || (name.trim() ? initials(name) : "BS")).toUpperCase()}-01.`}>
+            <Input value={short} maxLength={4} className="font-mono" placeholder={name.trim() ? initials(name) : "e.g. BS"} onChange={(e) => setShort(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))} />
+          </Field>
           <Field label="Colour"><ColorPicker value={color} onChange={setColor} colors={SWATCHES} /></Field>
           <Button variant="primary" onClick={add} disabled={!name.trim()} className="w-full">Add category</Button>
         </div>
@@ -333,16 +340,20 @@ function CategoryEdit({ cat, onClose }: { cat: Category | null; onClose: () => v
   const store = useStore();
   const [name, setName] = useState("");
   const [color, setColor] = useState("");
-  useEffect(() => { if (cat) { setName(cat.name); setColor(cat.color); } }, [cat?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [short, setShort] = useState("");
+  useEffect(() => { if (cat) { setName(cat.name); setColor(cat.color); setShort(categoryCode(cat)); } }, [cat?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!cat) return null;
   return (
     <Modal open onClose={onClose} title="Edit category"
       footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!name.trim()} onClick={async () => {
-        const r = await store.mutate(() => supabase.from("categories").update({ name: name.trim(), color }).eq("id", cat.id), { success: "Saved" });
+        const r = await store.mutate(() => supabase.from("categories").update({ name: name.trim(), color, short_code: (short.trim() || initials(name)).toUpperCase() }).eq("id", cat.id), { success: "Saved" });
         if (r) onClose();
       }}>Save</Button></>}>
       <div className="space-y-4">
         <Field label="Name"><Input value={name} onChange={(e) => setName(e.target.value)} /></Field>
+        <Field label="Short code" hint="Used for new project codes. Existing project codes stay as they are.">
+          <Input value={short} maxLength={4} className="font-mono" onChange={(e) => setShort(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))} />
+        </Field>
         <Field label="Colour"><ColorPicker value={color} onChange={setColor} colors={SWATCHES} /></Field>
       </div>
     </Modal>

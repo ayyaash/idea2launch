@@ -10,15 +10,9 @@ import type { Project, ProjectStatus } from "../lib/types";
 import { Button, Field, Input, Modal, Select, Textarea } from "./ui";
 import { Copy } from "lucide-react";
 import { PersonSelect } from "./pickers";
+import { suggestCode } from "../lib/projectCode";
 
 type Draft = Pick<Project, "code" | "name" | "description" | "category_id" | "status" | "lead_id" | "start_date" | "end_date">;
-
-export function suggestCode(projects: Project[]) {
-  const year = new Date().getFullYear();
-  const prefix = `RD-${year}-`;
-  const nums = projects.map((p) => p.code.startsWith(prefix) ? parseInt(p.code.slice(prefix.length), 10) : 0).filter((n) => !isNaN(n));
-  return `${prefix}${String((nums.length ? Math.max(...nums) : 0) + 1).padStart(3, "0")}`;
-}
 
 export function ProjectForm({ open, onClose, project }: { open: boolean; onClose: () => void; project?: Project }) {
   const store = useStore();
@@ -30,6 +24,8 @@ export function ProjectForm({ open, onClose, project }: { open: boolean; onClose
   // New project only: start from another project as a template (its tasks and subtasks are copied).
   const [templateId, setTemplateId] = useState("");
   const [keepPeople, setKeepPeople] = useState(true);
+  // New project: the code follows the category and start year until someone types their own.
+  const [autoCode, setAutoCode] = useState(true);
   const template = templateId ? store.projectById.get(templateId) : undefined;
   const shiftEnd = (tpl: Project | undefined, start: string | null) =>
     tpl?.end_date ? (tpl.start_date && start ? addDays(parseISO(tpl.end_date), differenceInCalendarDays(parseISO(start), parseISO(tpl.start_date))).toISOString().slice(0, 10) : tpl.end_date) : null;
@@ -45,29 +41,37 @@ export function ProjectForm({ open, onClose, project }: { open: boolean; onClose
     setErr("");
     setTemplateId("");
     setKeepPeople(true);
+    setAutoCode(true);
+    const today = new Date().toISOString().slice(0, 10);
     setD(project ? { ...project } : {
-      code: suggestCode(store.projects), name: "", description: "", category_id: store.categories[0]?.id ?? null,
+      code: suggestCode(store.projects, store.categories[0], today), name: "", description: "", category_id: store.categories[0]?.id ?? null,
       status: "planning", lead_id: me && me.role !== "admin" && me.role !== "manager" ? me.id : null,
-      start_date: new Date().toISOString().slice(0, 10), end_date: null,
+      start_date: today, end_date: null,
     });
   }, [open, project, store.projects, store.categories, me]);
 
   if (!d) return null;
+  const others = project ? store.projects.filter((p) => p.id !== project.id) : store.projects;
+  const codeFor = (x: Draft) => suggestCode(others, x.category_id ? store.categoryById.get(x.category_id) : null, x.start_date);
+  const withCode = (x: Draft) => (!project && autoCode ? { ...x, code: codeFor(x) } : x);
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) =>
-    setD({ ...d, [k]: v, ...(k === "start_date" && template ? { end_date: shiftEnd(template, v as string | null) } : {}) });
+    setD(withCode({ ...d, [k]: v, ...(k === "start_date" && template ? { end_date: shiftEnd(template, v as string | null) } : {}) }));
+  // Editing: if the category or start year changed, offer the matching code (the old one is kept unless chosen).
+  const moved = project && (d.category_id !== project.category_id || (d.start_date ?? "").slice(0, 4) !== (project.start_date ?? "").slice(0, 4));
+  const newCode = moved ? codeFor(d) : "";
 
   function pickTemplate(id: string) {
     setTemplateId(id);
     const tpl = id ? store.projectById.get(id) : undefined;
     if (!tpl || !d) return;
-    setD({
+    setD(withCode({
       ...d,
       name: d.name || `${tpl.name} (copy)`,
       description: d.description || tpl.description,
       category_id: tpl.category_id,
       lead_id: d.lead_id ?? tpl.lead_id,
       end_date: shiftEnd(tpl, d.start_date),
-    });
+    }));
   }
   const tplTasks = template ? store.tasks.filter((t) => t.project_id === template.id) : [];
   const tplMain = tplTasks.filter((t) => !t.parent_id).length;
@@ -129,7 +133,11 @@ export function ProjectForm({ open, onClose, project }: { open: boolean; onClose
         </div>
       )}
       <div className="grid gap-4 sm:grid-cols-[160px_1fr]">
-        <Field label="Project code"><Input value={d.code} onChange={(e) => set("code", e.target.value.toUpperCase())} /></Field>
+        <Field label="Project code" hint={moved && newCode !== d.code.trim().toUpperCase()
+          ? <>New category or year. <button type="button" className="font-medium text-brand-700 underline underline-offset-2" onClick={() => setD({ ...d, code: newCode })}>Use {newCode}</button></>
+          : undefined}>
+          <Input value={d.code} className="font-mono" onChange={(e) => { setAutoCode(false); setD({ ...d, code: e.target.value.toUpperCase() }); }} />
+        </Field>
         <Field label="Project name"><Input autoFocus value={d.name} onChange={(e) => set("name", e.target.value)} placeholder="e.g. Smart irrigation sensor" /></Field>
       </div>
       <div className="mt-4 grid gap-4 sm:grid-cols-2">

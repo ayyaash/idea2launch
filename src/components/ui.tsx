@@ -66,7 +66,7 @@ export function Select({ className, children, ...rest }: SelectHTMLAttributes<HT
   return <select className={cx(baseOf(className), "pr-8", widthOf(className), className)} {...rest}>{children}</select>;
 }
 
-export function Field({ label, hint, children, className }: { label: string; hint?: string; children: ReactNode; className?: string }) {
+export function Field({ label, hint, children, className }: { label: string; hint?: ReactNode; children: ReactNode; className?: string }) {
   return (
     <label className={cx("block", className)}>
       <span className="mb-1 block text-[12.5px] font-semibold text-slate-600">{label}</span>

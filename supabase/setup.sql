@@ -1352,3 +1352,207 @@ end $$;
 
 grant execute on function public.copy_project(uuid, text, text, date, uuid, boolean) to authenticated;
 grant execute on function public.clamp_date(date, date, date) to authenticated;
+
+-- ===== 20261126000009_predecessor_lock.sql =====
+-- Predecessors lock a task: it can't be started, sent for review or completed until every
+-- predecessor is Done. Project Coordinators, Managers and Admins can override the lock.
+-- (Changes made outside the app, such as in the SQL Editor, are not checked.)
+
+create or replace function public.task_check_predecessors()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare
+  v_waiting text;
+begin
+  if new.status = old.status or new.status = 'todo' then
+    return new;
+  end if;
+  if auth.uid() is null or public.can_approve() then
+    return new;
+  end if;
+  select string_agg('"' || p.title || '"', ', ' order by p.title) into v_waiting
+  from public.task_dependencies d
+  join public.tasks p on p.id = d.depends_on_id
+  where d.task_id = new.id and p.status <> 'done';
+  if v_waiting is not null then
+    raise exception 'This task is locked until its predecessors are done: %. A Project Coordinator, Manager or Admin can unlock it.', v_waiting;
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists tasks_predecessor_lock on public.tasks;
+create trigger tasks_predecessor_lock before update of status on public.tasks
+  for each row execute function public.task_check_predecessors();
+
+-- A predecessor must be in the same project.
+create or replace function public.dependency_same_project()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if (select project_id from public.tasks where id = new.task_id)
+     is distinct from (select project_id from public.tasks where id = new.depends_on_id) then
+    raise exception 'A predecessor must be a task in the same project';
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists dependencies_same_project on public.task_dependencies;
+create trigger dependencies_same_project before insert or update on public.task_dependencies
+  for each row execute function public.dependency_same_project();
+
+-- ===== 20261126000010_trials.sql =====
+-- R&D Trials: a log of mould trials, viewed month by month.
+create table if not exists public.trials (
+  id uuid primary key default gen_random_uuid(),
+  planned_date date not null,
+  actual_date date,
+  mould text not null default '',
+  purpose text not null default '',
+  project_id uuid references public.projects (id) on delete set null,
+  owner_id uuid references public.profiles (id) on delete set null,
+  status text not null default 'planned' check (status in ('planned', 'done', 'postponed', 'cancelled')),
+  doc_url text not null default '',
+  feedback text not null default '',
+  created_by uuid default auth.uid() references public.profiles (id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists trials_planned_idx on public.trials (planned_date);
+
+-- "Done" follows the actual date: filling it in marks a planned trial done, clearing it
+-- puts a done trial back to planned.
+create or replace function public.trial_status_from_dates()
+returns trigger language plpgsql as $$
+begin
+  if new.actual_date is not null and new.status = 'planned' then new.status := 'done'; end if;
+  if new.actual_date is null and new.status = 'done' then new.status := 'planned'; end if;
+  return new;
+end $$;
+drop trigger if exists trials_status on public.trials;
+create trigger trials_status before insert or update on public.trials
+  for each row execute function public.trial_status_from_dates();
+drop trigger if exists trials_touch on public.trials;
+create trigger trials_touch before update on public.trials
+  for each row execute function public.touch_updated_at();
+
+alter table public.trials enable row level security;
+drop policy if exists "read" on public.trials;
+drop policy if exists "create" on public.trials;
+drop policy if exists "edit" on public.trials;
+drop policy if exists "delete" on public.trials;
+-- everyone signed in can see trials
+create policy "read" on public.trials for select to authenticated using (public.my_role() is not null);
+-- everyone except Viewers can add
+create policy "create" on public.trials for insert to authenticated
+  with check (public.can_contribute() and created_by = auth.uid());
+-- people edit their own (or ones assigned to them); Coordinators, Managers and Admins edit any
+create policy "edit" on public.trials for update to authenticated
+  using (created_by = auth.uid() or owner_id = auth.uid() or public.can_approve())
+  with check (public.can_contribute());
+create policy "delete" on public.trials for delete to authenticated
+  using (created_by = auth.uid() or public.can_approve());
+grant select, insert, update, delete on public.trials to authenticated;
+grant all on public.trials to service_role;
+
+-- ===== 20261127000011_birthdays.sql =====
+-- Birthdays: day and month only (no year is stored, so nobody's age is shown).
+alter table public.profiles add column if not exists birth_month smallint check (birth_month between 1 and 12);
+alter table public.profiles add column if not exists birth_day smallint check (birth_day between 1 and 31);
+-- set once the person has answered (or skipped) the "when's your birthday?" question
+alter table public.profiles add column if not exists birthday_asked boolean not null default false;
+alter table public.profiles drop constraint if exists profiles_birthday_pair;
+alter table public.profiles add constraint profiles_birthday_pair
+  check ((birth_month is null) = (birth_day is null)
+    and (birth_day is null or birth_day <= case when birth_month = 2 then 29 when birth_month in (4, 6, 9, 11) then 30 else 31 end));
+
+-- ===== 20261127000012_intern_role.sql =====
+-- Intern role: interns see everything, can't create tasks or projects, but can move tasks
+-- they own (or help on) through To do / In progress / Review / Done and comment on them.
+alter type public.app_role add value if not exists 'intern' after 'member';
+
+-- (text comparisons below, so this file also runs in one go in the SQL Editor)
+create or replace function public.is_intern()
+returns boolean language sql stable security definer set search_path = public as $$
+  select coalesce(public.my_role()::text = 'intern', false)
+$$;
+
+create or replace function public.intern_on_task(p_task uuid)
+returns boolean language sql stable security definer set search_path = public as $$
+  select public.is_intern() and exists (
+    select 1 from public.tasks t where t.id = p_task
+      and (t.owner_id = auth.uid() or exists (select 1 from public.task_collaborators c where c.task_id = t.id and c.user_id = auth.uid())))
+$$;
+
+-- interns update their own tasks...
+drop policy if exists "intern status" on public.tasks;
+create policy "intern status" on public.tasks for update to authenticated
+  using (public.intern_on_task(id)) with check (public.intern_on_task(id));
+
+-- ...but only the status: everything else stays as the assigner set it.
+create or replace function public.intern_status_only()
+returns trigger language plpgsql as $$
+begin
+  if public.is_intern() and (
+       new.title is distinct from old.title or new.description is distinct from old.description
+    or new.owner_id is distinct from old.owner_id or new.priority is distinct from old.priority
+    or new.start_date is distinct from old.start_date or new.due_date is distinct from old.due_date
+    or new.project_id is distinct from old.project_id or new.parent_id is distinct from old.parent_id
+    or new.sort_order is distinct from old.sort_order) then
+    raise exception 'Interns can only change the status of their tasks';
+  end if;
+  return new;
+end $$;
+drop trigger if exists tasks_intern_status_only on public.tasks;
+create trigger tasks_intern_status_only before update on public.tasks
+  for each row execute function public.intern_status_only();
+
+-- interns comment on their own tasks
+drop policy if exists "intern comment" on public.comments;
+create policy "intern comment" on public.comments for insert to authenticated
+  with check (author_id = auth.uid() and public.intern_on_task(task_id));
+
+-- ===== 20261128000013_intern_name.sql =====
+-- Shared intern logins: a task assigned to an intern account records which intern it is for.
+alter table public.tasks add column if not exists intern_name text not null default '';
+
+-- interns still change only the status (intern_name included)
+create or replace function public.intern_status_only()
+returns trigger language plpgsql as $$
+begin
+  if public.is_intern() and (
+       new.title is distinct from old.title or new.description is distinct from old.description
+    or new.owner_id is distinct from old.owner_id or new.priority is distinct from old.priority
+    or new.start_date is distinct from old.start_date or new.due_date is distinct from old.due_date
+    or new.project_id is distinct from old.project_id or new.parent_id is distinct from old.parent_id
+    or new.sort_order is distinct from old.sort_order or new.intern_name is distinct from old.intern_name) then
+    raise exception 'Interns can only change the status of their tasks';
+  end if;
+  return new;
+end $$;
+
+-- ===== 20261129000014_project_codes.sql =====
+-- Project codes RD-YY-CC-NN: two-digit start year, category short code, number from 01
+-- within each category and year (Yash, 2026-11-29).
+alter table public.categories add column if not exists short_code text not null default '';
+create unique index if not exists categories_short_code_key
+  on public.categories (upper(short_code)) where short_code <> '';
+
+update public.categories c set short_code = v.code
+from (values
+  ('Pens', 'PN'), ('Back to School', 'BS'), ('Edu Toy', 'ET'), ('Books', 'BK'),
+  ('Office & Others', 'OF'), ('Colours', 'CL'), ('Customized orders', 'CO'), ('Bag', 'BG'),
+  ('5s Related', '5S'), ('R&D other', 'RO'), ('Growth', 'GR')
+) as v(name, code)
+where c.name = v.name and c.short_code = '';
+
+-- Renumber every existing project, in the order the projects were added.
+with numbered as (
+  select p.id,
+    'RD-' || to_char(coalesce(p.start_date, p.created_at::date), 'YY') || '-'
+      || coalesce(nullif(upper(c.short_code), ''), 'XX') || '-'
+      || lpad(row_number() over (
+           partition by p.category_id, to_char(coalesce(p.start_date, p.created_at::date), 'YY')
+           order by p.created_at, p.id)::text, 2, '0') as new_code
+  from public.projects p
+  left join public.categories c on c.id = p.category_id
+)
+update public.projects p set code = n.new_code
+from numbered n where n.id = p.id and p.code <> n.new_code;

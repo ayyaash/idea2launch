@@ -23,6 +23,7 @@ export interface Category {
   name: string;
   color: string;
   sort_order: number;
+  short_code: string;
 }
 
 export interface Project {
