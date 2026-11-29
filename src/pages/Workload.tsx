@@ -17,7 +17,7 @@ interface Filters {
   status: "" | TaskStatus; priority: "" | Priority; countAs: CountAs; hideEmpty: boolean; days: boolean;
 }
 const OPEN_STATUSES: TaskStatus[] = ["todo", "in_progress", "review"];
-const DEFAULTS: Filters = { unit: "week", count: 8, from: "", category: "", project: "", role: "", person: "", status: "", priority: "", countAs: "both", hideEmpty: false, days: true };
+const DEFAULTS: Filters = { unit: "week", count: 8, from: "", category: "", project: "", role: "", person: "", status: "", priority: "", countAs: "both", hideEmpty: false, days: false };
 const STORE_KEY = "i2l.workloadFilters";
 function loadFilters(): Filters {
   try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(STORE_KEY) ?? "{}"), from: "" }; } catch { return DEFAULTS; }
