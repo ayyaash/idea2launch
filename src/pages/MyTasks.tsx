@@ -43,7 +43,7 @@ export default function MyTasks() {
 
   return (
     <div className="mx-auto max-w-[1400px]">
-      <PageHeader title="My tasks" subtitle={`${total} open`} />
+      <PageHeader icon={<ListChecks />} title="My tasks" subtitle={`${total} open`} />
       <div className="flex flex-wrap items-end justify-between gap-3">
         <Tabs value={scope} onChange={setScope} tabs={[{ id: "owner", label: "I own" }, { id: "collab", label: "I'm collaborating on" }]} />
         {internNames.length > 0 && (

@@ -2,14 +2,14 @@ import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { BirthdayField, birthdayError } from "../components/BirthdayField";
 import { fmtBirthday } from "../lib/birthdays";
-import { UserPlus, KeyRound, Trash2, Tags, SlidersHorizontal, Users, ShieldCheck, ArrowUp, ArrowDown, Copy, RefreshCw, Search, Pencil } from "lucide-react";
+import { UserPlus, KeyRound, Trash2, Tags, SlidersHorizontal, Users, ShieldCheck, ArrowUp, ArrowDown, Copy, RefreshCw, Search, Pencil, Settings, Check, X } from "lucide-react";
 import { useStore } from "../lib/store";
 import { useAuth } from "../lib/auth";
 import { supabase, errorText } from "../lib/supabase";
 import { categoryCode, initials } from "../lib/projectCode";
 import { ROLES, ROLE_HELP, ROLE_LABEL, SWATCHES, fmtDate } from "../lib/format";
 import type { Category, Profile, Role } from "../lib/types";
-import { Avatar, Button, Card, ColorPicker, Field, IconButton, Input, Modal, PageHeader, Pill, Select, Spinner, Tabs, cx, useConfirm } from "../components/ui";
+import { Avatar, Button, Card, ColorPicker, Field, IconButton, Input, Modal, PageHeader, Select, Spinner, Tabs, cx, useConfirm } from "../components/ui";
 import { useToast } from "../components/Toast";
 
 type Tab = "people" | "categories" | "settings" | "roles";
@@ -47,7 +47,7 @@ export default function Admin() {
   ] : [{ id: "categories", label: "Categories", icon: <Tags className="size-4" /> }];
   return (
     <div className="mx-auto max-w-[1400px]">
-      <PageHeader title={admin ? "Admin panel" : "Categories"} subtitle={admin ? "Manage people, categories and app settings." : "Managers can add and edit project categories."} />
+      <PageHeader icon={admin ? <Settings /> : <Tags />} title={admin ? "Admin panel" : "Categories"} subtitle={admin ? "Manage people, categories and app settings." : "Managers can add and edit project categories."} />
       <Tabs value={tab} onChange={(t) => setParams({ tab: t }, { replace: true })} tabs={tabs} />
       <div className="mt-5">
         {tab === "people" && <PeopleAdmin />}
@@ -441,7 +441,7 @@ function RolesHelp() {
           {rows.map(([label, allowed]) => (
             <tr key={label} className="border-b border-line-soft">
               <td className="px-4 py-2">{label}</td>
-              {allowed.map((a, i) => <td key={i} className="text-center">{a ? <Pill className="bg-emerald-50 text-emerald-700 ring-emerald-200">Yes</Pill> : <span className="text-slate-300">–</span>}</td>)}
+              {allowed.map((a, i) => <td key={i} className="px-2 py-2 text-center">{a ? <span className="inline-grid size-6 place-items-center rounded-full bg-emerald-100 text-emerald-700" title="Allowed"><Check className="size-3.5" strokeWidth={3} aria-label="Allowed" /></span> : <span className="inline-grid size-6 place-items-center rounded-full bg-slate-100 text-slate-400" title="Not allowed"><X className="size-3.5" strokeWidth={2.5} aria-label="Not allowed" /></span>}</td>)}
             </tr>
           ))}
         </tbody>

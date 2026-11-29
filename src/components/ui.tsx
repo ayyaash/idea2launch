@@ -149,12 +149,15 @@ export function Spinner({ label = "Loading" }: { label?: string }) {
   );
 }
 
-export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: ReactNode; actions?: ReactNode }) {
+export function PageHeader({ title, subtitle, actions, icon }: { title: string; subtitle?: ReactNode; actions?: ReactNode; icon?: ReactNode }) {
   return (
     <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
-      <div className="min-w-0">
-        <h1 className="truncate text-xl font-semibold tracking-tight text-ink sm:text-2xl">{title}</h1>
-        {subtitle && <div className="mt-0.5 text-sm text-slate-500">{subtitle}</div>}
+      <div className="flex min-w-0 items-center gap-3">
+        {icon && <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-600 ring-1 ring-brand-100 sm:size-11 [&>svg]:size-5" aria-hidden>{icon}</span>}
+        <div className="min-w-0">
+          <h1 className="truncate text-xl font-semibold tracking-tight text-ink sm:text-2xl">{title}</h1>
+          {subtitle && <div className="mt-0.5 text-sm text-slate-500">{subtitle}</div>}
+        </div>
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>

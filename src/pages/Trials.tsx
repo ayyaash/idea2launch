@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { addMonths, format, parseISO, startOfMonth, endOfMonth } from "date-fns";
-import { ChevronLeft, ChevronRight, Download, ExternalLink, FlaskConical, Plus, Search, Trash2, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, ExternalLink, FlaskConical, Plus, Search, Trash2, X, CalendarClock, CheckCircle2, AlertTriangle } from "lucide-react";
 import { useStore } from "../lib/store";
 import { useAuth } from "../lib/auth";
 import { supabase, errorText } from "../lib/supabase";
@@ -118,7 +118,7 @@ export default function Trials() {
 
   return (
     <div className="mx-auto max-w-[1400px]">
-      <PageHeader title="R&D Trials" subtitle="Product trials by month: when they were requested and planned, when they ran, and what came out of them."
+      <PageHeader icon={<FlaskConical />} title="R&D Trials" subtitle="Product trials by month: when they were requested and planned, when they ran, and what came out of them."
         actions={<>
           <div className="flex items-center rounded-lg bg-white ring-1 ring-line shadow-card">
             <button aria-label="Previous month" className="p-2 text-slate-500 hover:text-ink" onClick={() => setMonth(addMonths(month, -1))}><ChevronLeft className="size-4" /></button>
@@ -132,10 +132,10 @@ export default function Trials() {
         </>} />
 
       <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Stat label="Trials this month" value={counts.total} />
-        <Stat label="Planned" value={counts.planned} tone="text-sky-700" onClick={() => setStatus(status === "planned" ? "" : "planned")} active={status === "planned"} />
-        <Stat label="Done" value={counts.done} tone="text-emerald-700" onClick={() => setStatus(status === "done" ? "" : "done")} active={status === "done"} />
-        <Stat label="Late or overdue" value={counts.late} tone={counts.late ? "text-red-600" : undefined} />
+        <Stat icon={<FlaskConical />} tint="bg-brand-50 text-brand-600" label="Trials this month" value={counts.total} />
+        <Stat icon={<CalendarClock />} tint="bg-sky-50 text-sky-600" label="Planned" value={counts.planned} tone="text-sky-700" onClick={() => setStatus(status === "planned" ? "" : "planned")} active={status === "planned"} />
+        <Stat icon={<CheckCircle2 />} tint="bg-emerald-50 text-emerald-600" label="Done" value={counts.done} tone="text-emerald-700" onClick={() => setStatus(status === "done" ? "" : "done")} active={status === "done"} />
+        <Stat icon={<AlertTriangle />} tint="bg-red-50 text-red-600" label="Late or overdue" value={counts.late} tone={counts.late ? "text-red-600" : undefined} />
       </div>
 
       <Card className="overflow-hidden">
@@ -196,12 +196,12 @@ export default function Trials() {
   );
 }
 
-function Stat({ label, value, tone, onClick, active }: { label: string; value: number; tone?: string; onClick?: () => void; active?: boolean }) {
+function Stat({ icon, tint, label, value, tone, onClick, active }: { icon: React.ReactNode; tint: string; label: string; value: number; tone?: string; onClick?: () => void; active?: boolean }) {
   const C = onClick ? "button" : "div";
   return (
     <C onClick={onClick} className={cx("flex flex-col rounded-xl bg-white p-4 text-left shadow-card ring-1 ring-line", onClick && "hover:ring-slate-300", active && "ring-2 ring-brand-500")}>
-      <span className="text-[13px] font-medium text-slate-600">{label}</span>
-      <span className={cx("mt-2 text-2xl leading-none font-semibold tabular-nums text-ink", tone === "text-red-600" && tone)}>{value}</span>
+      <span className="flex items-center gap-2.5 text-[13px] font-medium text-slate-600 max-sm:flex-col max-sm:items-start max-sm:gap-2"><span className={cx("grid size-8 shrink-0 place-items-center rounded-lg [&>svg]:size-4", tint)} aria-hidden>{icon}</span>{label}</span>
+      <span className={cx("mt-3 text-2xl leading-none font-semibold tabular-nums text-ink", tone === "text-red-600" && tone)}>{value}</span>
     </C>
   );
 }

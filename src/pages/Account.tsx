@@ -1,3 +1,4 @@
+import { UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useAuth } from "../lib/auth";
 import { BirthdayField, birthdayError } from "../components/BirthdayField";
@@ -47,7 +48,7 @@ export default function Account() {
 
   return (
     <div className="mx-auto max-w-2xl">
-      <PageHeader title="My account" />
+      <PageHeader icon={<UserRound />} title="My account" />
       <Card className="mb-5 p-5">
         <div className="mb-5 flex items-center gap-4">
           <Avatar person={{ ...me, full_name: name || me.full_name, color }} size={56} />

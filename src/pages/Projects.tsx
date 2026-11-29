@@ -48,7 +48,7 @@ export default function Projects() {
 
   return (
     <div className="mx-auto max-w-[1400px]">
-      <PageHeader title="Projects" subtitle={`${list.length} of ${store.projects.length} projects`}
+      <PageHeader icon={<FolderKanban />} title="Projects" subtitle={`${list.length} of ${store.projects.length} projects`}
         actions={<>
           <Button icon={<Download className="size-4" />} onClick={() => {
             const ids = new Set(list.map((p) => p.id));

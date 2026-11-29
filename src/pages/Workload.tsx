@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { addDays, addMonths, addWeeks, endOfDay, endOfMonth, format, isSameDay, isSameMonth, isSameWeek, isWeekend, parseISO, startOfMonth } from "date-fns";
-import { ChevronLeft, ChevronRight, AlertTriangle, CalendarDays, Info, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, AlertTriangle, CalendarDays, Info, X, Users } from "lucide-react";
 import { useStore } from "../lib/store";
 import { useAuth } from "../lib/auth";
 import { PRIORITIES, PRIORITY_LABEL, ROLES, ROLE_LABEL, TASK_STATUS_LABEL } from "../lib/format";
@@ -118,7 +118,7 @@ export default function Workload() {
 
   return (
     <div className="mx-auto max-w-[1400px]">
-      <PageHeader title="Workload" subtitle={<>Open tasks per person per {f.unit}. More than <b className="font-medium text-ink">{threshold}</b> in a week counts as overloaded{me?.role === "admin" ? <> · <Link to="/admin?tab=settings" className="font-medium text-cta hover:underline">Change limit</Link></> : null}</>}
+      <PageHeader icon={<Users />} title="Workload" subtitle={<>Open tasks per person per {f.unit}. More than <b className="font-medium text-ink">{threshold}</b> in a week counts as overloaded{me?.role === "admin" ? <> · <Link to="/admin?tab=settings" className="font-medium text-cta hover:underline">Change limit</Link></> : null}</>}
         actions={
           <div className="flex items-center gap-2">
           <button aria-pressed={f.days} onClick={() => set("days", !f.days)} title={f.days ? "Hide the days of this week" : "Show this week day by day"}

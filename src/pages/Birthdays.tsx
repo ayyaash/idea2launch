@@ -45,7 +45,7 @@ export default function Birthdays() {
 
   return (
     <div className="mx-auto max-w-[1400px]">
-      <PageHeader title="Birthdays" subtitle="Everyone's birthday on one calendar. Only the day and month are kept."
+      <PageHeader icon={<Cake />} title="Birthdays" subtitle="Everyone's birthday on one calendar. Only the day and month are kept."
         actions={<>
           <div className="flex items-center rounded-lg bg-white shadow-card ring-1 ring-line">
             <button aria-label="Previous month" className="p-2 text-slate-500 hover:text-ink" onClick={() => setMonth(addMonths(month, -1))}><ChevronLeft className="size-4" /></button>

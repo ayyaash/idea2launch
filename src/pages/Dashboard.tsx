@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { addDays } from "date-fns";
-import { ChevronLeft, ChevronRight, ChevronDown, FolderKanban, Download, Plus, Filter } from "lucide-react";
+import { ChevronLeft, ChevronRight, ChevronDown, FolderKanban, Download, Plus, Filter, LayoutDashboard, AlertTriangle, CalendarClock, CheckCircle2, CalendarRange, PieChart, CalendarDays } from "lucide-react";
 import { useStore } from "../lib/store";
 import { useAuth } from "../lib/auth";
 import { PROJECT_STATUSES, PROJECT_STATUS_BAR, PROJECT_STATUS_LABEL, PROJECT_STATUS_STYLE, fmtShort, isoDay } from "../lib/format";
@@ -145,7 +145,7 @@ export default function Dashboard() {
 
   return (
     <div className="mx-auto max-w-[1400px]">
-      <PageHeader
+      <PageHeader icon={<LayoutDashboard />}
         title="Dashboard"
         subtitle={`R&D projects running in ${year}`}
         actions={<>
@@ -183,17 +183,17 @@ export default function Dashboard() {
 
       {/* KPIs */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
-        <Kpi label="Active projects" note={`of ${yearProjects.length} in ${year}`} value={kpis.active} onClick={() => setStatus(status === "active" ? "" : "active")} />
-        <Kpi alertable label="Overdue tasks" note="past their due date" value={kpis.overdue.length} onClick={() => setListMode("overdue")} active={listMode === "overdue"} />
-        <Kpi label="Due this week" note="still open" value={kpis.dueWeek.length} onClick={() => setListMode("week")} active={listMode === "week"} />
-        <Kpi label="Done this month" note={`in ${MONTHS[now.getMonth()]}`} value={kpis.doneMonth.length} />
+        <Kpi icon={<FolderKanban />} tone="green" label="Active projects" note={`of ${yearProjects.length} in ${year}`} value={kpis.active} onClick={() => setStatus(status === "active" ? "" : "active")} />
+        <Kpi icon={<AlertTriangle />} tone="red" alertable label="Overdue tasks" note="past their due date" value={kpis.overdue.length} onClick={() => setListMode("overdue")} active={listMode === "overdue"} />
+        <Kpi icon={<CalendarClock />} tone="amber" label="Due this week" note="still open" value={kpis.dueWeek.length} onClick={() => setListMode("week")} active={listMode === "week"} />
+        <Kpi icon={<CheckCircle2 />} tone="indigo" label="Done this month" note={`in ${MONTHS[now.getMonth()]}`} value={kpis.doneMonth.length} />
       </div>
 
       <div className="mt-5 grid grid-cols-[minmax(0,1fr)] gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
         {/* Year timeline */}
         <Card className="min-w-0 overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-soft px-4 py-3">
-            <h2 className="flex items-center gap-2 text-[15px] font-semibold">Projects in {year} <span className="text-sm font-normal text-slate-400 tabular-nums">{yearProjects.length}</span></h2>
+            <h2 className="flex items-center gap-2 text-[15px] font-semibold"><CalendarRange className="size-[18px] text-slate-400" aria-hidden />Projects in {year} <span className="text-sm font-normal text-slate-400 tabular-nums">{yearProjects.length}</span></h2>
             <div className="flex flex-wrap items-center gap-2">
               <Select aria-label="Months shown" value={span} className="h-8 w-auto py-1 text-[13px]"
                 onChange={(e) => { const v = Number(e.target.value) as Span; setSpan(v); try { localStorage.setItem("i2l.timelineSpan", String(v)); } catch { /* ignore */ } }}>
@@ -258,8 +258,8 @@ export default function Dashboard() {
             <div className="flex items-center gap-1 border-b border-line-soft p-1.5">
               {(["overdue", "week"] as const).map((m) => (
                 <button key={m} onClick={() => setListMode(m)} aria-pressed={listMode === m}
-                  className={cx("flex-1 rounded-lg px-3 py-1.5 text-[13px] font-medium", listMode === m ? "bg-slate-100 text-ink" : "text-slate-500 hover:bg-slate-50 hover:text-ink")}>
-                  {m === "overdue" ? `Overdue · ${kpis.overdue.length}` : `Due this week · ${kpis.dueWeek.length}`}
+                  className={cx("flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-[13px] font-medium", listMode === m ? "bg-slate-100 text-ink" : "text-slate-500 hover:bg-slate-50 hover:text-ink")}>
+                  {m === "overdue" ? <AlertTriangle className="size-4" /> : <CalendarClock className="size-4" />}{m === "overdue" ? `Overdue · ${kpis.overdue.length}` : `Due this week · ${kpis.dueWeek.length}`}
                 </button>
               ))}
             </div>
@@ -267,7 +267,7 @@ export default function Dashboard() {
           </Card>
 
           <Card className="p-4">
-            <h3 className="mb-3 text-[15px] font-semibold">Projects by status</h3>
+            <h3 className="mb-3 flex items-center gap-2 text-[15px] font-semibold"><PieChart className="size-[18px] text-slate-400" aria-hidden />Projects by status</h3>
             <div className="mb-3 flex h-2 gap-0.5 overflow-hidden rounded-full bg-slate-100">
               {statusCounts.filter((x) => x.n).map(({ s, n }) => (
                 <div key={s} style={{ width: `${(n / Math.max(1, yearProjects.length)) * 100}%`, background: PROJECT_STATUS_BAR[s] }} title={`${PROJECT_STATUS_LABEL[s]}: ${n}`} />
@@ -286,7 +286,7 @@ export default function Dashboard() {
           </Card>
 
           <Card>
-            <h3 className="flex items-baseline gap-2 border-b border-line-soft px-4 py-3 text-[15px] font-semibold">Coming up <span className="text-xs font-medium text-slate-500">next 14 days</span></h3>
+            <h3 className="flex items-center gap-2 border-b border-line-soft px-4 py-3 text-[15px] font-semibold"><CalendarDays className="size-[18px] text-slate-400" aria-hidden />Coming up <span className="text-xs font-medium text-slate-500">next 14 days</span></h3>
             <MiniTaskList tasks={upcoming} empty="No deadlines in the next 2 weeks" />
           </Card>
         </div>
@@ -297,15 +297,16 @@ export default function Dashboard() {
   );
 }
 
-function Kpi({ label, note, value, alertable, onClick, active }: { label: string; note: string; value: number; alertable?: boolean; onClick?: () => void; active?: boolean }) {
+const KPI_TONE = { green: "bg-emerald-50 text-emerald-600", red: "bg-red-50 text-red-600", amber: "bg-amber-50 text-amber-600", indigo: "bg-indigo-50 text-indigo-600" };
+function Kpi({ icon, tone, label, note, value, alertable, onClick, active }: { icon: React.ReactNode; tone: keyof typeof KPI_TONE; label: string; note: string; value: number; alertable?: boolean; onClick?: () => void; active?: boolean }) {
   const alert = alertable && value > 0;
   return (
     <button onClick={onClick} disabled={!onClick}
       className={cx("flex flex-col rounded-xl bg-white p-4 text-left shadow-card ring-1 sm:p-5",
         alert ? "ring-red-200 enabled:hover:ring-red-300" : "ring-line enabled:hover:ring-slate-300",
         active && "ring-2 ring-brand-500 enabled:hover:ring-brand-500")}>
-      <span className="flex items-center gap-2 text-[13px] font-medium text-slate-600">
-        {alert && <span className="size-1.5 rounded-full bg-red-500" aria-hidden />}{label}
+      <span className="flex items-center gap-2.5 text-[13px] font-medium text-slate-600 max-sm:flex-col max-sm:items-start max-sm:gap-2">
+        <span className={cx("grid size-8 shrink-0 place-items-center rounded-lg [&>svg]:size-4", KPI_TONE[tone])} aria-hidden>{icon}</span>{label}
       </span>
       <span className={cx("mt-3 text-[28px] leading-none font-semibold tracking-tight tabular-nums", alert ? "text-red-600" : "text-ink")}>{value}</span>
       <span className="mt-2 text-xs text-slate-500">{note}</span>
