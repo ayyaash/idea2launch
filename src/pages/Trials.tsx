@@ -21,6 +21,8 @@ export interface Trial {
   purpose: string;
   project_id: string | null;
   owner_id: string | null;
+  /** Which intern, when a shared intern account is responsible. */
+  intern_name: string;
   status: TrialStatus;
   doc_url: string;
   feedback: string;
@@ -73,7 +75,7 @@ export default function Trials() {
     if (q) {
       const s = q.toLowerCase();
       const p = t.project_id ? store.projectById.get(t.project_id) : undefined;
-      if (![t.mould, t.purpose, t.feedback, p?.code ?? "", p?.name ?? ""].some((x) => x.toLowerCase().includes(s))) return false;
+      if (![t.mould, t.purpose, t.feedback, t.intern_name, p?.code ?? "", p?.name ?? ""].some((x) => x.toLowerCase().includes(s))) return false;
     }
     return true;
   }), [rows, project, status, q, store.projectById]);
@@ -101,7 +103,7 @@ export default function Trials() {
         const late = isLate(t) ? lateDays(t) : 0;
         return [
           d(t.request_date), d(t.planned_date), d(t.actual_date), s(t.mould), s(t.purpose), s(p ? `${p.code} · ${p.name}` : ""),
-          s(t.owner_id ? store.profileById.get(t.owner_id)?.full_name : ""), s(STATUS_LABEL[t.status]),
+          s(t.owner_id ? (t.intern_name ? `${t.intern_name} (${store.profileById.get(t.owner_id)?.full_name ?? "Intern"})` : store.profileById.get(t.owner_id)?.full_name) : ""), s(STATUS_LABEL[t.status]),
           late ? { value: late, type: Number } : null,
           s(t.doc_url), s(t.feedback),
         ];
@@ -187,7 +189,7 @@ export default function Trials() {
       </Card>
 
       {editing && (
-        <TrialForm trial={editing === "new" ? null : editing} month={month} moulds={moulds}
+        <TrialForm trial={editing === "new" ? null : editing} month={month} moulds={moulds} internNames={(rows ?? []).map((t) => t.intern_name)}
           onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }} />
       )}
     </div>
@@ -220,7 +222,8 @@ function TrialRow({ t, onOpen }: { t: Trial; onOpen: () => void }) {
       <td className="max-w-44 px-2 py-2.5 font-medium text-ink"><span className="line-clamp-2">{t.mould || <span className="text-slate-300">–</span>}</span></td>
       <td className="max-w-64 px-2 py-2.5 text-slate-700"><span className="line-clamp-2">{t.purpose}</span></td>
       <td className="max-w-44 px-2 py-2.5 text-slate-600">{p ? <span className="line-clamp-2"><span className="font-mono text-xs">{p.code}</span> {p.name}</span> : <span className="text-slate-300">–</span>}</td>
-      <td className="px-2 py-2.5">{owner ? <span className="flex items-center gap-1.5 whitespace-nowrap text-slate-700"><Avatar person={owner} size={20} />{owner.full_name.split(" ")[0]}</span> : <span className="text-slate-300">–</span>}</td>
+      <td className="px-2 py-2.5">{owner ? <span className="flex items-center gap-1.5 whitespace-nowrap text-slate-700" title={t.intern_name ? `${t.intern_name} (${owner.full_name})` : owner.full_name}><Avatar person={owner} size={20} />{t.intern_name || owner.full_name.split(" ")[0]}
+        {owner.role === "intern" && <span className="rounded-full bg-sky-500/10 px-1.5 text-[10px] font-semibold text-sky-600 ring-1 ring-sky-500/30">Intern</span>}</span> : <span className="text-slate-300">–</span>}</td>
       <td className="whitespace-nowrap px-2 py-2.5">
         <span className={cx("inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ring-1", STATUS_STYLE[t.status])}>{STATUS_LABEL[t.status]}</span>
       </td>
@@ -243,7 +246,7 @@ function linkLabel(url: string) {
   try { const u = new URL(url); return u.hostname.replace(/^www\./, ""); } catch { return url; }
 }
 
-function TrialForm({ trial, month, moulds, onClose, onSaved }: { trial: Trial | null; month: Date; moulds: string[]; onClose: () => void; onSaved: () => void }) {
+function TrialForm({ trial, month, moulds, internNames, onClose, onSaved }: { trial: Trial | null; month: Date; moulds: string[]; internNames: string[]; onClose: () => void; onSaved: () => void }) {
   const store = useStore();
   const { me } = useAuth();
   const toast = useToast();
@@ -258,11 +261,15 @@ function TrialForm({ trial, month, moulds, onClose, onSaved }: { trial: Trial | 
     purpose: trial?.purpose ?? "",
     project_id: trial?.project_id ?? "",
     owner_id: trial?.owner_id ?? (me && canContribute(me) ? me.id : ""),
+    intern_name: trial?.intern_name ?? "",
     status: trial?.status ?? ("planned" as TrialStatus),
     doc_url: trial?.doc_url ?? "",
     feedback: trial?.feedback ?? "",
   });
   const [busy, setBusy] = useState(false);
+  const ownerIsIntern = !!d.owner_id && store.profileById.get(d.owner_id)?.role === "intern";
+  // names used before on tasks and trials, as suggestions
+  const pastInterns = [...new Set([...store.tasks.map((t) => t.intern_name), ...internNames].filter(Boolean))].sort((a, b) => a.localeCompare(b));
   const [err, setErr] = useState("");
   const set = <K extends keyof typeof d>(k: K, v: (typeof d)[K]) => setD((o) => {
     const n = { ...o, [k]: v };
@@ -278,13 +285,14 @@ function TrialForm({ trial, month, moulds, onClose, onSaved }: { trial: Trial | 
     if (d.actual_date && !d.planned_date) { setErr("Add the planned date before the actual date."); return; }
     if (!d.mould.trim()) { setErr("The product is required."); return; }
     if (!d.purpose.trim()) { setErr("The trial purpose is required."); return; }
+    if (ownerIsIntern && !d.intern_name.trim()) { setErr("Which intern is this for? Type the intern's name."); return; }
     if (d.doc_url && !/^https?:\/\//i.test(d.doc_url.trim())) { setErr("The document link should start with http:// or https://"); return; }
     if (d.status === "done" && !d.actual_date) { setErr("A done trial needs its actual date."); return; }
     setBusy(true);
     try {
       const row = {
         request_date: d.request_date, planned_date: d.planned_date || null, actual_date: d.actual_date || null, mould: d.mould.trim(), purpose: d.purpose.trim(),
-        project_id: d.project_id || null, owner_id: d.owner_id || null, status: d.status,
+        project_id: d.project_id || null, owner_id: d.owner_id || null, intern_name: ownerIsIntern ? d.intern_name.trim().replace(/\s+/g, " ") : "", status: d.status,
         doc_url: d.doc_url.trim(), feedback: d.feedback.trim(),
       };
       const r = trial
@@ -351,6 +359,10 @@ function TrialForm({ trial, month, moulds, onClose, onSaved }: { trial: Trial | 
         <Field label="Trial purpose"><Textarea required value={d.purpose} onChange={(e) => set("purpose", e.target.value)} placeholder="What is this trial checking?" className="min-h-16" /></Field>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Responsible"><PersonSelect value={d.owner_id || null} onChange={(v) => set("owner_id", v ?? "")} placeholder="No one yet" /></Field>
+          {ownerIsIntern && <Field label="Which intern is this for?">
+            <Input list="trial-interns" required autoFocus={!trial} value={d.intern_name} maxLength={60} onChange={(e) => set("intern_name", e.target.value)} placeholder="Intern's name" />
+            <datalist id="trial-interns">{pastInterns.map((n) => <option key={n} value={n} />)}</datalist>
+          </Field>}
           {trial && <Field label="Trial document link">
             <Input type="url" value={d.doc_url} onChange={(e) => set("doc_url", e.target.value)} placeholder="Paste a SharePoint, OneDrive or Drive link" />
           </Field>}

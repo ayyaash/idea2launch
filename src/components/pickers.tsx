@@ -19,11 +19,11 @@ export function PersonSelect({ value, onChange, projectId, disabled, placeholder
       <option value="">{placeholder}</option>
       {projectId && onProject.length > 0 ? (
         <>
-          <optgroup label="On this project">{onProject.map((p) => <option key={p.id} value={p.id}>{p.full_name}</option>)}</optgroup>
-          {others.length > 0 && <optgroup label="Everyone else">{others.map((p) => <option key={p.id} value={p.id}>{p.full_name}</option>)}</optgroup>}
+          <optgroup label="On this project">{onProject.map((p) => <option key={p.id} value={p.id}>{p.full_name}{p.role === "intern" ? " (Intern)" : ""}</option>)}</optgroup>
+          {others.length > 0 && <optgroup label="Everyone else">{others.map((p) => <option key={p.id} value={p.id}>{p.full_name}{p.role === "intern" ? " (Intern)" : ""}</option>)}</optgroup>}
         </>
       ) : (
-        active.map((p) => <option key={p.id} value={p.id}>{p.full_name}</option>)
+        active.map((p) => <option key={p.id} value={p.id}>{p.full_name}{p.role === "intern" ? " (Intern)" : ""}</option>)
       )}
     </Select>
   );
