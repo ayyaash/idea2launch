@@ -82,14 +82,14 @@ export default function ProjectPage() {
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2 text-sm text-slate-500">
-            <span className="font-mono text-[12px]">{project.code}</span>
+            <span className="font-mono text-xs">{project.code}</span>
             {cat && <span className="flex items-center gap-1.5 font-medium text-slate-600"><span className="size-2.5 rounded-[3px]" style={{ background: cat.color }} />{cat.name}</span>}
             <ApprovalPill project={project} />
           </div>
-          <h1 className="mt-1 text-xl font-bold tracking-tight text-ink sm:text-2xl">{project.name}</h1>
+          <h1 className="mt-1 text-xl font-semibold tracking-tight text-ink sm:text-2xl">{project.name}</h1>
           <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-slate-600">
             {canManage ? (
-              <label className={cx("relative inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full pr-2 pl-2.5 text-[12.5px] font-semibold focus-within:ring-2 focus-within:ring-navy-400", PROJECT_STATUS_STYLE[project.status])}>
+              <label className={cx("relative inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full pr-2 pl-2.5 text-[13px] font-semibold focus-within:ring-2 focus-within:ring-navy-400", PROJECT_STATUS_STYLE[project.status])}>
                 {PROJECT_STATUS_LABEL[project.status]}
                 <ChevronDown className="size-3.5 opacity-70" />
                 <select aria-label="Project status" value={project.status} className="absolute inset-0 cursor-pointer appearance-none opacity-0"
@@ -188,14 +188,16 @@ function ListView({ projectId, tasks, canEdit, canAdd }: { projectId: string; ta
 
   return (
     <div>
-      <div className="mb-2 flex items-center gap-1 text-sm">
-        <span className="mr-1 text-slate-500">Show</span>
+      <div className="mb-2 flex items-center gap-2 text-sm">
+        <span className="text-slate-500">Show</span>
+        <span className="inline-flex rounded-lg bg-slate-100 p-0.5">
         {(["none", "status"] as const).map((m) => (
           <button key={m} onClick={() => setMode(m)} aria-pressed={groupBy === m}
-            className={cx("rounded-md px-2.5 py-1 font-medium", groupBy === m ? "bg-deep text-on-accent" : "text-slate-600 hover:bg-slate-200")}>
+            className={cx("rounded-md px-2.5 py-1 font-medium", groupBy === m ? "bg-white text-ink shadow-card ring-1 ring-line" : "text-slate-600 hover:text-ink")}>
             {m === "none" ? "All tasks" : "By status"}
           </button>
         ))}
+        </span>
       </div>
       <Card className="overflow-hidden">
         <TaskTableHeader />
@@ -356,7 +358,7 @@ function BoardView({ projectId, tasks, canEdit, canAdd }: { projectId: string; t
                 setDragId(null);
                 if (t && t.status !== status) await changeStatus(t, status);
               }}
-              className={cx("flex min-h-[60vh] flex-col rounded-2xl bg-slate-100/70 p-2 ring-1 ring-line-soft transition", over === status && "bg-navy-50 ring-2 ring-navy-200")}>
+              className={cx("flex min-h-[60vh] flex-col rounded-xl bg-slate-100/70 p-2 ring-1 ring-line-soft transition", over === status && "bg-navy-50 ring-2 ring-navy-200")}>
               <div className="flex items-center gap-2 px-1.5 pt-1 pb-2 text-sm font-semibold text-slate-700">
                 <span className={cx("size-2.5 rounded-full", TASK_STATUS_DOT[status])} />{TASK_STATUS_LABEL[status]}
                 <span className="font-normal text-slate-400">{col.length}</span>
@@ -372,7 +374,7 @@ function BoardView({ projectId, tasks, canEdit, canAdd }: { projectId: string; t
                       className={cx("cursor-pointer rounded-xl bg-white p-3 shadow-card ring-1 ring-line hover:shadow-md hover:ring-slate-300", dragId === t.id && "opacity-50")}>
                       <p className={cx("text-sm font-medium", t.status === "done" && "text-slate-400 line-through")}>{t.title}</p>
                       <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                        <Pill className={PRIORITY_STYLE[t.priority]}><span className="mr-1 font-extrabold tracking-tight">{PRIORITY_MARK[t.priority]}</span>{PRIORITY_LABEL[t.priority]}</Pill>
+                        <Pill className={PRIORITY_STYLE[t.priority]}><span className="mr-1 font-semibold tracking-tight">{PRIORITY_MARK[t.priority]}</span>{PRIORITY_LABEL[t.priority]}</Pill>
                         {blocked && <Pill className="bg-amber-50 text-amber-800 ring-amber-200"><Lock className="size-3" />Waiting</Pill>}
                         {subs.length > 0 && <span className="text-xs text-slate-500">{subs.filter((s) => s.status === "done").length}/{subs.length} subtasks</span>}
                       </div>

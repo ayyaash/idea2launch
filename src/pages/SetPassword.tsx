@@ -43,12 +43,13 @@ export default function SetPassword() {
     await reloadMe();
   }
 
-  const field = "w-full rounded-lg px-3 py-2.5 ring-1 ring-slate-300 focus:ring-2 focus:ring-brand-500 focus:outline-none";
+  const field = "w-full rounded-lg bg-white px-3 text-ink py-2.5 ring-1 ring-slate-300 focus:ring-2 focus:ring-brand-500 focus:outline-none";
   return (
-    <div className="flex min-h-full items-center justify-center bg-gradient-to-br from-[#041a3e] via-[#072a62] to-[#0d3270] p-4">
-      <div className="w-full max-w-sm rounded-2xl bg-white p-7 shadow-2xl">
+    <div className="relative flex min-h-full items-center justify-center bg-canvas p-4 sm:p-8">
+      <span className="absolute inset-x-0 top-0 h-1 bg-brand-500" aria-hidden />
+      <div className="w-full max-w-sm rounded-2xl bg-white p-7 shadow-card ring-1 ring-line sm:p-8">
         <img src="/logo.png" alt="Idea2Launch" className="mx-auto mb-5 h-16 w-auto dark:rounded-2xl dark:bg-[#fff] dark:px-3 dark:py-1.5 dark:h-20" />
-        <h1 className="text-lg font-semibold text-navy-900">Set up your account</h1>
+        <h1 className="text-lg font-semibold text-ink">Set up your account</h1>
         <p className="mt-1 mb-5 text-sm text-slate-600">
           Welcome, {me?.username}. Tell us your name and choose your own password. Your admin won't know it.
         </p>
@@ -79,7 +80,7 @@ export default function SetPassword() {
           </label>
           {err && <p role="alert" className="text-sm text-red-600">{err}</p>}
           <button type="submit" disabled={busy}
-            className="flex w-full items-center justify-center gap-2 rounded-lg bg-cta py-2.5 font-semibold text-on-accent shadow-sm shadow-cta/30 hover:bg-cta-hover disabled:opacity-60">
+            className="flex w-full items-center justify-center gap-2 rounded-lg bg-cta py-2.5 font-medium text-on-accent hover:bg-cta-hover disabled:opacity-60">
             {busy && <Loader2 className="size-4 animate-spin" />} Save and continue
           </button>
         </form>

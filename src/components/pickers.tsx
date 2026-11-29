@@ -52,7 +52,7 @@ export function PeoplePicker({ selected, onToggle, disabled, exclude = [], label
         <Plus className="size-3.5" /> {label}
       </button>
       {open && (
-        <div className="absolute left-0 z-50 mt-1 w-64 rounded-xl bg-white p-2 shadow-xl ring-1 ring-line">
+        <div className="absolute left-0 z-50 mt-1 w-64 rounded-xl bg-white p-2 shadow-pop ring-1 ring-line">
           <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a person"
             className="mb-1 h-8 w-full rounded-md bg-slate-100 px-2 text-sm focus:outline-none" />
           <div className="max-h-60 overflow-y-auto">
@@ -208,8 +208,8 @@ export function OwnerQuickPick({ value, internName = "", projectId, onChange, di
               const header = p && !members.has(p.id) && firstOther < 0 && members.size > 0 ? (firstOther = i, true) : false;
               return (
                 <div key={p?.id ?? "none"}>
-                  {i === (value && !q ? 1 : 0) && p && members.has(p.id) && <p className="px-2 pt-1 pb-0.5 text-[11px] font-semibold text-slate-400 uppercase">On this project</p>}
-                  {header && <p className="px-2 pt-2 pb-0.5 text-[11px] font-semibold text-slate-400 uppercase">Everyone else</p>}
+                  {i === (value && !q ? 1 : 0) && p && members.has(p.id) && <p className="px-2 pt-1 pb-0.5 text-xs font-medium text-slate-400">On this project</p>}
+                  {header && <p className="px-2 pt-2 pb-0.5 text-xs font-medium text-slate-400">Everyone else</p>}
                   <button type="button" role="option" aria-selected={p?.id === value} onMouseEnter={() => setHi(i)} onClick={() => pick(p?.id ?? null)}
                     className={cx("flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm", i === hi && "bg-slate-100")}>
                     {p ? <Avatar person={p} size={22} /> : <span className="size-[22px]" />}
@@ -229,7 +229,7 @@ export function OwnerQuickPick({ value, internName = "", projectId, onChange, di
 }
 
 function InternTag() {
-  return <span className="shrink-0 rounded-full bg-sky-500/10 px-1.5 text-[10px] font-semibold text-sky-600 ring-1 ring-sky-500/30">Intern</span>;
+  return <span className="shrink-0 rounded-full bg-sky-500/10 px-1.5 text-[11px] font-semibold text-sky-600 ring-1 ring-sky-500/30">Intern</span>;
 }
 
 /** A clickable cell that opens a small panel next to it (fixed position, so it isn't cut off by cards). */

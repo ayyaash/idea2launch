@@ -54,7 +54,7 @@ export function TaskRow({ task, canEdit, showProject, depth = 0, expanded, onTog
           {done ? <CheckCircle2 className="size-[18px] text-emerald-600" /> : <Circle className="size-[18px] text-slate-400 hover:text-emerald-600" />}
         </button>
         <button onClick={() => openTask(task.id)} className="min-w-0 flex-1 text-left">
-          <span className={cx("block truncate text-[13.5px]", done ? "text-slate-400 line-through" : "font-medium text-ink")}>
+          <span className={cx("block truncate text-sm", done ? "text-slate-400 line-through" : "font-medium text-ink")}>
             {task.title}
           </span>
           {(showProject || parent) && (
@@ -99,11 +99,11 @@ export function TaskRow({ task, canEdit, showProject, depth = 0, expanded, onTog
       </div>
       <div className="hidden md:block">
         <QuickPopover label={`Priority: ${PRIORITY_LABEL[task.priority]}. Change priority`} disabled={!canEdit} width={170} trigger={
-          <Pill className={PRIORITY_STYLE[task.priority]}><span className="mr-1 font-extrabold tracking-tight">{PRIORITY_MARK[task.priority]}</span>{PRIORITY_LABEL[task.priority]}</Pill>
+          <Pill className={PRIORITY_STYLE[task.priority]}><span className="mr-1 font-semibold tracking-tight">{PRIORITY_MARK[task.priority]}</span>{PRIORITY_LABEL[task.priority]}</Pill>
         }>
           {(close) => PRIORITIES.map((p) => (
             <QuickOption key={p} selected={p === task.priority} onClick={() => { close(); if (p !== task.priority) store.patchTask(task.id, { priority: p }); }}>
-              <Pill className={PRIORITY_STYLE[p]}><span className="mr-1 font-extrabold tracking-tight">{PRIORITY_MARK[p]}</span>{PRIORITY_LABEL[p]}</Pill>
+              <Pill className={PRIORITY_STYLE[p]}><span className="mr-1 font-semibold tracking-tight">{PRIORITY_MARK[p]}</span>{PRIORITY_LABEL[p]}</Pill>
             </QuickOption>
           ))}
         </QuickPopover>
@@ -125,7 +125,7 @@ export function TaskRow({ task, canEdit, showProject, depth = 0, expanded, onTog
 
 export function TaskTableHeader() {
   return (
-    <div className="hidden grid-cols-[minmax(0,1fr)_150px_110px_88px_110px] gap-2 border-b border-line-soft bg-slate-50/80 px-3 py-2 text-[11px] font-bold tracking-wider text-slate-500 uppercase md:grid">
+    <div className="hidden grid-cols-[minmax(0,1fr)_150px_110px_88px_110px] gap-2 border-b border-line-soft bg-slate-50/80 px-3 py-2 text-xs font-medium text-slate-500 md:grid">
       <span className="pl-12">Task</span><span>Owner</span><span>Dates</span><span>Priority</span><span>Status</span>
     </div>
   );

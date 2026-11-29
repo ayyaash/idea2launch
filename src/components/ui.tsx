@@ -12,10 +12,10 @@ export function cx(...xs: (string | false | null | undefined)[]) {
 
 type Variant = "primary" | "secondary" | "ghost" | "danger";
 const VARIANT: Record<Variant, string> = {
-  primary: "bg-cta text-on-accent hover:bg-cta-hover shadow-sm shadow-cta/30",
-  secondary: "bg-white text-slate-700 ring-1 ring-line hover:bg-slate-50 hover:ring-slate-300 shadow-card",
+  primary: "bg-cta text-on-accent hover:bg-cta-hover",
+  secondary: "bg-white text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 hover:ring-slate-400",
   ghost: "text-slate-600 hover:bg-slate-100",
-  danger: "bg-red-600 text-on-accent hover:bg-red-700 shadow-sm",
+  danger: "bg-red-600 text-on-accent hover:bg-red-700",
 };
 
 export const Button = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButtonElement> & {
@@ -24,9 +24,9 @@ export const Button = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLBut
   return (
     <button ref={ref} disabled={disabled || loading}
       className={cx(
-        "inline-flex items-center justify-center gap-1.5 rounded-lg font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50",
+        "inline-flex items-center justify-center gap-1.5 rounded-lg font-medium whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-50",
         "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500",
-        size === "sm" ? "h-8 px-2.5 text-[12.5px]" : "h-9 px-3.5 text-[13.5px]",
+        size === "sm" ? "h-8 px-2.5 text-[13px]" : "h-9 px-3.5 text-sm",
         VARIANT[variant], className)}
       {...rest}>
       {loading ? <Loader2 className="size-4 animate-spin" /> : icon}
@@ -45,10 +45,10 @@ export function IconButton({ label, className, children, ...rest }: ButtonHTMLAt
   );
 }
 
-const fieldBase = "rounded-lg border-0 bg-white px-3 py-[7px] text-sm text-ink ring-1 ring-slate-300 hover:ring-slate-400 placeholder:text-slate-400 focus:ring-2 focus:ring-navy-400 focus:outline-none disabled:bg-slate-50 disabled:text-slate-500";
+const fieldBase = "rounded-lg border-0 bg-white px-3 py-2 text-sm text-ink ring-1 ring-slate-300 hover:ring-slate-400 placeholder:text-slate-400 focus:ring-2 focus:ring-brand-500 focus:outline-none disabled:bg-slate-50 disabled:text-slate-500";
 
 /** "field-quiet" in className: lighter field for property lists such as the task panel; still clearly a field. */
-const quietBase = "rounded-lg border-0 bg-white px-2.5 py-[6px] text-sm font-medium text-ink ring-1 ring-slate-300 hover:ring-slate-400 placeholder:text-slate-400 focus:ring-2 focus:ring-navy-400 focus:outline-none disabled:bg-transparent disabled:text-slate-600 disabled:ring-transparent";
+const quietBase = "rounded-lg border-0 bg-white px-2.5 py-1.5 text-sm text-ink ring-1 ring-slate-300 hover:ring-slate-400 placeholder:text-slate-400 focus:ring-2 focus:ring-brand-500 focus:outline-none disabled:bg-transparent disabled:text-slate-600 disabled:ring-transparent";
 const baseOf = (c?: string) => (c?.includes("field-quiet") ? quietBase : fieldBase);
 
 /** Full width unless the caller sets its own width. */
@@ -69,7 +69,7 @@ export function Select({ className, children, ...rest }: SelectHTMLAttributes<HT
 export function Field({ label, hint, children, className }: { label: string; hint?: ReactNode; children: ReactNode; className?: string }) {
   return (
     <label className={cx("block", className)}>
-      <span className="mb-1 block text-[12.5px] font-semibold text-slate-600">{label}</span>
+      <span className="mb-1.5 block text-[13px] font-medium text-slate-600">{label}</span>
       {children}
       {hint && <span className="mt-1 block text-xs text-slate-500">{hint}</span>}
     </label>
@@ -77,7 +77,7 @@ export function Field({ label, hint, children, className }: { label: string; hin
 }
 
 export function Pill({ className, children }: { className?: string; children: ReactNode }) {
-  return <span className={cx("inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ring-1 ring-inset", className)}>{children}</span>;
+  return <span className={cx("inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset", className)}>{children}</span>;
 }
 
 export function Avatar({ person, size = 28, ring }: { person?: Profile | null; size?: number; ring?: boolean }) {
@@ -98,7 +98,7 @@ export function AvatarStack({ people, max = 4, size = 24 }: { people: (Profile |
     <span className="flex -space-x-1">
       {list.slice(0, max).map((p, i) => <span key={p.id} className="relative inline-flex rounded-full" style={{ zIndex: max - i }}><Avatar person={p} size={size} ring /></span>)}
       {list.length > max && (
-        <span className="inline-flex items-center justify-center rounded-full bg-slate-100 text-[10px] font-semibold text-slate-600 ring-2 ring-white"
+        <span className="inline-flex items-center justify-center rounded-full bg-slate-100 text-[11px] font-semibold text-slate-600 ring-2 ring-white"
           style={{ width: size, height: size }}>+{list.length - max}</span>
       )}
     </span>
@@ -132,7 +132,7 @@ export function Modal({ open, onClose, title, children, footer, wide }: {
 
 export function EmptyState({ icon, title, text, action }: { icon?: ReactNode; title: string; text?: string; action?: ReactNode }) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white/70 px-6 py-12 text-center">
+    <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-white/70 px-6 py-12 text-center">
       {icon && <div className="mb-3 text-slate-400">{icon}</div>}
       <p className="font-medium text-slate-800">{title}</p>
       {text && <p className="mt-1 max-w-sm text-sm text-slate-500">{text}</p>}
@@ -153,7 +153,7 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
   return (
     <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
       <div className="min-w-0">
-        <h1 className="truncate text-xl font-bold tracking-tight text-ink sm:text-2xl">{title}</h1>
+        <h1 className="truncate text-xl font-semibold tracking-tight text-ink sm:text-2xl">{title}</h1>
         {subtitle && <div className="mt-0.5 text-sm text-slate-500">{subtitle}</div>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
@@ -162,7 +162,7 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
 }
 
 export function Card({ className, children }: { className?: string; children: ReactNode }) {
-  return <div className={cx("rounded-2xl bg-white shadow-card ring-1 ring-line", className)}>{children}</div>;
+  return <div className={cx("rounded-xl bg-white shadow-card ring-1 ring-line", className)}>{children}</div>;
 }
 
 export function Tabs<T extends string>({ value, onChange, tabs }: { value: T; onChange: (v: T) => void; tabs: { id: T; label: string; icon?: ReactNode }[] }) {
@@ -170,7 +170,7 @@ export function Tabs<T extends string>({ value, onChange, tabs }: { value: T; on
     <div className="no-scrollbar flex max-w-full min-w-0 gap-1 overflow-x-auto overflow-y-hidden shadow-[inset_0_-1px_0_var(--color-line)]" role="tablist">
       {tabs.map((t) => (
         <button key={t.id} role="tab" aria-selected={value === t.id} onClick={() => onChange(t.id)}
-          className={cx("flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-2 py-2.5 text-sm font-semibold sm:px-3",
+          className={cx("flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-2 py-2.5 text-sm font-medium sm:px-3",
             value === t.id ? "border-brand-500 text-ink" : "border-transparent text-slate-500 hover:text-slate-800")}>
           {t.icon && <span className="max-sm:hidden">{t.icon}</span>}{t.label}
         </button>

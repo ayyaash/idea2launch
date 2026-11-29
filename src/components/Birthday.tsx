@@ -42,7 +42,7 @@ export function BirthdayPrompt() {
         <Button variant="primary" loading={busy} disabled={!bm || !bd} onClick={() => save(false)}>Save</Button>
       </>}>
       <div className="flex items-start gap-3">
-        <span className="grid size-10 shrink-0 place-items-center rounded-full bg-pink-500/10 text-pink-500"><Cake className="size-5" /></span>
+        <span className="grid size-10 shrink-0 place-items-center rounded-full bg-brand-50 text-brand-600"><Cake className="size-5" /></span>
         <div className="flex-1 space-y-3">
           <p className="text-sm text-slate-600">We've added a team Birthdays calendar. Add your day and month so we can celebrate. No year needed, and you can change it later in My account.</p>
           <BirthdayField month={bm} day={bd} onChange={(m, d) => { setBm(m); setBd(d); }} />
@@ -93,7 +93,7 @@ export function BirthdayOverlay({ force, onDone }: { force?: boolean; onDone?: (
 
   return (
     <div role="dialog" aria-modal="true" aria-label="Happy birthday" className="fixed inset-0 z-[90] overflow-hidden" onClick={close}>
-      <div className="absolute inset-0 bg-gradient-to-b from-deep/85 via-deep/75 to-deep/90 backdrop-blur-[2px]" />
+      <div className="absolute inset-0 bg-deep/85" />
       {/* bunting */}
       <svg className="absolute inset-x-0 top-0 h-20 w-full" viewBox="0 0 1000 80" preserveAspectRatio="none" aria-hidden>
         <path d="M0 6 Q 500 60 1000 6" fill="none" stroke="currentColor" strokeWidth="2" className="text-amber-200" />
@@ -116,11 +116,11 @@ export function BirthdayOverlay({ force, onDone }: { force?: boolean; onDone?: (
       {/* card */}
       <div className="absolute inset-0 grid place-items-center p-4">
         <div onClick={(e) => e.stopPropagation()} className="bday-pop relative w-full max-w-md rounded-3xl bg-white px-7 pt-10 pb-7 text-center shadow-pop ring-1 ring-line">
-          <div className="absolute -top-9 left-1/2 grid size-[72px] -translate-x-1/2 place-items-center rounded-full bg-gradient-to-br from-pink-400 to-orange-400 text-white shadow-lg ring-4 ring-white">
+          <div className="absolute -top-9 left-1/2 grid size-[72px] -translate-x-1/2 place-items-center rounded-full bg-brand-500 text-[#fff] ring-4 ring-white">
             <Cake className="size-9" />
           </div>
-          <p className="text-sm font-semibold tracking-wide text-pink-500 uppercase">{days === 0 ? "Today's your day" : `${days} day${days === 1 ? "" : "s"} ago was your day`}</p>
-          <h2 className="mt-1 text-3xl font-extrabold text-ink">Happy birthday, {first}!</h2>
+          <p className="text-sm font-semibold text-brand-600">{days === 0 ? "Today's your day" : `${days} day${days === 1 ? "" : "s"} ago was your day`}</p>
+          <h2 className="mt-1 text-3xl font-semibold text-ink">Happy birthday, {first}!</h2>
           <p className="mt-3 text-[15px] text-slate-600">Wishing you a wonderful year ahead, full of good ideas and great launches. From all of us on the team.</p>
           <Button variant="primary" className="mt-6" icon={<PartyPopper className="size-4" />} onClick={close}>Thank you!</Button>
         </div>

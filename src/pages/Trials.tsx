@@ -194,9 +194,9 @@ export default function Trials() {
 function Stat({ label, value, tone, onClick, active }: { label: string; value: number; tone?: string; onClick?: () => void; active?: boolean }) {
   const C = onClick ? "button" : "div";
   return (
-    <C onClick={onClick} className={cx("rounded-2xl bg-white px-4 py-3 text-left shadow-card ring-1 ring-line", onClick && "hover:ring-slate-300", active && "ring-2 ring-brand-500")}>
-      <p className={cx("text-2xl font-bold tabular-nums text-ink", tone)}>{value}</p>
-      <p className="text-xs font-medium text-slate-500">{label}</p>
+    <C onClick={onClick} className={cx("flex flex-col rounded-xl bg-white p-4 text-left shadow-card ring-1 ring-line", onClick && "hover:ring-slate-300", active && "ring-2 ring-brand-500")}>
+      <span className="text-[13px] font-medium text-slate-600">{label}</span>
+      <span className={cx("mt-2 text-2xl leading-none font-semibold tabular-nums text-ink", tone === "text-red-600" && tone)}>{value}</span>
     </C>
   );
 }

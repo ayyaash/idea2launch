@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { addDays } from "date-fns";
-import { ChevronLeft, ChevronRight, ChevronDown, FolderKanban, AlertTriangle, CalendarClock, CheckCircle2, Download, Plus, Filter } from "lucide-react";
+import { ChevronLeft, ChevronRight, ChevronDown, FolderKanban, Download, Plus, Filter } from "lucide-react";
 import { useStore } from "../lib/store";
 import { useAuth } from "../lib/auth";
 import { PROJECT_STATUSES, PROJECT_STATUS_BAR, PROJECT_STATUS_LABEL, PROJECT_STATUS_STYLE, fmtShort, isoDay } from "../lib/format";
@@ -147,11 +147,11 @@ export default function Dashboard() {
     <div className="mx-auto max-w-[1400px]">
       <PageHeader
         title="Dashboard"
-        subtitle={`Hello ${me?.full_name.split(" ")[0] ?? ""}. Here's every R&D project running in ${year}.`}
+        subtitle={`R&D projects running in ${year}`}
         actions={<>
-          <div className="flex h-9 items-center rounded-lg bg-white shadow-card ring-1 ring-line">
+          <div className="flex h-9 items-center rounded-lg bg-white ring-1 ring-slate-300">
             <button aria-label="Previous year" className="p-2 text-slate-500 hover:text-ink" onClick={() => changeYear(year - 1)}><ChevronLeft className="size-4" /></button>
-            <span className="min-w-12 text-center text-sm font-semibold" aria-live="polite">{year}</span>
+            <span className="min-w-12 text-center text-sm font-medium tabular-nums" aria-live="polite">{year}</span>
             <button aria-label="Next year" className="p-2 text-slate-500 hover:text-ink" onClick={() => changeYear(year + 1)}><ChevronRight className="size-4" /></button>
           </div>
           <Button icon={<Filter className="size-4" />} onClick={() => setShowFilters((s) => !s)} className={cx((category || status || lead) && "ring-brand-400 text-brand-700")}>Filters</Button>
@@ -183,17 +183,17 @@ export default function Dashboard() {
 
       {/* KPIs */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
-        <Kpi icon={<FolderKanban className="size-4" />} tone="green" label="Active projects" value={kpis.active} onClick={() => setStatus(status === "active" ? "" : "active")} />
-        <Kpi icon={<AlertTriangle className="size-4" />} tone="red" label="Overdue tasks" value={kpis.overdue.length} onClick={() => setListMode("overdue")} active={listMode === "overdue"} />
-        <Kpi icon={<CalendarClock className="size-4" />} tone="amber" label="Due this week" value={kpis.dueWeek.length} onClick={() => setListMode("week")} active={listMode === "week"} />
-        <Kpi icon={<CheckCircle2 className="size-4" />} tone="indigo" label="Done this month" value={kpis.doneMonth.length} />
+        <Kpi label="Active projects" note={`of ${yearProjects.length} in ${year}`} value={kpis.active} onClick={() => setStatus(status === "active" ? "" : "active")} />
+        <Kpi alertable label="Overdue tasks" note="past their due date" value={kpis.overdue.length} onClick={() => setListMode("overdue")} active={listMode === "overdue"} />
+        <Kpi label="Due this week" note="still open" value={kpis.dueWeek.length} onClick={() => setListMode("week")} active={listMode === "week"} />
+        <Kpi label="Done this month" note={`in ${MONTHS[now.getMonth()]}`} value={kpis.doneMonth.length} />
       </div>
 
       <div className="mt-5 grid grid-cols-[minmax(0,1fr)] gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
         {/* Year timeline */}
         <Card className="min-w-0 overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-soft px-4 py-3">
-            <h2 className="flex items-center gap-2 text-[15px] font-bold">Projects in {year} <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-500">{yearProjects.length}</span></h2>
+            <h2 className="flex items-center gap-2 text-[15px] font-semibold">Projects in {year} <span className="text-sm font-normal text-slate-400 tabular-nums">{yearProjects.length}</span></h2>
             <div className="flex flex-wrap items-center gap-2">
               <Select aria-label="Months shown" value={span} className="h-8 w-auto py-1 text-[13px]"
                 onChange={(e) => { const v = Number(e.target.value) as Span; setSpan(v); try { localStorage.setItem("i2l.timelineSpan", String(v)); } catch { /* ignore */ } }}>
@@ -201,9 +201,9 @@ export default function Dashboard() {
                 <option value={6}>6 months</option>
                 <option value={12}>12 months</option>
               </Select>
-              <div className="flex h-8 items-center rounded-lg bg-white shadow-card ring-1 ring-line">
+              <div className="flex h-8 items-center rounded-lg bg-white ring-1 ring-slate-300">
                 <button aria-label="Earlier months" className="p-1.5 text-slate-500 hover:text-ink" onClick={() => scrollBy(-Math.max(1, span / 2))}><ChevronLeft className="size-4" /></button>
-                <button className="px-1.5 text-[12.5px] font-semibold" onClick={() => scrollToMonth(new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1))}>Today</button>
+                <button className="px-1.5 text-[13px] font-medium" onClick={() => scrollToMonth(new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1))}>Today</button>
                 <button aria-label="Later months" className="p-1.5 text-slate-500 hover:text-ink" onClick={() => scrollBy(Math.max(1, span / 2))}><ChevronRight className="size-4" /></button>
               </div>
             </div>
@@ -222,12 +222,12 @@ export default function Dashboard() {
           ) : (
             <div ref={scroller} onScroll={onTimelineScroll} className="overflow-x-auto scroll-thin" style={{ scrollPaddingLeft: PROJECT_COL }}>
               <div style={{ width: `calc(${PROJECT_COL}px + (100% - ${PROJECT_COL}px) * ${win.months.length / span})`, minWidth: PROJECT_COL + win.months.length * 48 }}>
-                <div ref={headerRef} className="sticky top-0 grid border-b border-line-soft bg-slate-50/80 text-xs font-semibold text-slate-500" style={{ gridTemplateColumns: `${PROJECT_COL}px 1fr` }}>
+                <div ref={headerRef} className="sticky top-0 grid border-b border-line-soft bg-slate-50/80 text-xs font-medium text-slate-500" style={{ gridTemplateColumns: `${PROJECT_COL}px 1fr` }}>
                   <div className="sticky left-0 z-20 bg-slate-50 px-4 py-2.5">Project</div>
                   <div className="relative grid" style={{ gridTemplateColumns: `repeat(${win.months.length}, minmax(0, 1fr))` }}>
                     {win.months.map((m) => (
                       <div key={m.toISOString()} className={cx("truncate border-l py-2.5 text-center whitespace-nowrap", m.getMonth() === 0 ? "border-slate-400" : "border-line",
-                        m.getFullYear() === now.getFullYear() && m.getMonth() === now.getMonth() && "font-bold text-cta")}>
+                        m.getFullYear() === now.getFullYear() && m.getMonth() === now.getMonth() && "font-semibold text-cta")}>
                         {MONTHS[m.getMonth()]}{m.getMonth() === 0 || m === win.months[0] ? ` '${String(m.getFullYear()).slice(2)}` : ""}
                       </div>
                     ))}
@@ -238,10 +238,10 @@ export default function Dashboard() {
                     <div className="border-b border-line-soft bg-slate-50/70">
                     <button onClick={() => toggleFold(g.id)} aria-expanded={!folded.has(g.id)}
                       title={folded.has(g.id) ? "Show these projects" : "Hide these projects"}
-                      className="sticky left-0 flex w-fit items-center gap-2 rounded-md px-4 py-2 text-[12.5px] font-bold text-slate-700 hover:text-ink">
+                      className="sticky left-0 flex w-fit items-center gap-2 rounded-md px-4 py-2 text-[13px] font-medium text-slate-700 hover:text-ink">
                       <ChevronDown className={cx("size-4 text-slate-400 transition-transform", folded.has(g.id) && "-rotate-90")} />
                       <span className="size-2.5 rounded-[3px]" style={{ background: g.color }} />{g.name}
-                      <span className="font-semibold text-slate-400">{g.projects.length}</span>
+                      <span className="font-normal text-slate-400 tabular-nums">{g.projects.length}</span>
                     </button>
                     </div>
                     {!folded.has(g.id) && g.projects.map((p) => <TimelineRow key={p.id} p={p} win={win} seen={seen} todayPos={todayPos} tasks={store.tasks} onOpen={() => nav(`/projects/${p.id}`)} />)}
@@ -258,16 +258,16 @@ export default function Dashboard() {
             <div className="flex items-center gap-1 border-b border-line-soft p-1.5">
               {(["overdue", "week"] as const).map((m) => (
                 <button key={m} onClick={() => setListMode(m)} aria-pressed={listMode === m}
-                  className={cx("flex-1 rounded-lg px-3 py-1.5 text-[13px] font-semibold", listMode === m ? "bg-navy-50 text-navy-900" : "text-slate-500 hover:bg-slate-50 hover:text-ink")}>
+                  className={cx("flex-1 rounded-lg px-3 py-1.5 text-[13px] font-medium", listMode === m ? "bg-slate-100 text-ink" : "text-slate-500 hover:bg-slate-50 hover:text-ink")}>
                   {m === "overdue" ? `Overdue · ${kpis.overdue.length}` : `Due this week · ${kpis.dueWeek.length}`}
                 </button>
               ))}
             </div>
-            <MiniTaskList tasks={listMode === "overdue" ? kpis.overdue : kpis.dueWeek} empty={listMode === "overdue" ? "Nothing overdue. Nice." : "Nothing else due this week."} />
+            <MiniTaskList tasks={listMode === "overdue" ? kpis.overdue : kpis.dueWeek} empty={listMode === "overdue" ? "Nothing overdue" : "Nothing else due this week"} />
           </Card>
 
           <Card className="p-4">
-            <h3 className="mb-3 text-[14.5px] font-bold">Projects by status</h3>
+            <h3 className="mb-3 text-[15px] font-semibold">Projects by status</h3>
             <div className="mb-3 flex h-2 gap-0.5 overflow-hidden rounded-full bg-slate-100">
               {statusCounts.filter((x) => x.n).map(({ s, n }) => (
                 <div key={s} style={{ width: `${(n / Math.max(1, yearProjects.length)) * 100}%`, background: PROJECT_STATUS_BAR[s] }} title={`${PROJECT_STATUS_LABEL[s]}: ${n}`} />
@@ -286,8 +286,8 @@ export default function Dashboard() {
           </Card>
 
           <Card>
-            <h3 className="flex items-baseline gap-2 border-b border-line-soft px-4 py-3 text-[14.5px] font-bold">Coming up <span className="text-xs font-medium text-slate-500">next 14 days</span></h3>
-            <MiniTaskList tasks={upcoming} empty="No deadlines in the next two weeks." />
+            <h3 className="flex items-baseline gap-2 border-b border-line-soft px-4 py-3 text-[15px] font-semibold">Coming up <span className="text-xs font-medium text-slate-500">next 14 days</span></h3>
+            <MiniTaskList tasks={upcoming} empty="No deadlines in the next 2 weeks" />
           </Card>
         </div>
       </div>
@@ -297,23 +297,18 @@ export default function Dashboard() {
   );
 }
 
-function Kpi({ icon, label, value, tone, onClick, active }: { icon: React.ReactNode; label: string; value: number; tone: "indigo" | "red" | "amber" | "green"; onClick?: () => void; active?: boolean }) {
-  const tones = {
-    indigo: "bg-indigo-50 text-indigo-600",
-    red: "bg-red-50 text-red-600",
-    amber: "bg-amber-50 text-amber-700",
-    green: "bg-emerald-50 text-emerald-600",
-  };
-  const alert = tone === "red" && value > 0;
+function Kpi({ label, note, value, alertable, onClick, active }: { label: string; note: string; value: number; alertable?: boolean; onClick?: () => void; active?: boolean }) {
+  const alert = alertable && value > 0;
   return (
     <button onClick={onClick} disabled={!onClick}
-      className={cx("flex flex-col gap-2 rounded-2xl p-3.5 text-left shadow-card ring-1 transition sm:p-4",
-        alert ? "bg-gradient-to-b from-white to-red-50/60 ring-red-200 enabled:hover:ring-red-300" : "bg-white ring-line enabled:hover:ring-slate-300",
-        active && "ring-2 ring-navy-400 enabled:hover:ring-navy-400")}>
-      <span className="flex items-center gap-2 text-[12.5px] font-medium text-slate-500 sm:text-[13px]">
-        <span className={cx("flex size-6 items-center justify-center rounded-md", tones[tone])}>{icon}</span>{label}
+      className={cx("flex flex-col rounded-xl bg-white p-4 text-left shadow-card ring-1 sm:p-5",
+        alert ? "ring-red-200 enabled:hover:ring-red-300" : "ring-line enabled:hover:ring-slate-300",
+        active && "ring-2 ring-brand-500 enabled:hover:ring-brand-500")}>
+      <span className="flex items-center gap-2 text-[13px] font-medium text-slate-600">
+        {alert && <span className="size-1.5 rounded-full bg-red-500" aria-hidden />}{label}
       </span>
-      <span className={cx("text-[26px] leading-none font-bold tracking-tight tabular-nums sm:text-[28px]", alert && "text-red-600")}>{value}</span>
+      <span className={cx("mt-3 text-[28px] leading-none font-semibold tracking-tight tabular-nums", alert ? "text-red-600" : "text-ink")}>{value}</span>
+      <span className="mt-2 text-xs text-slate-500">{note}</span>
     </button>
   );
 }
@@ -331,7 +326,7 @@ function TimelineRow({ p, win, seen, todayPos, tasks, onOpen }: { p: Project; wi
       <button onClick={onOpen} className="sticky left-0 z-10 flex min-w-0 items-center gap-2.5 bg-white px-4 py-2.5 text-left group-hover:bg-slate-50">
         <span className="hidden sm:block"><Avatar person={lead} size={26} /></span>
         <span className="min-w-0">
-          <span title={p.name} className="block text-[13.5px] leading-snug font-semibold break-words text-ink group-hover:text-navy-700">{p.name}</span>
+          <span title={p.name} className="block text-sm leading-snug font-medium break-words text-ink group-hover:text-brand-700">{p.name}</span>
           <span className="flex items-center gap-1.5 text-xs text-slate-500">
             <span className="font-mono text-[11px]">{p.code}</span>·<span>{prog.pct}%</span>
           </span>
@@ -342,7 +337,7 @@ function TimelineRow({ p, win, seen, todayPos, tasks, onOpen }: { p: Project; wi
         {todayPos !== null && <div className="absolute inset-y-0 w-0.5 bg-brand-500" style={{ left: `${todayPos * 100}%` }} aria-hidden />}
         {offscreen && (
           <button onClick={onOpen} style={offscreen === "before" ? { left: PROJECT_COL } : undefined}
-            className={cx("sticky top-0 z-[1] flex h-12 items-center gap-1 self-center px-3 text-[11.5px] font-medium whitespace-nowrap text-slate-500 hover:text-navy-700", offscreen === "after" && "right-0 ml-auto")}>
+            className={cx("sticky top-0 z-[1] flex h-12 items-center gap-1 self-center px-3 text-xs font-medium whitespace-nowrap text-slate-500 hover:text-ink", offscreen === "after" && "right-0 ml-auto")}>
             {offscreen === "before"
               ? <><ChevronLeft className="size-3.5" />{p.end_date ? `Ended ${fmtShort(p.end_date)}` : "Earlier"} · {PROJECT_STATUS_LABEL[p.status]}</>
               : <>{p.start_date ? `Starts ${fmtShort(p.start_date)}` : "Later"} · {PROJECT_STATUS_LABEL[p.status]}<ChevronRight className="size-3.5" /></>}
@@ -353,7 +348,7 @@ function TimelineRow({ p, win, seen, todayPos, tasks, onOpen }: { p: Project; wi
           className={cx("absolute top-1/2 h-7 -translate-y-1/2 overflow-clip text-left transition-[filter] hover:brightness-95", bar.openStart ? "rounded-l-none" : "rounded-l-lg", bar.openEnd ? "rounded-r-none" : "rounded-r-lg")}
           style={{ left: `${bar.left * 100}%`, width: `${bar.width * 100}%`, background: `${color}24` }}>
           <span className="absolute inset-y-0 left-0" style={{ width: `${prog.pct}%`, background: `${color}55` }} />
-          <span className="sticky block w-fit max-w-full truncate px-2.5 text-[11.5px] leading-7 font-semibold" style={{ left: PROJECT_COL, color: `color-mix(in srgb, ${color} 70%, var(--color-ink))` }}>{PROJECT_STATUS_LABEL[p.status]} · {prog.pct}%</span>
+          <span className="sticky block w-fit max-w-full truncate px-2.5 text-xs leading-7 font-medium" style={{ left: PROJECT_COL, color: `color-mix(in srgb, ${color} 70%, var(--color-ink))` }}>{PROJECT_STATUS_LABEL[p.status]} · {prog.pct}%</span>
         </button>
         )}
       </div>
@@ -373,7 +368,7 @@ function MiniTaskList({ tasks, empty }: { tasks: Task[]; empty: string }) {
             <Link to={`/projects/${t.project_id}?task=${t.id}`} className="flex items-center gap-2.5 px-4 py-2.5 hover:bg-slate-50">
               <Avatar person={t.owner_id ? store.profileById.get(t.owner_id) : undefined} size={24} />
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-[13.5px] font-semibold">{t.title}</span>
+                <span className="block truncate text-sm font-medium">{t.title}</span>
                 <span className="block truncate text-xs text-slate-500"><span className="font-mono text-[11px]">{p?.code}</span> · {p?.name}</span>
               </span>
               <DueBadge task={t} />

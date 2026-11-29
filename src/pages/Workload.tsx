@@ -102,7 +102,7 @@ export default function Workload() {
 
   return (
     <div className="mx-auto max-w-[1400px]">
-      <PageHeader title="Workload" subtitle={<>Open tasks per person per {f.unit}. More than <b>{threshold}</b> in a week counts as overloaded{me?.role === "admin" ? <> (change it in <Link to="/admin?tab=settings" className="font-medium text-cta hover:underline">Admin panel</Link>)</> : null}.</>}
+      <PageHeader title="Workload" subtitle={<>Open tasks per person per {f.unit}. More than <b className="font-medium text-ink">{threshold}</b> in a week counts as overloaded{me?.role === "admin" ? <> · <Link to="/admin?tab=settings" className="font-medium text-cta hover:underline">Change limit</Link></> : null}</>}
         actions={
           <div className="flex h-9 items-center rounded-lg bg-white shadow-card ring-1 ring-line">
             <button aria-label="Earlier" className="p-2 text-slate-500 hover:text-ink" onClick={() => shift(-1)}><ChevronLeft className="size-4" /></button>
@@ -218,13 +218,13 @@ export default function Workload() {
                       <div className="flex items-center gap-2.5">
                         <Avatar person={p} size={28} />
                         <div className="min-w-0">
-                          <p className="truncate text-[13.5px] font-semibold">{p.full_name}</p>
+                          <p className="truncate text-sm font-semibold">{p.full_name}</p>
                           <p className="truncate text-xs text-slate-500">{p.job_title || ROLE_LABEL[p.role]}</p>
                         </div>
                       </div>
                     </td>
                     <td className="px-2 py-2 text-center">
-                      <span className={cx("text-[15px] font-bold tabular-nums", row.total === 0 && "text-slate-300")}>{row.total}</span>
+                      <span className={cx("text-[15px] font-semibold tabular-nums", row.total === 0 && "text-slate-300")}>{row.total}</span>
                       {row.overdue > 0 && <span className="block text-[11px] font-semibold text-red-600">{row.overdue} late</span>}
                     </td>
                     {row.weeks.map((list, i) => (
@@ -271,17 +271,17 @@ export default function Workload() {
 }
 
 function Filter({ label, children }: { label: string; children: React.ReactNode }) {
-  return <label className="block min-w-0"><span className="mb-1 block text-[11.5px] font-semibold text-slate-500">{label}</span>{children}</label>;
+  return <label className="block min-w-0"><span className="mb-1 block text-xs font-medium text-slate-500">{label}</span>{children}</label>;
 }
 
 function Cell({ n, threshold, onClick, active, muted }: { n: number; threshold: number; onClick: () => void; active: boolean; muted?: boolean }) {
   const over = !muted && n > threshold;
-  const tone = n === 0 ? "bg-slate-50 text-slate-300" : muted ? "bg-slate-100 text-slate-600"
+  const tone = n === 0 ? "text-slate-300" : muted ? "bg-slate-100 text-slate-600"
     : over ? "bg-red-600 text-on-accent" : n > threshold * 0.7 ? "bg-amber-200/80 text-amber-900" : n > threshold * 0.3 ? "bg-emerald-200/80 text-emerald-900" : "bg-emerald-50 text-emerald-800";
   return (
     <button onClick={onClick} disabled={n === 0} aria-label={`${n} tasks${over ? ", overloaded" : ""}`}
-      className={cx("inline-flex h-9 w-full min-w-12 items-center justify-center gap-1 rounded-lg font-semibold tabular-nums transition", tone, active && "ring-2 ring-navy-900 ring-offset-1", n > 0 && "hover:brightness-95")}>
-      {over && <AlertTriangle className="size-3.5" />}{n || "·"}
+      className={cx("inline-flex h-9 w-full min-w-12 items-center justify-center gap-1 rounded-lg font-medium tabular-nums transition-[filter]", tone, active && "ring-2 ring-brand-500 ring-offset-1", n > 0 && "hover:brightness-95")}>
+      {over && <AlertTriangle className="size-3.5" />}{n || "–"}
     </button>
   );
 }
@@ -297,7 +297,7 @@ function SelRow({ t, collab }: { t: Task; collab: boolean }) {
     <li>
       <Link to={`/projects/${t.project_id}?task=${t.id}`} className="flex items-center gap-3 px-4 py-2 hover:bg-slate-50">
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[13.5px] font-medium">{t.title}</span>
+          <span className="block truncate text-sm font-medium">{t.title}</span>
           <span className="block truncate text-xs text-slate-500">{p?.code} · {p?.name}{collab ? " · collaborator" : ""}</span>
         </span>
         <DueBadge task={t} />

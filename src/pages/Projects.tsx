@@ -85,7 +85,7 @@ export default function Projects() {
         <EmptyState icon={<FolderKanban className="size-8" />} title="No projects match" text="Try clearing the filters." />
       ) : (
         <Card className="overflow-hidden">
-          <div className="hidden grid-cols-[110px_minmax(0,1fr)_150px_170px_110px_150px_110px] gap-3 border-b border-line bg-slate-50 px-4 py-2 text-xs font-medium tracking-wide text-slate-500 uppercase lg:grid">
+          <div className="hidden grid-cols-[110px_minmax(0,1fr)_150px_170px_110px_150px_110px] gap-3 border-b border-line bg-slate-50 px-4 py-2 text-xs font-medium text-slate-500 lg:grid">
             <span>Code</span><span>Project</span><span>Category</span><span>Lead</span><span>Status</span><span>Dates</span><span>Progress</span>
           </div>
           <ul>

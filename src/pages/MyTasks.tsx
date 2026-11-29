@@ -42,7 +42,7 @@ export default function MyTasks() {
   const total = groups.slice(0, 4).reduce((n, g) => n + g.tasks.length, 0);
 
   return (
-    <div className="mx-auto max-w-[1200px]">
+    <div className="mx-auto max-w-[1400px]">
       <PageHeader title="My tasks" subtitle={`${total} open`} />
       <div className="flex flex-wrap items-end justify-between gap-3">
         <Tabs value={scope} onChange={setScope} tabs={[{ id: "owner", label: "I own" }, { id: "collab", label: "I'm collaborating on" }]} />
@@ -61,7 +61,7 @@ export default function MyTasks() {
           <EmptyState icon={<ListChecks className="size-8" />} title="Nothing here" text="Tasks assigned to you will show up here." />
         ) : groups.filter((g) => g.tasks.length).map((g) => (
           <section key={g.id}>
-            <h2 className={`mb-2 ml-0.5 text-[13px] font-bold ${g.id === "late" ? "text-red-600" : "text-slate-700"}`}>{g.title} <span className="ml-1 font-semibold text-slate-400">{g.tasks.length}</span></h2>
+            <h2 className={`mb-2 ml-0.5 text-[13px] font-semibold ${g.id === "late" ? "text-red-600" : "text-slate-700"}`}>{g.title} <span className="ml-1 font-semibold text-slate-400">{g.tasks.length}</span></h2>
             <Card className="overflow-hidden">
               <TaskTableHeader />
               {g.tasks.map((t) => {

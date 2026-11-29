@@ -180,7 +180,7 @@ function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => void })
       <div className="flex-1 overflow-y-auto px-5 pt-4 pb-8 scroll-thin sm:px-6">
         <div className="mb-1 flex flex-wrap items-center gap-1 text-xs text-slate-500">
           <Link to={`/projects/${project.id}`} className="font-medium hover:text-navy-700" onClick={() => nav(`/projects/${project.id}?task=${task.id}`)}>
-            <span className="font-mono text-[11.5px]">{project.code}</span> · {project.name}
+            <span className="font-mono text-xs">{project.code}</span> · {project.name}
           </Link>
           {parent && (<><ArrowRight className="size-3" /><button className="hover:text-brand-600" onClick={() => openTask(parent.id)}>{parent.title}</button></>)}
         </div>
@@ -380,7 +380,7 @@ function PanelShell({ children, onClose }: { children: React.ReactNode; onClose:
 function Section({ title, icon, children }: { title: string; icon?: React.ReactNode; children: React.ReactNode }) {
   return (
     <section className="mt-6">
-      <h3 className="mb-2 flex items-center gap-1.5 text-[11.5px] font-bold tracking-wider text-slate-500 uppercase">{icon}{title}</h3>
+      <h3 className="mb-2 flex items-center gap-1.5 text-xs font-medium text-slate-500">{icon}{title}</h3>
       {children}
     </section>
   );
@@ -404,7 +404,7 @@ function EditableTitle({ value, onSave, disabled, done }: { value: string; onSav
     <textarea aria-label="Task name" value={v} disabled={disabled} rows={1}
       onChange={(e) => setV(e.target.value)} onBlur={save}
       onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); (e.target as HTMLTextAreaElement).blur(); } }}
-      className={cx("w-full resize-none rounded-md border-0 bg-transparent px-1 py-0.5 -mx-1 text-[21px] leading-snug font-bold tracking-tight text-ink focus:bg-slate-50 focus:ring-2 focus:ring-navy-400 focus:outline-none disabled:text-ink field-sizing-content",
+      className={cx("w-full resize-none rounded-md border-0 bg-transparent px-1 py-0.5 -mx-1 text-xl leading-snug font-semibold tracking-tight text-ink focus:bg-slate-50 focus:ring-2 focus:ring-navy-400 focus:outline-none disabled:text-ink field-sizing-content",
         done && "text-slate-500")} />
   );
 }
@@ -599,7 +599,7 @@ function PredecessorPicker({ task, exclude, onPick, onClose }: { task: Task; exc
       <div className="max-h-72 overflow-y-auto py-1 scroll-thin" role="listbox">
         {groups.map((g) => (
           <div key={g.project}>
-            <p className="truncate px-2.5 pt-2 pb-0.5 text-[11px] font-medium tracking-wide text-slate-400 uppercase">{g.label}</p>
+            <p className="truncate px-2.5 pt-2 pb-0.5 text-xs font-medium text-slate-400">{g.label}</p>
             {g.rows.map(({ t, sub }) => {
               idx++;
               if (idx >= 200) return null;

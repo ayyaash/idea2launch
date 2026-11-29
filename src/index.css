@@ -18,24 +18,24 @@
   --color-navy-900: #072a62;
   --color-navy-950: #041a3e;
 
-  --color-brand-50: #fff4ec;
-  --color-brand-100: #ffe4d1;
-  --color-brand-200: #fec59f;
-  --color-brand-300: #fd9e63;
-  --color-brand-400: #fb7d33;
-  --color-brand-500: #f26a10;
-  --color-brand-600: #d9560a;
-  --color-brand-700: #b4430b;
+  --color-brand-50: #fff3e8;
+  --color-brand-100: #ffe2c8;
+  --color-brand-200: #ffc396;
+  --color-brand-300: #ffa05c;
+  --color-brand-400: #ff862c;
+  --color-brand-500: #ff6900;
+  --color-brand-600: #e05a00;
+  --color-brand-700: #b84a00;
 
   --color-on-accent: #ffffff;
   --color-deep: #072a62;
   --color-scrim: #0b1b3f;
-  --color-cta: #c2410c;
-  --color-cta-hover: #9a3412;
+  --color-cta: #c94f00;
+  --color-cta-hover: #a84200;
   --color-ink: #0b1b3f;
-  --color-canvas: #f5f6fa;
-  --color-line: #e5e8ef;
-  --color-line-soft: #eef0f5;
+  --color-canvas: #f6f3ef;
+  --color-line: #e6e1da;
+  --color-line-soft: #efebe5;
 
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
@@ -47,7 +47,7 @@
 }
 
 html, body, #root { height: 100%; }
-body { background: var(--color-canvas); color: var(--color-ink); font-size: 14px; -webkit-font-smoothing: antialiased; font-feature-settings: "tnum" 1; }
+body { background: var(--color-canvas); color: var(--color-ink); font-size: 14px; line-height: 1.5; -webkit-font-smoothing: antialiased; font-feature-settings: "tnum" 1; }
 h1, h2, h3 { letter-spacing: -0.015em; }
 
 button:not(:disabled), [role="button"]:not([aria-disabled="true"]), select:not(:disabled), summary, label:has(input[type="checkbox"]) { cursor: pointer; }
@@ -69,8 +69,8 @@ button, a, input, select, textarea { transition-property: color, background-colo
   --color-ink: #e6ebf3;
   --color-line: #263148;
   --color-line-soft: #1d263a;
-  --color-cta: #d9560a;
-  --color-cta-hover: #ea6a1c;
+  --color-cta: #c94f00;
+  --color-cta-hover: #df5a00;
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35);
   --shadow-pop: 0 16px 40px -8px rgba(0, 0, 0, 0.6), 0 2px 8px rgba(0, 0, 0, 0.4);
 
@@ -146,15 +146,15 @@ button, a, input, select, textarea { transition-property: color, background-colo
   --color-indigo-800: #c7d2fe;
   --color-indigo-900: #c7d2fe;
   --color-indigo-950: #e0e7ff;
-  --color-brand-50: color-mix(in srgb, #f26a10 13%, #131b2c);
-  --color-brand-100: color-mix(in srgb, #f26a10 20%, #131b2c);
-  --color-brand-200: color-mix(in srgb, #f26a10 32%, #131b2c);
+  --color-brand-50: color-mix(in srgb, #ff6900 13%, #131b2c);
+  --color-brand-100: color-mix(in srgb, #ff6900 20%, #131b2c);
+  --color-brand-200: color-mix(in srgb, #ff6900 32%, #131b2c);
   --color-brand-700: #fdba74;
   --color-brand-800: #fed7aa;
   --color-brand-900: #fed7aa;
   --color-brand-950: #ffedd5;
   --color-red-600: #f05252;
-  --color-brand-600: #fb8a3c;
+  --color-brand-600: #ff8a3d;
 }
 .dark body { background: var(--color-canvas); }
 .dark .scroll-thin { scrollbar-color: #3a4762 transparent; }
