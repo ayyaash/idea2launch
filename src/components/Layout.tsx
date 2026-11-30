@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { LayoutDashboard, FolderKanban, ListChecks, Users, Settings, LogOut, Menu, X, UserCircle, ChevronDown, Tags, Sun, Moon, Monitor, FlaskConical, Cake } from "lucide-react";
+import { LayoutDashboard, FolderKanban, ListChecks, Users, Settings, LogOut, Menu, X, UserCircle, ChevronDown, Tags, Sun, Moon, Monitor, FlaskConical, Cake, ListTodo } from "lucide-react";
 import { useTheme, type ThemePref } from "../lib/theme";
 import { useAuth } from "../lib/auth";
 import { useStore } from "../lib/store";
@@ -34,6 +34,7 @@ export function Layout() {
   const links = [
     { to: "/", label: "Dashboard", icon: LayoutDashboard, end: true },
     { to: "/my-tasks", label: "My tasks", icon: ListChecks },
+    { to: "/todos", label: "My to-dos", icon: ListTodo },
     { to: "/projects", label: "Projects", icon: FolderKanban },
     { to: "/workload", label: "Workload", icon: Users },
     { to: "/trials", label: "R&D Trials", icon: FlaskConical },
@@ -121,7 +122,7 @@ export function Layout() {
       </div>
       {/* phone bottom bar */}
       <nav className="no-print fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-line bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden" aria-label="Main">
-        {links.slice(0, 4).map(({ to, label, icon: Icon, end }) => (
+        {links.filter((l) => l.to !== "/todos").slice(0, 4).map(({ to, label, icon: Icon, end }) => (
           <NavLink key={to} to={to} end={end}
             className={({ isActive }) => cx("flex h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-semibold", isActive ? "text-navy-900" : "text-slate-500")}>
             {({ isActive }) => (<><Icon className={cx("size-5", isActive && "text-brand-500")} />{label === "Dashboard" ? "Home" : label}</>)}

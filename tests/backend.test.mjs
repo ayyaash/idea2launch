@@ -451,3 +451,30 @@ test("predecessors lock a task until they are done; coordinators and up can unlo
   const ext = ok(await people.mia.from("tasks").insert({ project_id: other.id, title: "Elsewhere" }).select().single());
   assert.match((await people.mia.from("task_dependencies").insert({ task_id: next.id, depends_on_id: ext.id })).error?.message ?? "", /same project/);
 });
+
+test("personal to-dos are private; linking makes a real task or subtask", async () => {
+  const myId = (await people.mo.auth.getUser()).data.user.id;
+  const mine = ok(await people.mo.from("todos").insert({ owner_id: myId, title: "Call supplier" }).select().single());
+  assert.equal(mine.status, "todo");
+  // nobody else sees or changes it, not even an admin
+  for (const who of ["admin", "mia", "max"]) {
+    assert.equal(ok(await people[who].from("todos").select("id").eq("id", mine.id)).length, 0);
+    assert.equal(ok(await people[who].from("todos").update({ title: "x" }).eq("id", mine.id).select()).length, 0);
+    assert.equal(ok(await people[who].from("todos").delete().eq("id", mine.id).select()).length, 0);
+  }
+  // can't create one for someone else
+  assert.ok((await people.max.from("todos").insert({ owner_id: myId, title: "sneaky" })).error);
+  // done stamps completed_at
+  const done = ok(await people.mo.from("todos").update({ status: "done" }).eq("id", mine.id).select().single());
+  assert.ok(done.completed_at);
+  // link: becomes a task, then a subtask under it; deleting the task removes the to-do
+  const pr = ok(await people.mia.from("projects").insert({ code: "TD-" + run, name: "Todos" }).select().single());
+  ok(await people.mia.from("project_members").insert({ project_id: pr.id, user_id: myId }));
+  const task = ok(await people.mo.from("tasks").insert({ project_id: pr.id, title: "Call supplier", owner_id: myId }).select().single());
+  ok(await people.mo.from("todos").update({ task_id: task.id }).eq("id", mine.id));
+  const sub = ok(await people.mo.from("tasks").insert({ project_id: pr.id, parent_id: task.id, title: "Get quote", owner_id: myId }).select().single());
+  const subTodo = ok(await people.mo.from("todos").insert({ owner_id: myId, title: "Get quote", task_id: sub.id }).select().single());
+  assert.equal(ok(await people.max.from("tasks").select("id").eq("id", sub.id)).length, 1, "the real subtask is visible to others");
+  ok(await people.mia.from("tasks").delete().eq("id", task.id));
+  assert.equal(ok(await people.mo.from("todos").select("id").in("id", [mine.id, subTodo.id])).length, 0);
+});

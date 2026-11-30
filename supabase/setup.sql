@@ -1543,16 +1543,117 @@ from (values
 ) as v(name, code)
 where c.name = v.name and c.short_code = '';
 
+-- Two letters from a name, like the app's initials(): first letters of the first two words,
+-- or the first two letters of a single word.
+create or replace function public.name_initials(p_name text)
+returns text language sql immutable as $$
+  select case
+    when w is null or cardinality(w) = 0 then 'XX'
+    when cardinality(w) = 1 then rpad(left(w[1], 2), 2, 'X')
+    else left(w[1], 1) || left(w[2], 1)
+  end
+  from (select array_remove(regexp_split_to_array(trim(regexp_replace(upper(coalesce(p_name, '')), '[^A-Z0-9 ]', ' ', 'g')), '\s+'), '') as w) x
+$$;
+
 -- Renumber every existing project, in the order the projects were added.
-with numbered as (
-  select p.id,
+-- A category with no short code falls back to the initials of its name (as the app does),
+-- and numbering runs per code prefix, so categories that end up with the same letters
+-- never produce the same project code.
+with coded as (
+  select p.id, p.created_at,
     'RD-' || to_char(coalesce(p.start_date, p.created_at::date), 'YY') || '-'
-      || coalesce(nullif(upper(c.short_code), ''), 'XX') || '-'
-      || lpad(row_number() over (
-           partition by p.category_id, to_char(coalesce(p.start_date, p.created_at::date), 'YY')
-           order by p.created_at, p.id)::text, 2, '0') as new_code
+      || coalesce(nullif(upper(c.short_code), ''), public.name_initials(c.name), 'XX') || '-' as prefix
   from public.projects p
   left join public.categories c on c.id = p.category_id
+), numbered as (
+  select id, prefix || lpad(row_number() over (partition by prefix order by created_at, id)::text, 2, '0') as new_code
+  from coded
 )
 update public.projects p set code = n.new_code
 from numbered n where n.id = p.id and p.code <> n.new_code;
+
+-- ===== 20261129000015_trial_request_date.sql =====
+-- R&D Trials: every trial has a request date (required). The planned date is optional and
+-- can be filled in later. Trials are listed by month on the planned date, or the request
+-- date while no planned date is set.
+alter table public.trials add column if not exists request_date date;
+update public.trials set request_date = created_at::date where request_date is null;
+alter table public.trials alter column request_date set default current_date;
+alter table public.trials alter column request_date set not null;
+alter table public.trials alter column planned_date drop not null;
+alter table public.trials add column if not exists list_date date
+  generated always as (coalesce(planned_date, request_date)) stored;
+create index if not exists trials_list_idx on public.trials (list_date);
+
+-- ===== 20261129000016_trial_intern_name.sql =====
+-- R&D Trials: when a shared intern account is responsible, record which intern it is for.
+alter table public.trials add column if not exists intern_name text not null default '';
+
+-- ===== 20261130000017_project_code_initials.sql =====
+-- Same helper as in 20261129000014 (that file was fixed for fresh installs: categories
+-- without a short code fall back to their initials, and numbering runs per code prefix).
+-- This brings the helper to databases that ran the earlier version of 0014, and gives
+-- any category still missing a short code its initials when they're free.
+create or replace function public.name_initials(p_name text)
+returns text language sql immutable as $$
+  select case
+    when w is null or cardinality(w) = 0 then 'XX'
+    when cardinality(w) = 1 then rpad(left(w[1], 2), 2, 'X')
+    else left(w[1], 1) || left(w[2], 1)
+  end
+  from (select array_remove(regexp_split_to_array(trim(regexp_replace(upper(coalesce(p_name, '')), '[^A-Z0-9 ]', ' ', 'g')), '\s+'), '') as w) x
+$$;
+
+update public.categories c set short_code = public.name_initials(c.name)
+where c.short_code = ''
+  and not exists (select 1 from public.categories o where upper(o.short_code) = public.name_initials(c.name))
+  and (select count(*) from public.categories d where d.short_code = '' and public.name_initials(d.name) = public.name_initials(c.name)) = 1;
+
+-- ===== 20261130000018_personal_todos.sql =====
+-- Personal to-do list. Each to-do belongs to one person and only that person can see it
+-- (not even Admins see other people's to-dos).
+-- A to-do can be linked to a project: it then becomes a real task in that project, or a real
+-- subtask of one of its tasks (task_id points at it). From then on the task holds the title,
+-- status, priority and dates, and everyone who can see the project sees that task as usual.
+-- If the task is deleted, the to-do goes with it.
+create table if not exists public.todos (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null default auth.uid() references public.profiles (id) on delete cascade,
+  title text not null check (length(btrim(title)) > 0),
+  notes text not null default '',
+  status text not null default 'todo' check (status in ('todo', 'doing', 'done')),
+  priority text not null default 'medium' check (priority in ('high', 'medium', 'low')),
+  due_date date,
+  task_id uuid unique references public.tasks (id) on delete cascade,
+  sort_order double precision not null default 0,
+  completed_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists todos_owner_idx on public.todos (owner_id);
+
+create or replace function public.todo_completed_at()
+returns trigger language plpgsql as $$
+begin
+  if new.status = 'done' and (tg_op = 'INSERT' or old.status is distinct from 'done') then new.completed_at := now(); end if;
+  if new.status <> 'done' then new.completed_at := null; end if;
+  return new;
+end $$;
+drop trigger if exists todos_completed_at on public.todos;
+create trigger todos_completed_at before insert or update on public.todos
+  for each row execute function public.todo_completed_at();
+drop trigger if exists todos_touch on public.todos;
+create trigger todos_touch before update on public.todos
+  for each row execute function public.touch_updated_at();
+
+alter table public.todos enable row level security;
+drop policy if exists "own read" on public.todos;
+drop policy if exists "own create" on public.todos;
+drop policy if exists "own edit" on public.todos;
+drop policy if exists "own delete" on public.todos;
+create policy "own read" on public.todos for select to authenticated using (owner_id = auth.uid());
+create policy "own create" on public.todos for insert to authenticated with check (owner_id = auth.uid());
+create policy "own edit" on public.todos for update to authenticated using (owner_id = auth.uid()) with check (owner_id = auth.uid());
+create policy "own delete" on public.todos for delete to authenticated using (owner_id = auth.uid());
+grant select, insert, update, delete on public.todos to authenticated;
+grant all on public.todos to service_role;
