@@ -1,27 +1,43 @@
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { addDays, addMonths, addWeeks, endOfDay, endOfMonth, format, isSameDay, isSameMonth, isSameWeek, isWeekend, parseISO, startOfMonth } from "date-fns";
-import { ChevronLeft, ChevronRight, AlertTriangle, CalendarDays, Info, X, Users } from "lucide-react";
+import { ChevronLeft, ChevronRight, AlertTriangle, CalendarDays, FlaskConical, Info, X, Users } from "lucide-react";
 import { useStore } from "../lib/store";
 import { useAuth } from "../lib/auth";
 import { PRIORITIES, PRIORITY_LABEL, ROLES, ROLE_LABEL, TASK_STATUS_LABEL } from "../lib/format";
-import { overlaps, taskWindow, today, weekRange, isOverdue } from "../lib/metrics";
-import type { Priority, Role, Task, TaskStatus } from "../lib/types";
+import { overlaps, taskWindow, today, weekRange, isOverdue, isoToday } from "../lib/metrics";
+import { supabase } from "../lib/supabase";
+import { trialName } from "../lib/trials";
+import type { Priority, Role, Task, TaskStatus, Trial } from "../lib/types";
 import { Avatar, Button, Card, Input, PageHeader, Select, Spinner, cx } from "../components/ui";
 import { DueBadge } from "../components/TaskPanel";
+import { TrialForm } from "../components/TrialForm";
 
 type Unit = "week" | "month";
 type CountAs = "both" | "owner" | "collab";
+/** What counts as work: tasks and subtasks, R&D trials, or both. */
+type Kinds = "all" | "tasks" | "trials";
+/** One piece of open work in a cell: a task (or subtask), or a trial the person is responsible for. */
+type Item = { kind: "task"; task: Task } | { kind: "trial"; trial: Trial };
 interface Filters {
   unit: Unit; count: number; from: string; category: string; project: string; role: "" | Role; person: string;
-  status: "" | TaskStatus; priority: "" | Priority; countAs: CountAs; hideEmpty: boolean; days: boolean;
+  status: "" | TaskStatus; priority: "" | Priority; countAs: CountAs; kinds: Kinds; hideEmpty: boolean; days: boolean;
 }
 const OPEN_STATUSES: TaskStatus[] = ["todo", "in_progress", "review"];
-const DEFAULTS: Filters = { unit: "week", count: 8, from: "", category: "", project: "", role: "", person: "", status: "", priority: "", countAs: "both", hideEmpty: false, days: false };
+const DEFAULTS: Filters = { unit: "week", count: 8, from: "", category: "", project: "", role: "", person: "", status: "", priority: "", countAs: "both", kinds: "all", hideEmpty: false, days: false };
 const STORE_KEY = "i2l.workloadFilters";
 function loadFilters(): Filters {
   try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(STORE_KEY) ?? "{}"), from: "" }; } catch { return DEFAULTS; }
 }
+
+/** Planned and postponed trials are still to do; Done and Cancelled ones aren't work any more. */
+const OPEN_TRIAL = new Set(["planned", "postponed"]);
+/** A trial takes its planned day (or the day it was requested, until it is planned). A late one counts up to today. */
+function trialWindow(t: Trial, now = today()) {
+  const d = parseISO(t.planned_date ?? t.request_date);
+  return { start: d, end: d < now ? now : d };
+}
+const trialLate = (t: Trial) => (t.planned_date ?? t.request_date) < isoToday();
 
 export default function Workload() {
   const store = useStore();
@@ -33,6 +49,13 @@ export default function Workload() {
     return n;
   });
   // week: a column index, "none" for undated, or { day } for one day of the week shown by day
+  const [trials, setTrials] = useState<Trial[]>([]);
+  const [openTrial, setOpenTrial] = useState<Trial | null>(null);
+  const loadTrials = useCallback(async () => {
+    const { data } = await supabase.from("trials").select("*").in("status", [...OPEN_TRIAL]).limit(2000);
+    setTrials((data ?? []) as Trial[]);
+  }, []);
+  useEffect(() => { loadTrials(); }, [loadTrials]);
   const [selected, setSelected] = useState<{ person: string; week: number | "none" | { day: number } } | null>(null);
   const threshold = Number(store.settings.overload_threshold) || 25;
   const ws = store.settings.week_starts_on;
@@ -64,17 +87,24 @@ export default function Workload() {
   const projects = useMemo(() => store.projects.filter((p) => !f.category || p.category_id === f.category)
     .sort((a, b) => a.code.localeCompare(b.code)), [store.projects, f.category]);
 
-  const openTasks = useMemo(() => store.tasks.filter((t) => {
+  const openTasks = useMemo(() => f.kinds === "trials" ? [] : store.tasks.filter((t) => {
     if (t.status === "done") return false;
     if (f.status && t.status !== f.status) return false;
     if (f.priority && t.priority !== f.priority) return false;
     if (f.project && t.project_id !== f.project) return false;
     if (f.category && store.projectById.get(t.project_id)?.category_id !== f.category) return false;
     return true;
-  }), [store.tasks, store.projectById, f.status, f.priority, f.project, f.category]);
+  }), [store.tasks, store.projectById, f.kinds, f.status, f.priority, f.project, f.category]);
+  // Trials have no status of the task kind, no priority and no collaborators, so those filters leave them out.
+  const openTrials = useMemo(() => f.kinds === "tasks" || f.status || f.priority || f.countAs === "collab" ? [] : trials.filter((t) => {
+    if (!t.owner_id || !OPEN_TRIAL.has(t.status)) return false;
+    if (f.project && t.project_id !== f.project) return false;
+    if (f.category && (!t.project_id || store.projectById.get(t.project_id)?.category_id !== f.category)) return false;
+    return true;
+  }), [trials, store.projectById, f.kinds, f.status, f.priority, f.countAs, f.project, f.category]);
 
   const grid = useMemo(() => {
-    const rows = new Map<string, { weeks: Task[][]; days: Task[][]; none: Task[]; total: number; overdue: number }>();
+    const rows = new Map<string, { weeks: Item[][]; days: Item[][]; none: Item[]; total: number; overdue: number }>();
     for (const p of people) rows.set(p.id, { weeks: weeks.map(() => []), days: days.map(() => []), none: [], total: 0, overdue: 0 });
     // A task counts for its owner and for each collaborator (unless filtered to one of them).
     const collabs = new Map<string, string[]>();
@@ -84,25 +114,28 @@ export default function Workload() {
         ...(f.countAs !== "collab" && t.owner_id ? [t.owner_id] : []),
         ...(f.countAs !== "owner" ? (collabs.get(t.id) ?? []).filter((id) => id !== t.owner_id) : []),
       ]);
-      const w = taskWindow(t);
-      for (const id of who) {
-        const row = rows.get(id);
-        if (!row) continue;
-        row.total++;
-        if (isOverdue(t)) row.overdue++;
-        if (!w) { row.none.push(t); continue; }
-        weeks.forEach((wk, i) => { if (overlaps(w, wk)) row.weeks[i].push(t); });
-        days.forEach((d, i) => { if (overlaps(w, d)) row.days[i].push(t); });
-      }
+      const item: Item = { kind: "task", task: t };
+      for (const id of who) add(id, item, taskWindow(t), isOverdue(t));
+    }
+    // A trial counts for the person responsible for it, on its day.
+    for (const t of openTrials) add(t.owner_id!, { kind: "trial", trial: t }, trialWindow(t), trialLate(t));
+    function add(id: string, item: Item, w: { start: Date; end: Date } | null, late: boolean) {
+      const row = rows.get(id);
+      if (!row) return;
+      row.total++;
+      if (late) row.overdue++;
+      if (!w) { row.none.push(item); return; }
+      weeks.forEach((wk, i) => { if (overlaps(w, wk)) row.weeks[i].push(item); });
+      days.forEach((d, i) => { if (overlaps(w, d)) row.days[i].push(item); });
     }
     return rows;
-  }, [people, openTasks, weeks, days, store.collaborators, f.countAs]);
+  }, [people, openTasks, openTrials, weeks, days, store.collaborators, f.countAs]);
 
   const sorted = useMemo(() => [...people]
     .filter((p) => !f.hideEmpty || (grid.get(p.id)?.total ?? 0) > 0)
     .sort((a, b) => (grid.get(b.id)?.weeks[0].length ?? 0) - (grid.get(a.id)?.weeks[0].length ?? 0) || a.full_name.localeCompare(b.full_name)), [people, grid, f.hideEmpty]);
   const active = (["category", "project", "role", "person", "status", "priority"] as const).filter((k) => f[k]).length
-    + (f.countAs !== "both" ? 1 : 0) + (f.hideEmpty ? 1 : 0);
+    + (f.countAs !== "both" ? 1 : 0) + (f.kinds !== "all" ? 1 : 0) + (f.hideEmpty ? 1 : 0);
   const clear = () => setF(() => { const n = { ...DEFAULTS, unit: f.unit, count: f.count, from: f.from }; try { localStorage.setItem(STORE_KEY, JSON.stringify(n)); } catch { /* ignore */ } return n; });
   const isCurrent = (d: Date) => f.unit === "week" ? isSameWeek(d, today(), { weekStartsOn: ws }) : isSameMonth(d, today());
 
@@ -118,7 +151,7 @@ export default function Workload() {
 
   return (
     <div className="mx-auto max-w-[1400px]">
-      <PageHeader icon={<Users />} title="Workload" subtitle={<>Open tasks per person per {f.unit}. More than <b className="font-medium text-ink">{threshold}</b> in a week counts as overloaded{me?.role === "admin" ? <> · <Link to="/admin?tab=settings" className="font-medium text-cta hover:underline">Change limit</Link></> : null}</>}
+      <PageHeader icon={<Users />} title="Workload" subtitle={<>Open tasks, subtasks and R&D trials per person per {f.unit}. More than <b className="font-medium text-ink">{threshold}</b> in a week counts as overloaded{me?.role === "admin" ? <> · <Link to="/admin?tab=settings" className="font-medium text-cta hover:underline">Change limit</Link></> : null}</>}
         actions={
           <div className="flex items-center gap-2">
           <button aria-pressed={f.days} onClick={() => set("days", !f.days)} title={f.days ? "Hide the days of this week" : "Show this week day by day"}
@@ -174,6 +207,13 @@ export default function Workload() {
               {store.profiles.filter((p) => p.is_active && p.role !== "viewer").map((p) => <option key={p.id} value={p.id}>{p.full_name}</option>)}
             </Select>
           </Filter>
+          <Filter label="Work">
+            <Select aria-label="Work" value={f.kinds} onChange={(e) => set("kinds", e.target.value as Kinds)}>
+              <option value="all">All work</option>
+              <option value="tasks">Tasks &amp; subtasks</option>
+              <option value="trials">Trials only</option>
+            </Select>
+          </Filter>
           <Filter label="Task status">
             <Select aria-label="Task status" value={f.status} onChange={(e) => set("status", e.target.value as "" | TaskStatus)}>
               <option value="">All open tasks</option>
@@ -210,7 +250,7 @@ export default function Workload() {
       {overloaded.length > 0 && (
         <div className="mb-4 flex items-start gap-2.5 rounded-xl bg-red-50 px-4 py-3 text-[13px] text-red-900 ring-1 ring-red-200">
           <AlertTriangle className="mt-0.5 size-4 shrink-0 text-red-600" />
-          <span><b>{overloaded.map((p) => p.full_name).join(", ")}</b> {overloaded.length > 1 ? "have" : "has"} more than {limit} open tasks in at least one {f.unit} shown.</span>
+          <span><b>{overloaded.map((p) => p.full_name).join(", ")}</b> {overloaded.length > 1 ? "have" : "has"} more than {limit} open items in at least one {f.unit} shown.</span>
         </div>
       )}
 
@@ -296,7 +336,7 @@ export default function Workload() {
           <Legend className="bg-emerald-200/80" label="Steady" />
           <Legend className="bg-amber-200/80" label={`Busy (over ${Math.round(limit * 0.7)})`} />
           <Legend className="bg-red-600" label={`Overloaded (over ${limit}${f.unit === "month" ? " a month" : ""}${days.length ? `, over ${dayLimit} a day` : ""})`} />
-          <span className="flex items-center gap-1 lg:ml-auto"><Info className="size-3.5" />A task counts in every {f.unit} between its start and due date. Late tasks count up to today.</span>
+          <span className="flex items-center gap-1 lg:ml-auto"><Info className="size-3.5 shrink-0" />A task or subtask counts in every {f.unit} between its start and due date, and a trial on its planned day. Late work counts up to today.</span>
         </div>
       </Card>
 
@@ -309,10 +349,15 @@ export default function Workload() {
             <Button size="sm" variant="ghost" onClick={() => setSelected(null)}>Close</Button>
           </div>
           <ul className="divide-y divide-line-soft">
-            {selTasks.map((t) => <SelRow key={t.id} t={t} collab={t.owner_id !== selected.person} />)}
-            {selTasks.length === 0 && <li className="px-4 py-4 text-sm text-slate-500">No open tasks.</li>}
+            {selTasks.map((it) => it.kind === "task"
+              ? <SelRow key={it.task.id} t={it.task} collab={it.task.owner_id !== selected.person} />
+              : <TrialRow key={it.trial.id} t={it.trial} onOpen={() => setOpenTrial(it.trial)} />)}
+            {selTasks.length === 0 && <li className="px-4 py-4 text-sm text-slate-500">No open work.</li>}
           </ul>
         </Card>
+      )}
+      {openTrial && (
+        <TrialForm trial={openTrial} onClose={() => setOpenTrial(null)} onSaved={() => { setOpenTrial(null); loadTrials(); }} />
       )}
     </div>
   );
@@ -327,7 +372,7 @@ function Cell({ n, threshold, onClick, active, muted, compact }: { n: number; th
   const tone = n === 0 ? "text-slate-300" : muted ? "bg-slate-100 text-slate-600"
     : over ? "bg-red-600 text-on-accent" : n > threshold * 0.7 ? "bg-amber-200/80 text-amber-900" : n > threshold * 0.3 ? "bg-emerald-200/80 text-emerald-900" : "bg-emerald-50 text-emerald-800";
   return (
-    <button onClick={onClick} disabled={n === 0} aria-label={`${n} tasks${over ? ", overloaded" : ""}`}
+    <button onClick={onClick} disabled={n === 0} aria-label={`${n} open item${n === 1 ? "" : "s"}${over ? ", overloaded" : ""}`}
       className={cx("inline-flex h-9 w-full items-center justify-center gap-1 rounded-lg font-medium tabular-nums transition-[filter]", compact ? "min-w-9" : "min-w-12", tone, active && "ring-2 ring-brand-500 ring-offset-1", n > 0 && "hover:brightness-95")}>
       {over && !compact && <AlertTriangle className="size-3.5" />}{n || "–"}
     </button>
@@ -341,15 +386,39 @@ function Legend({ className, label }: { className: string; label: string }) {
 function SelRow({ t, collab }: { t: Task; collab: boolean }) {
   const store = useStore();
   const p = store.projectById.get(t.project_id);
+  const parent = t.parent_id ? store.taskById.get(t.parent_id) : undefined;
   return (
     <li>
       <Link to={`/projects/${t.project_id}?task=${t.id}`} className="flex items-center gap-3 px-4 py-2 hover:bg-slate-50">
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-medium">{t.title}</span>
-          <span className="block truncate text-xs text-slate-500">{p?.code} · {p?.name}{collab ? " · collaborator" : ""}</span>
+          <span className="block truncate text-xs text-slate-500">{parent ? `Subtask of ${parent.title} · ` : ""}{p?.code} · {p?.name}{collab ? " · collaborator" : ""}</span>
         </span>
         <DueBadge task={t} />
       </Link>
+    </li>
+  );
+}
+
+function TrialRow({ t, onOpen }: { t: Trial; onOpen: () => void }) {
+  const store = useStore();
+  const p = t.project_id ? store.projectById.get(t.project_id) : undefined;
+  const day = t.planned_date ?? t.request_date;
+  const late = trialLate(t);
+  return (
+    <li>
+      <button onClick={onOpen} className="flex w-full items-center gap-3 px-4 py-2 text-left hover:bg-slate-50">
+        <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-brand-50 text-cta"><FlaskConical className="size-3.5" /></span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-medium">{trialName(t)}{t.purpose && t.mould ? <span className="font-normal text-slate-500"> · {t.purpose}</span> : null}</span>
+          <span className="block truncate text-xs text-slate-500">
+            R&D trial{t.status === "postponed" ? " · postponed" : ""}{p ? ` · ${p.code} · ${p.name}` : ""}{t.intern_name ? ` · ${t.intern_name}` : ""}
+          </span>
+        </span>
+        <span className={cx("shrink-0 whitespace-nowrap text-xs font-semibold", late ? "inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-red-700 before:size-1.5 before:rounded-full before:bg-current" : "text-slate-500")}>
+          {t.planned_date ? "" : "Requested "}{format(parseISO(day), "d MMM")}
+        </span>
+      </button>
     </li>
   );
 }
