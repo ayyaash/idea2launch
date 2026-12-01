@@ -8,7 +8,7 @@ import { canApprove, canContribute } from "../lib/perms";
 import { fmtDate } from "../lib/format";
 import type { Profile } from "../lib/types";
 import { Avatar, Button, Card, EmptyState, Field, Input, Modal, PageHeader, Select, Spinner, Textarea, cx, useConfirm, useWeekendCheck } from "../components/ui";
-import { PersonSelect } from "../components/pickers";
+import { PersonSelect, ProjectSearchSelect } from "../components/pickers";
 import { useToast } from "../components/Toast";
 
 export type TrialStatus = "planned" | "done" | "postponed" | "cancelled";
@@ -324,7 +324,6 @@ function TrialForm({ trial, month, moulds, internNames, onClose, onSaved }: { tr
   }
 
   const canDelete = !!trial && !!me && (trial.created_by === me.id || canApprove(me));
-  const projects = [...store.projects].sort((a, b) => a.code.localeCompare(b.code));
 
   return (
     <Modal open onClose={onClose} title={trial ? (editable ? "Edit trial" : "Trial") : "New trial"} wide
@@ -352,10 +351,7 @@ function TrialForm({ trial, month, moulds, internNames, onClose, onSaved }: { tr
             <datalist id="trial-moulds">{moulds.map((m) => <option key={m} value={m} />)}</datalist>
           </Field>
           <Field label="Project (optional)">
-            <Select value={d.project_id} onChange={(e) => set("project_id", e.target.value)}>
-              <option value="">No project</option>
-              {projects.map((p) => <option key={p.id} value={p.id}>{p.code} · {p.name}</option>)}
-            </Select>
+            <ProjectSearchSelect value={d.project_id} onChange={(v) => set("project_id", v)} disabled={!editable} />
           </Field>
         </div>
         <Field label="Trial purpose"><Textarea required value={d.purpose} onChange={(e) => set("purpose", e.target.value)} placeholder="What is this trial checking?" className="min-h-16" /></Field>

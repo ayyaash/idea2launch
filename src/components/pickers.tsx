@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { Check, ChevronDown, Plus } from "lucide-react";
+import { Check, ChevronDown, Plus, Search } from "lucide-react";
 import { useStore } from "../lib/store";
 import { Avatar, Select, cx } from "./ui";
 import type { Profile } from "../lib/types";
@@ -283,5 +283,106 @@ export function QuickOption({ selected, onClick, children }: { selected?: boolea
       <span className="flex-1">{children}</span>
       {selected && <Check className="size-4 text-brand-600" />}
     </button>
+  );
+}
+
+/** Letters and digits only, so "rd2601" finds RD-26-01-03. */
+const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/** Project picker you can type in: finds projects by name or code (RD-YY-CC-NN). */
+export function ProjectSearchSelect({ value, onChange, disabled, placeholder = "No project", label = "Project" }: {
+  value: string; onChange: (id: string) => void; disabled?: boolean; placeholder?: string; label?: string;
+}) {
+  const { projects, projectById } = useStore();
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState("");
+  const [hi, setHi] = useState(0);
+  const [pos, setPos] = useState<CSSProperties>({});
+  const box = useRef<HTMLDivElement>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+
+  // fixed position so the modal's scroll area doesn't cut the list off; follows the field when the page scrolls or the phone keyboard opens
+  function place() {
+    const b = btn.current;
+    if (!b) return;
+    const r = b.getBoundingClientRect();
+    const width = Math.max(r.width, Math.min(320, window.innerWidth - 16));
+    const left = Math.max(8, Math.min(r.left, window.innerWidth - width - 8));
+    setPos(window.innerHeight - r.bottom < 320 && r.top > 320
+      ? { position: "fixed", left, width, bottom: window.innerHeight - r.top + 4 }
+      : { position: "fixed", left, width, top: r.bottom + 4 });
+  }
+  useEffect(() => {
+    if (!open) return;
+    const f = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener("mousedown", f);
+    window.addEventListener("scroll", place, true);
+    window.addEventListener("resize", place);
+    return () => { document.removeEventListener("mousedown", f); window.removeEventListener("scroll", place, true); window.removeEventListener("resize", place); };
+  }, [open]);
+  useEffect(() => { list.current?.querySelector<HTMLElement>(`[data-i="${hi}"]`)?.scrollIntoView({ block: "nearest" }); }, [hi]);
+
+  const current = value ? projectById.get(value) : undefined;
+  const s = q.trim().toLowerCase();
+  const sq = squash(q);
+  const found = [...projects]
+    .filter((p) => !s || p.name.toLowerCase().includes(s) || p.code.toLowerCase().includes(s) || (sq !== "" && squash(p.code).includes(sq)))
+    .sort((a, b) => a.code.localeCompare(b.code));
+  const options: (string | null)[] = [...(s ? [] : [null]), ...found.map((p) => p.id)];
+  const pick = (id: string | null) => { setOpen(false); setQ(""); if ((id ?? "") !== value) onChange(id ?? ""); btn.current?.focus(); };
+  const openList = () => {
+    if (open) { setOpen(false); return; }
+    place(); setQ("");
+    setHi(Math.max(0, options.indexOf(value || null)));
+    setOpen(true);
+  };
+
+  return (
+    <div className="relative min-w-0" ref={box}>
+      <button ref={btn} type="button" disabled={disabled} aria-label={current ? `${label}: ${current.code} ${current.name}. Change` : `${label}: ${placeholder}. Change`}
+        aria-haspopup="listbox" aria-expanded={open} onClick={openList}
+        onKeyDown={(e) => { if (!open && (e.key === "ArrowDown" || e.key === "Enter")) { e.preventDefault(); openList(); } }}
+        className="flex w-full min-w-0 items-center gap-2 rounded-lg bg-white px-3 py-2 text-left text-sm ring-1 ring-slate-300 hover:ring-slate-400 focus:ring-2 focus:ring-brand-500 focus:outline-none disabled:bg-slate-50 disabled:text-slate-500">
+        {current
+          ? <><span className="shrink-0 font-medium text-slate-500 tabular-nums">{current.code}</span><span className="min-w-0 flex-1 truncate text-ink">{current.name}</span></>
+          : <span className="flex-1 truncate text-slate-400">{placeholder}</span>}
+        <ChevronDown className="size-4 shrink-0 text-slate-500" />
+      </button>
+      {open && (
+        <div style={pos} onClick={(e) => e.preventDefault()} className="z-[70] rounded-xl bg-white p-2 shadow-pop ring-1 ring-line">
+          <div className="relative mb-1">
+            <Search className="pointer-events-none absolute top-1/2 left-2 size-4 -translate-y-1/2 text-slate-400" />
+            <input autoFocus aria-label="Search projects by name or code" value={q} placeholder="Search name or code"
+              onChange={(e) => { setQ(e.target.value); setHi(0); }}
+              onKeyDown={(e) => {
+                if (e.key === "ArrowDown") { e.preventDefault(); setHi((h) => Math.min(h + 1, options.length - 1)); }
+                else if (e.key === "ArrowUp") { e.preventDefault(); setHi((h) => Math.max(h - 1, 0)); }
+                else if (e.key === "Enter") { e.preventDefault(); if (options[hi] !== undefined) pick(options[hi]); }
+                else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setOpen(false); btn.current?.focus(); }
+                else if (e.key === "Tab") setOpen(false);
+              }}
+              className="h-9 w-full rounded-md bg-slate-100 pr-2 pl-8 text-sm text-ink placeholder:text-slate-400 focus:ring-2 focus:ring-brand-500 focus:outline-none" />
+          </div>
+          <div ref={list} className="max-h-64 overflow-y-auto" role="listbox" aria-label="Projects">
+            {options.length === 0 && <p className="px-2 py-3 text-center text-sm text-slate-500">No project matches “{q.trim()}”.</p>}
+            {options.map((id, i) => {
+              const p = id ? projectById.get(id) : undefined;
+              const selected = (id ?? "") === value;
+              return (
+                <button key={id ?? "none"} data-i={i} type="button" role="option" aria-selected={selected}
+                  onMouseEnter={() => setHi(i)} onClick={() => pick(id)}
+                  className={cx("flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm", i === hi && "bg-slate-100")}>
+                  {p
+                    ? <><span className="w-[6.5rem] shrink-0 text-xs font-medium text-slate-500 tabular-nums">{p.code}</span><span className="min-w-0 flex-1 truncate text-ink" title={p.name}>{p.name}</span></>
+                    : <span className="flex-1 text-slate-500">{placeholder}</span>}
+                  {selected && <Check className="size-4 shrink-0 text-brand-600" />}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
