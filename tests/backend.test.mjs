@@ -620,3 +620,83 @@ test("trial numbers: TR-YY-MM-NN by request month, kept for good", async () => {
   ok(await people.mo.from("trials").update({ request_date: `${y}-05-01`, trial_no: "X" }).eq("id", a.id));
   assert.equal(ok(await people.mo.from("trials").select("trial_no").eq("id", a.id).single()).trial_no, `TR-${yy}-03-01`);
 });
+
+test("nobody can send a notification directly", async () => {
+  const anon = createClient(URL, ANON, { auth: { persistSession: false } });
+  for (const c of [people.max, people.admin, anon]) {
+    const r = await c.rpc("notify", { p_user: ids.mo, p_kind: "comment", p_title: "fake", p_project: null, p_task: null });
+    assert.ok(r.error, "notify must not be callable");
+  }
+});
+
+test("only coordinators and up can remove an unfinished predecessor", async () => {
+  const pr = ok(await people.mia.from("projects").insert({ code: "UL-" + run, name: "Unlink" }).select().single());
+  for (const id of [ids.nia, ids.cora]) ok(await people.mia.from("project_members").insert({ project_id: pr.id, user_id: id }));
+  const first = ok(await people.mia.from("tasks").insert({ project_id: pr.id, title: "First" }).select().single());
+  const next = ok(await people.mia.from("tasks").insert({ project_id: pr.id, title: "Next" }).select().single());
+  const link = { task_id: next.id, depends_on_id: first.id };
+  ok(await people.nia.from("task_dependencies").insert(link));
+  // a member can't remove it (or swap it for another task) while "First" is open
+  assert.equal(ok(await people.nia.from("task_dependencies").delete().match(link).select()).length, 0);
+  assert.equal(ok(await people.nia.from("task_dependencies").update({ depends_on_id: next.id }).match(link).select()).length, 0);
+  // a coordinator can
+  assert.equal(ok(await people.cora.from("task_dependencies").delete().match(link).select()).length, 1);
+  // a done predecessor can be removed by the member
+  ok(await people.nia.from("task_dependencies").insert(link));
+  ok(await people.nia.from("tasks").update({ status: "done" }).eq("id", first.id));
+  assert.equal(ok(await people.nia.from("task_dependencies").delete().match(link).select()).length, 1);
+
+  // trials: an unfinished predecessor trial stays; a trial subtask can be unlinked
+  const trial = ok(await people.nia.from("trials").insert({ mould: "Gate", purpose: "Check", project_id: pr.id }).select().single());
+  const tl = { task_id: next.id, trial_id: trial.id };
+  ok(await people.nia.from("task_trials").insert({ ...tl, kind: "predecessor" }));
+  assert.equal(ok(await people.nia.from("task_trials").delete().match(tl).select()).length, 0);
+  assert.equal(ok(await people.cora.from("task_trials").delete().match(tl).select()).length, 1);
+  ok(await people.nia.from("task_trials").insert({ ...tl, kind: "subtask" }));
+  assert.equal(ok(await people.nia.from("task_trials").delete().match(tl).select()).length, 1);
+});
+
+test("project codes in use include projects a member can't see", async () => {
+  const code = "RD-26-ZZ-" + run.slice(-4);
+  ok(await people.nia.from("projects").insert({ code, name: "Pending one" }));
+  assert.equal(ok(await people.max.from("projects").select("id").eq("code", code)).length, 0, "max can't see nia's pending project");
+  assert.ok(ok(await people.max.rpc("project_codes")).includes(code));
+  const anon = createClient(URL, ANON, { auth: { persistSession: false } });
+  assert.equal(((await anon.rpc("project_codes")).data ?? []).length, 0);
+});
+
+test("a coordinator who deletes a task can delete its files", async () => {
+  const pr = ok(await people.mia.from("projects").insert({ code: "FD-" + run, name: "Files" }).select().single());
+  ok(await people.mia.from("project_members").insert({ project_id: pr.id, user_id: ids.nia }));
+  const t = ok(await people.nia.from("tasks").insert({ project_id: pr.id, title: "With file" }).select().single());
+  const path = `${pr.id}/${t.id}/x-note.txt`;
+  ok(await people.nia.storage.from("attachments").upload(path, new Blob(["hi"], { type: "text/plain" })));
+  assert.equal(ok(await people.max.storage.from("attachments").remove([path])).length, 0, "another member can't");
+  assert.equal(ok(await people.cora.storage.from("attachments").remove([path])).length, 1);
+});
+
+test("interns change only the status of their own tasks, and comment only there", async () => {
+  const made = await fn(people.admin, { action: "create", username: u("ivy"), password: PW, role: "intern" });
+  assert.equal(made.ok, true, JSON.stringify(made));
+  ids.ivy = made.id;
+  people.ivy = await signIn(u("ivy"));
+  const pr = ok(await people.mia.from("projects").insert({ code: "IN-" + run, name: "Intern work" }).select().single());
+  const mine = ok(await people.mia.from("tasks").insert({ project_id: pr.id, title: "Measure parts", owner_id: ids.ivy }).select().single());
+  const other = ok(await people.mia.from("tasks").insert({ project_id: pr.id, title: "Someone else's" }).select().single());
+  ok(await people.ivy.from("tasks").update({ status: "in_progress" }).eq("id", mine.id));
+  assert.match((await people.ivy.from("tasks").update({ title: "Renamed" }).eq("id", mine.id)).error?.message ?? "", /only change the status/);
+  assert.match((await people.ivy.from("tasks").update({ due_date: "2026-12-31" }).eq("id", mine.id)).error?.message ?? "", /only change the status/);
+  assert.equal(ok(await people.ivy.from("tasks").update({ status: "done" }).eq("id", other.id).select()).length, 0);
+  ok(await people.ivy.from("comments").insert({ task_id: mine.id, author_id: ids.ivy, body: "Done half" }));
+  assert.ok((await people.ivy.from("comments").insert({ task_id: other.id, author_id: ids.ivy, body: "Hi" })).error);
+  assert.ok((await people.ivy.from("tasks").insert({ project_id: pr.id, title: "New" })).error, "interns can't add tasks");
+});
+
+test("trials: the creator, owner and coordinators edit; others can't", async () => {
+  const t = ok(await people.max.from("trials").insert({ mould: "Cap", purpose: "Fit" }).select().single());
+  assert.equal(ok(await people.nia.from("trials").update({ purpose: "Changed" }).eq("id", t.id).select()).length, 0);
+  assert.equal(ok(await people.nia.from("trials").delete().eq("id", t.id).select()).length, 0);
+  assert.equal(ok(await people.cora.from("trials").update({ purpose: "Checked" }).eq("id", t.id).select()).length, 1);
+  assert.ok((await people.val.from("trials").insert({ mould: "V", purpose: "W" })).error, "viewers can't add trials");
+  assert.equal(ok(await people.max.from("trials").delete().eq("id", t.id).select()).length, 1);
+});

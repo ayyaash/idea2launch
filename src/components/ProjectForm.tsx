@@ -44,14 +44,14 @@ export function ProjectForm({ open, onClose, project }: { open: boolean; onClose
     setAutoCode(true);
     const today = new Date().toISOString().slice(0, 10);
     setD(project ? { ...project } : {
-      code: suggestCode(store.projects, store.categories[0], today), name: "", description: "", category_id: store.categories[0]?.id ?? null,
+      code: suggestCode(store.projectCodes, store.categories[0], today), name: "", description: "", category_id: store.categories[0]?.id ?? null,
       status: "planning", lead_id: me && me.role !== "admin" && me.role !== "manager" ? me.id : null,
       start_date: today, end_date: null,
     });
-  }, [open, project, store.projects, store.categories, me]);
+  }, [open, project, store.projectCodes, store.categories, me]);
 
   if (!d) return null;
-  const others = project ? store.projects.filter((p) => p.id !== project.id) : store.projects;
+  const others = project ? store.projectCodes.filter((c) => c !== project.code) : store.projectCodes;
   const codeFor = (x: Draft) => suggestCode(others, x.category_id ? store.categoryById.get(x.category_id) : null, x.start_date);
   const withCode = (x: Draft) => (!project && autoCode ? { ...x, code: codeFor(x) } : x);
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) =>

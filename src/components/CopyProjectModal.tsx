@@ -32,14 +32,14 @@ export function CopyProjectModal({ open, project, onClose }: { open: boolean; pr
     if (filled.current) return;
     filled.current = true;
     const today = new Date().toISOString().slice(0, 10);
-    setCode(suggestCode(store.projects, project.category_id ? store.categoryById.get(project.category_id) : null, today));
+    setCode(suggestCode(store.projectCodes, project.category_id ? store.categoryById.get(project.category_id) : null, today));
     setName(`${project.name} (copy)`);
     setStart(today);
     setLead(canApprove(me) ? project.lead_id : me?.id ?? null);
     setPeople(true);
     setAutoCode(true);
     setErr("");
-  }, [open, project, store.projects, store.categoryById, me]);
+  }, [open, project, store.projectCodes, store.categoryById, me]);
 
   const tasks = store.tasks.filter((t) => t.project_id === project.id);
   const main = tasks.filter((t) => !t.parent_id).length;
@@ -74,7 +74,7 @@ export function CopyProjectModal({ open, project, onClose }: { open: boolean; pr
           : "The original has no start date, so task dates stay the same."}>
           <Input type="date" value={start} onChange={(e) => {
             setStart(e.target.value);
-            if (autoCode) setCode(suggestCode(store.projects, project.category_id ? store.categoryById.get(project.category_id) : null, e.target.value));
+            if (autoCode) setCode(suggestCode(store.projectCodes, project.category_id ? store.categoryById.get(project.category_id) : null, e.target.value));
           }} />
         </Field>
         <Field label="Project lead"><PersonSelect value={lead} onChange={setLead} placeholder="No lead yet" /></Field>

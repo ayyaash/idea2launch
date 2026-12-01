@@ -12,7 +12,6 @@ const text = (v: string | null | undefined): Cell => (v ? { value: v, type: Stri
 const num = (v: number): Cell => ({ value: v, type: Number });
 
 interface Lookups {
-  sections: { id: string; name: string }[];
   profileById: Map<string, Profile>;
   categoryById: Map<string, Category>;
   projectById: Map<string, Project>;
