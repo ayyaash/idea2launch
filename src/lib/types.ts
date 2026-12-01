@@ -159,10 +159,19 @@ export interface Trial {
   feedback: string;
   /** What came out of the trial ('' until someone sets it). */
   result: TrialResult;
+  /** A Main Plant Trial: carries the MPT cover sheet instead of a process form. */
+  is_mpt: boolean;
+  /** Which digital form the trial uses ('' = none, older trials). */
+  form_type: TrialFormType | "";
+  /** The filled-in form (see src/lib/trialForms.ts). */
+  form_data: Record<string, unknown>;
+  /** The MPT this trial is a process step of. */
+  parent_id: string | null;
   created_by: string | null;
   created_at: string;
 }
 export type TrialResult = "" | "pass" | "fail" | "retrial";
+export type TrialFormType = "injection" | "blow" | "foiling" | "screen" | "general";
 
 /** A feedback note on a trial. */
 export interface TrialNote {

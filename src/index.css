@@ -185,3 +185,15 @@ button, a, input, select, textarea { transition-property: color, background-colo
 /* horizontal strips (tabs, action rows) scroll by swipe without a visible bar */
 .no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
+
+/* printing a trial form: only the form, as on paper */
+@media print {
+  body:has(.trial-sheet) #root { display: none !important; }
+  body:has(.trial-sheet) [role="dialog"]:not(.trial-sheet) { display: none !important; }
+  .trial-sheet { position: static !important; display: block !important; background: #fff !important; }
+  .trial-sheet-scroll { overflow: visible !important; padding: 0 !important; }
+  .trial-sheet .paper { max-width: none !important; box-shadow: none !important; border-radius: 0 !important; padding: 0 !important; --tw-ring-shadow: 0 0 #0000 !important; }
+  .trial-sheet input::placeholder, .trial-sheet textarea::placeholder { color: transparent; }
+  .trial-sheet input::-webkit-calendar-picker-indicator { display: none; }
+  .break-inside-avoid { break-inside: avoid; }
+}

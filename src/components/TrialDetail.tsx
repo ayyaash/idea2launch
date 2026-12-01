@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { format } from "date-fns";
 import {
-  CheckCircle2, Circle, ExternalLink, FlaskConical, Link2, ListTree, Lock, MessageSquare, Pencil, Plus, X,
+  CheckCircle2, Circle, ClipboardList, ExternalLink, FlaskConical, Link2, ListTree, Lock, MessageSquare, Pencil, Plus, X,
 } from "lucide-react";
 import { useStore } from "../lib/store";
 import { useAuth } from "../lib/auth";
@@ -13,6 +13,8 @@ import { TRIAL_RESULT_LABEL, TRIAL_STATUS_LABEL, TRIAL_STATUS_STYLE, linkLabel, 
 import type { Trial, TrialLink, TrialNote, TrialResult } from "../lib/types";
 import { Avatar, Button, IconButton, Input, Select, Spinner, Textarea, cx, useConfirm } from "./ui";
 import { TrialForm, canEditTrial } from "./TrialForm";
+import { TrialSheet, canFillTrialForm } from "./TrialSheet";
+import { formProgress, formTitle, trialFormKind } from "../lib/trialForms";
 import { useToast } from "./Toast";
 
 /**
@@ -36,6 +38,7 @@ export function TrialDetail({ trialId, onClose, onChanged, month, moulds, intern
   const [notes, setNotes] = useState<TrialNote[]>([]);
   const [links, setLinks] = useState<TrialLink[]>([]);
   const [editing, setEditing] = useState(false);
+  const [sheet, setSheet] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -55,11 +58,11 @@ export function TrialDetail({ trialId, onClose, onChanged, month, moulds, intern
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // leave Escape to a dialog opened on top (the edit form, a confirm)
-      if (e.key === "Escape" && !editing && document.querySelectorAll("[role=dialog][aria-modal=true]").length <= 1) onClose();
+      if (e.key === "Escape" && !editing && !sheet && document.querySelectorAll("[role=dialog][aria-modal=true]").length <= 1) onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose, editing]);
+  }, [onClose, editing, sheet]);
 
   if (trial === undefined) return <Shell onClose={onClose}><Spinner /></Shell>;
   if (trial === null) {
@@ -143,7 +146,7 @@ export function TrialDetail({ trialId, onClose, onChanged, month, moulds, intern
 
       <div className="flex-1 overflow-y-auto px-5 pt-4 pb-8 scroll-thin sm:px-6">
         <div className="mb-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
-          <span className="inline-flex items-center gap-1 font-medium text-brand-600"><FlaskConical className="size-3.5" /> R&amp;D trial</span>
+          <span className="inline-flex items-center gap-1 font-medium text-brand-600"><FlaskConical className="size-3.5" /> {trial.is_mpt ? "Main Plant Trial (MPT)" : "R&D trial"}</span>
           {project && <>
             <span aria-hidden>·</span>
             <Link to={`/projects/${project.id}`} onClick={onClose} className="font-medium hover:text-navy-700">
@@ -159,6 +162,8 @@ export function TrialDetail({ trialId, onClose, onChanged, month, moulds, intern
         </div>
 
         {trial.purpose && <p className="mt-3 text-sm whitespace-pre-wrap text-slate-700">{trial.purpose}</p>}
+
+        <FormCard trial={trial} canFill={canFillTrialForm(me, trial)} canEdit={editable} onOpen={() => setSheet(true)} onChoose={() => setEditing(true)} />
 
         <dl className="mt-4 grid grid-cols-[112px_1fr] items-center gap-x-2 gap-y-2.5 text-sm [&>dt]:text-[13px] [&>dt]:text-slate-500">
           <dt>Responsible</dt>
@@ -263,6 +268,7 @@ export function TrialDetail({ trialId, onClose, onChanged, month, moulds, intern
         </p>
       </div>
 
+      {sheet && <TrialSheet trial={trial} onClose={() => setSheet(false)} onSaved={changed} />}
       {editing && (
         <TrialForm trial={trial} month={month} moulds={moulds} internNames={internNames} onClose={() => setEditing(false)}
           onSaved={async () => {
@@ -274,6 +280,39 @@ export function TrialDetail({ trialId, onClose, onChanged, month, moulds, intern
           }} />
       )}
     </Shell>
+  );
+}
+
+/** The trial's digital form: which one, how much is filled in, and a button to open it. */
+function FormCard({ trial, canFill, canEdit, onOpen, onChoose }: { trial: Trial; canFill: boolean; canEdit: boolean; onOpen: () => void; onChoose: () => void }) {
+  const kind = trialFormKind(trial);
+  if (!kind) {
+    if (!canEdit) return null;
+    return (
+      <button onClick={onChoose} className="mt-4 flex w-full items-center gap-3 rounded-xl border border-dashed border-slate-300 px-4 py-3 text-left hover:border-brand-400">
+        <ClipboardList className="size-5 shrink-0 text-slate-400" />
+        <span className="min-w-0 flex-1 text-sm"><span className="font-medium text-ink">No trial form yet</span><span className="block text-xs text-slate-500">Choose MPT or a form type (Injection, Blow, Foiling, Screen Printing, General) to fill it in here.</span></span>
+      </button>
+    );
+  }
+  const p = formProgress(trial);
+  const pct = p && p.total ? Math.round((p.filled / p.total) * 100) : 0;
+  return (
+    <div className="mt-4 flex items-center gap-3 rounded-xl bg-brand-50/60 px-4 py-3 ring-1 ring-brand-100">
+      <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-white text-brand-600 ring-1 ring-brand-100"><ClipboardList className="size-5" /></span>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm font-semibold text-ink">{kind === "mpt" ? "MPT cover sheet" : `Trial form · ${formTitle(trial)}`}</p>
+        {p && (
+          <div className="mt-1 flex items-center gap-2">
+            <span className="h-1.5 w-24 overflow-hidden rounded-full bg-white ring-1 ring-brand-100"><span className="block h-full rounded-full bg-brand-500" style={{ width: `${pct}%` }} /></span>
+            <span className="text-xs text-slate-500">{p.filled ? `${p.filled} of ${p.total} filled in` : "Not started"}</span>
+          </div>
+        )}
+      </div>
+      <Button size="sm" variant={canFill && p && p.filled < p.total ? "primary" : "secondary"} onClick={onOpen}>
+        {canFill ? (p?.filled ? "Open form" : "Fill in form") : "View form"}
+      </Button>
+    </div>
   );
 }
 

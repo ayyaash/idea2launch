@@ -185,7 +185,7 @@ export default function Trials() {
 
       {adding && (
         <TrialForm trial={null} month={month} moulds={moulds} internNames={(rows ?? []).map((t) => t.intern_name)}
-          onClose={() => setAdding(false)} onSaved={() => { setAdding(false); load(); store.refresh(); }} />
+          onClose={() => setAdding(false)} onSaved={(id) => { setAdding(false); load(); store.refresh(); setOpenId(id); }} />
       )}
       {openId && (
         <TrialDetail key={openId} trialId={openId} month={month} moulds={moulds} internNames={(rows ?? []).map((t) => t.intern_name)}

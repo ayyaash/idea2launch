@@ -509,3 +509,25 @@ test("trials link to tasks as predecessors (lock) or subtasks", async () => {
   ok(await people.mia.from("trials").delete().eq("id", t2.id));
   assert.equal(ok(await people.mia.from("task_trials").select("trial_id").eq("task_id", main.id)).length, 1);
 });
+
+test("trial forms: MPT or a form type, and who can fill in the form", async () => {
+  const t = ok(await people.mo.from("trials").insert({ mould: "Bottle 500", purpose: "Preform check", form_type: "injection" }).select().single());
+  assert.equal(t.is_mpt, false);
+  assert.deepEqual(t.form_data, {});
+  // an MPT has the cover sheet, not a process form
+  assert.ok((await people.mo.from("trials").insert({ mould: "M", purpose: "P", is_mpt: true, form_type: "blow" })).error);
+  const mpt = ok(await people.mo.from("trials").insert({ mould: "M", purpose: "P", is_mpt: true }).select().single());
+  assert.equal(mpt.is_mpt, true);
+  assert.ok((await people.mo.from("trials").update({ form_type: "laser" }).eq("id", t.id)).error);
+  // the creator and coordinators fill it in; other members can't
+  const form = { header: { trial_no: "T-1" }, values: { machine: { value: "IM-07" } } };
+  ok(await people.mo.rpc("save_trial_form", { p_trial: t.id, p_data: form }));
+  assert.match((await people.max.rpc("save_trial_form", { p_trial: t.id, p_data: {} })).error?.message ?? "", /fill in its form/);
+  ok(await people.cora.rpc("save_trial_form", { p_trial: t.id, p_data: { ...form, values: { machine: { value: "IM-08" } } } }));
+  assert.equal(ok(await people.max.from("trials").select("form_data").eq("id", t.id).single()).form_data.values.machine.value, "IM-08");
+  // photos go under trials/<id>/ and only people who can fill the form upload them
+  const img = new Blob([new Uint8Array([137, 80, 78, 71])], { type: "image/png" });
+  ok(await people.mo.storage.from("attachments").upload(`trials/${t.id}/a.png`, img, { contentType: "image/png" }));
+  assert.ok((await people.max.storage.from("attachments").upload(`trials/${t.id}/b.png`, img, { contentType: "image/png" })).error);
+  ok(await people.mo.storage.from("attachments").remove([`trials/${t.id}/a.png`]));
+});

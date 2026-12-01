@@ -1,0 +1,493 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { ImagePlus, PenLine, Plus, Printer, Trash2, X } from "lucide-react";
+import { useStore } from "../lib/store";
+import { useAuth } from "../lib/auth";
+import { supabase, errorText } from "../lib/supabase";
+import { canApprove } from "../lib/perms";
+import {
+  FORM_TEMPLATES, GENERAL_DEPARTMENTS, MPT_DEPARTMENTS, MPT_OUTCOMES, formTitle, headerDefaults, trialFormKind,
+  type FormData, type FormPhoto, type FormSection, type FormTemplate, type ValueCell,
+} from "../lib/trialForms";
+import type { Profile, Trial } from "../lib/types";
+import { Button, IconButton, cx, useConfirm } from "./ui";
+import { useToast } from "./Toast";
+
+/** Who can fill in a trial's form: whoever added it, the person responsible (an intern too), and Coordinators, Managers and Admins. */
+export function canFillTrialForm(me: Profile | null, t: Trial) {
+  return !!me && me.role !== "viewer" && (t.created_by === me.id || t.owner_id === me.id || canApprove(me));
+}
+
+/**
+ * A trial's digital form, laid out like the paper form. Opens full screen over the trial panel.
+ * Values are saved to the trial with Save; Print gives a paper or PDF copy.
+ */
+export function TrialSheet({ trial, onClose, onSaved }: { trial: Trial; onClose: () => void; onSaved: () => void }) {
+  const store = useStore();
+  const { me } = useAuth();
+  const toast = useToast();
+  const confirm = useConfirm();
+  const kind = trialFormKind(trial);
+  const editable = canFillTrialForm(me, trial);
+  const owner = trial.owner_id ? store.profileById.get(trial.owner_id) : undefined;
+  const project = trial.project_id ? store.projectById.get(trial.project_id) : undefined;
+
+  const initial = useMemo<FormData>(() => {
+    const saved = (trial.form_data ?? {}) as FormData;
+    const defaults = headerDefaults(trial, trial.intern_name || owner?.full_name || "");
+    if (trial.is_mpt && project) defaults.project_name = `${project.code} · ${project.name}`;
+    return { ...saved, header: { ...defaults, ...(saved.header ?? {}) } };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [trial.id]);
+  const [d, setD] = useState<FormData>(initial);
+  const [dirty, setDirty] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const change = (fn: (o: FormData) => FormData) => { setD(fn); setDirty(true); };
+  const setHeader = (k: string, v: string) => change((o) => ({ ...o, header: { ...(o.header ?? {}), [k]: v } }));
+  const setCell = (id: string, k: keyof ValueCell, v: string) =>
+    change((o) => ({ ...o, values: { ...(o.values ?? {}), [id]: { ...(o.values?.[id] ?? {}), [k]: v } } }));
+
+  const save = useCallback(async () => {
+    setBusy(true);
+    const { error } = await supabase.rpc("save_trial_form", { p_trial: trial.id, p_data: { ...d, version: 1 } });
+    setBusy(false);
+    if (error) { toast.error(errorText(error)); return false; }
+    setDirty(false);
+    toast.success("Form saved");
+    onSaved();
+    return true;
+  }, [d, trial.id, toast, onSaved]);
+
+  const close = useCallback(async () => {
+    if (dirty) {
+      const ok = await confirm({ title: "Close without saving?", text: "Your changes to this form will be lost.", confirm: "Close without saving", danger: true });
+      if (!ok) return;
+    }
+    onClose();
+  }, [dirty, confirm, onClose]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && document.querySelectorAll("[role=dialog][aria-modal=true]").length <= 2) { e.stopPropagation(); close(); }
+      if (e.key === "s" && (e.ctrlKey || e.metaKey) && editable) { e.preventDefault(); save(); }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [close, save, editable]);
+
+  // photos: signed links for showing them
+  const [urls, setUrls] = useState<Record<string, string>>({});
+  useEffect(() => {
+    const missing = (d.photos ?? []).filter((p) => !urls[p.path]);
+    if (!missing.length) return;
+    supabase.storage.from("attachments").createSignedUrls(missing.map((p) => p.path), 3600).then(({ data }) => {
+      if (data) setUrls((u) => ({ ...u, ...Object.fromEntries(data.filter((x) => x.signedUrl).map((x) => [x.path!, x.signedUrl as string])) }));
+    });
+  }, [d.photos, urls]);
+
+  async function addPhotos(section: string, files: FileList) {
+    const added: FormPhoto[] = [];
+    for (const file of Array.from(files)) {
+      if (!file.type.startsWith("image/")) { toast.error(`${file.name} is not a picture.`); continue; }
+      const path = `trials/${trial.id}/${crypto.randomUUID().slice(0, 8)}-${file.name.replace(/[^\w.-]+/g, "_")}`;
+      const { error } = await supabase.storage.from("attachments").upload(path, file, { contentType: file.type });
+      if (error) { toast.error(errorText(error)); continue; }
+      added.push({ path, name: file.name, section });
+    }
+    if (!added.length) return;
+    const next = { ...d, photos: [...(d.photos ?? []), ...added] };
+    setD(next);
+    // keep the form in step with the stored photos straight away
+    const { error } = await supabase.rpc("save_trial_form", { p_trial: trial.id, p_data: { ...next, version: 1 } });
+    if (error) toast.error(errorText(error)); else { toast.success(added.length > 1 ? `${added.length} photos added` : "Photo added"); onSaved(); }
+  }
+  async function removePhoto(p: FormPhoto) {
+    if (!(await confirm({ title: "Remove this photo?", confirm: "Remove", danger: true }))) return;
+    const next = { ...d, photos: (d.photos ?? []).filter((x) => x.path !== p.path) };
+    const { error } = await supabase.rpc("save_trial_form", { p_trial: trial.id, p_data: { ...next, version: 1 } });
+    if (error) { toast.error(errorText(error)); return; }
+    setD(next);
+    await supabase.storage.from("attachments").remove([p.path]);
+    onSaved();
+  }
+
+  if (!kind) return null;
+  const h = d.header ?? {};
+  const v = d.values ?? {};
+  const photoProps = { photos: d.photos ?? [], urls, editable, onAdd: addPhotos, onRemove: removePhoto };
+
+  return createPortal(
+    <div className="trial-sheet fixed inset-0 z-[70] flex flex-col bg-canvas" role="dialog" aria-modal="true" aria-label={`${formTitle(trial)} trial form`}>
+      <div className="no-print flex h-14 shrink-0 items-center gap-2 border-b border-line bg-white px-3 sm:px-5">
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-semibold text-ink">Trial form · {formTitle(trial)}</p>
+          <p className="truncate text-xs text-slate-500">{trial.mould || "Untitled trial"}{dirty ? " · Unsaved changes" : ""}</p>
+        </div>
+        <Button size="sm" variant="secondary" icon={<Printer className="size-4" />} onClick={() => window.print()} title="Print, or save as PDF">Print</Button>
+        {editable && <Button size="sm" variant="primary" loading={busy} disabled={!dirty} onClick={save}>Save</Button>}
+        <IconButton label="Close form" onClick={close}><X className="size-5" /></IconButton>
+      </div>
+      <div className="trial-sheet-scroll flex-1 overflow-y-auto px-2 py-4 scroll-thin sm:px-6 sm:py-6">
+        {!editable && <p className="no-print mx-auto mb-3 max-w-4xl rounded-lg bg-slate-100 px-3 py-2 text-xs text-slate-600">Read only. Whoever added this trial, the person responsible, and Project Coordinators, Managers and Admins can fill in the form.</p>}
+        <fieldset disabled={!editable} className="paper mx-auto max-w-4xl rounded-xl bg-white p-4 text-[13px] text-ink shadow-sm ring-1 ring-line sm:p-8">
+          {kind === "mpt" ? (
+            <MptSheet d={d} h={h} v={v} setHeader={setHeader} setCell={setCell} change={change} photoProps={photoProps} />
+          ) : kind === "general" ? (
+            <GeneralSheet h={h} setHeader={setHeader} />
+          ) : (
+            <ProcessSheet tpl={FORM_TEMPLATES[kind]} h={h} v={v} setHeader={setHeader} setCell={setCell} photoProps={photoProps} />
+          )}
+        </fieldset>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+/* ---------- pieces ---------- */
+
+const cellInput = "w-full min-w-0 bg-transparent px-2 py-1.5 text-[13px] text-ink outline-none placeholder:text-slate-300 focus:bg-brand-50/60 disabled:cursor-default";
+const th = "border border-line bg-slate-50 px-2 py-1.5 text-left text-xs font-semibold text-slate-600";
+const td = "border border-line p-0 align-top";
+
+function Title({ main, sub }: { main: string; sub: string }) {
+  return (
+    <div className="mb-5 text-center">
+      <p className="text-base font-semibold tracking-tight">{main}</p>
+      <p className="text-sm font-semibold text-brand-600 uppercase">{sub}</p>
+    </div>
+  );
+}
+
+function Text({ value, onChange, type = "text", placeholder, label }: { value?: string; onChange: (v: string) => void; type?: string; placeholder?: string; label: string }) {
+  return <input aria-label={label} type={type} className={cellInput} value={value ?? ""} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />;
+}
+function Area({ value, onChange, placeholder, label, rows = 2 }: { value?: string; onChange: (v: string) => void; placeholder?: string; label: string; rows?: number }) {
+  return <textarea aria-label={label} rows={rows} className={cx(cellInput, "field-sizing-content resize-none")} value={value ?? ""} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />;
+}
+function YesNo({ value, onChange, label }: { value?: string; onChange: (v: string) => void; label: string }) {
+  return (
+    <div role="radiogroup" aria-label={label} className="flex gap-1 px-2 py-1">
+      {(["yes", "no"] as const).map((x) => (
+        <button key={x} type="button" role="radio" aria-checked={value === x} onClick={() => onChange(value === x ? "" : x)}
+          className={cx("rounded-md px-2.5 py-0.5 text-xs font-semibold ring-1 disabled:cursor-default",
+            value === x ? (x === "yes" ? "bg-brand-600 text-white ring-brand-600" : "bg-slate-700 text-white ring-slate-700") : "bg-white text-slate-500 ring-line hover:text-ink")}>
+          {x === "yes" ? "YES" : "NO"}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** A labelled header box, like the paper form's top table. */
+function Box({ label, children, className }: { label: string; children: React.ReactNode; className?: string }) {
+  return (
+    <div className={cx("flex min-w-0 items-start border border-line", className)}>
+      <span className="shrink-0 px-2 py-1.5 text-xs font-semibold text-slate-600">{label}:</span>
+      <div className="min-w-0 flex-1">{children}</div>
+    </div>
+  );
+}
+
+interface PhotoProps {
+  photos: FormPhoto[]; urls: Record<string, string>; editable: boolean;
+  onAdd: (section: string, files: FileList) => void; onRemove: (p: FormPhoto) => void;
+}
+function Photos({ section, label, p }: { section: string; label: string; p: PhotoProps }) {
+  const ref = useRef<HTMLInputElement>(null);
+  const mine = p.photos.filter((x) => x.section === section);
+  if (!p.editable && !mine.length) return null;
+  return (
+    <div className="flex flex-wrap items-start gap-2 px-2 py-2">
+      {mine.map((x) => (
+        <figure key={x.path} className="group relative">
+          <a href={p.urls[x.path]} target="_blank" rel="noopener noreferrer" title={x.name}>
+            {p.urls[x.path]
+              ? <img src={p.urls[x.path]} alt={x.name} className="h-28 max-w-56 rounded-md object-cover ring-1 ring-line print:h-48" />
+              : <span className="grid h-28 w-36 place-items-center rounded-md bg-slate-100 text-xs text-slate-400">Loading…</span>}
+          </a>
+          {p.editable && (
+            <button type="button" onClick={() => p.onRemove(x)} aria-label={`Remove ${x.name}`}
+              className="no-print absolute top-1 right-1 grid size-6 place-items-center rounded-full bg-white/90 text-slate-600 shadow ring-1 ring-line hover:text-red-600 sm:opacity-0 sm:group-hover:opacity-100">
+              <Trash2 className="size-3.5" />
+            </button>
+          )}
+        </figure>
+      ))}
+      {p.editable && (
+        <>
+          <button type="button" onClick={() => ref.current?.click()}
+            className="no-print flex h-28 w-36 flex-col items-center justify-center gap-1 rounded-md border border-dashed border-slate-300 text-xs font-medium text-slate-500 hover:border-brand-400 hover:text-brand-600">
+            <ImagePlus className="size-5" /> {label}
+          </button>
+          <input ref={ref} type="file" accept="image/*" multiple capture="environment" className="hidden"
+            onChange={(e) => { if (e.target.files?.length) p.onAdd(section, e.target.files); e.target.value = ""; }} />
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Department sign-off rows: shown as on paper; e-sign fills them in the next phase. */
+function SignNote() {
+  return (
+    <p className="no-print mb-2 flex items-center gap-1.5 text-xs text-slate-500">
+      <PenLine className="size-3.5" /> Departments add their remarks and sign here once e-sign is switched on (next phase).
+    </p>
+  );
+}
+const sigCell = "border border-line h-12 bg-slate-50/50";
+
+/* ---------- Injection, Blow, Foiling, Screen Printing ---------- */
+
+function ProcessSheet({ tpl, h, v, setHeader, setCell, photoProps }: {
+  tpl: FormTemplate; h: Record<string, string>; v: Record<string, ValueCell>;
+  setHeader: (k: string, v: string) => void; setCell: (id: string, k: keyof ValueCell, v: string) => void; photoProps: PhotoProps;
+}) {
+  return (
+    <>
+      <Title main="Trial Form" sub={tpl.title} />
+      <div className="grid grid-cols-1 sm:grid-cols-3 [&>*]:-mt-px [&>*]:-ml-px">
+        <Box label="Date"><Text label="Date" type="date" value={h.date} onChange={(x) => setHeader("date", x)} /></Box>
+        <Box label="Item"><Text label="Item" value={h.item} onChange={(x) => setHeader("item", x)} /></Box>
+        <Box label="Trial No"><Text label="Trial No" value={h.trial_no} onChange={(x) => setHeader("trial_no", x)} /></Box>
+        <Box label="Start time"><Text label="Start time" type="time" value={h.start_time} onChange={(x) => setHeader("start_time", x)} /></Box>
+        <Box label="Finish time" className="sm:col-span-2"><Text label="Finish time" type="time" value={h.finish_time} onChange={(x) => setHeader("finish_time", x)} /></Box>
+        <Box label="Purpose" className="sm:col-span-3"><Area label="Purpose" value={h.purpose} onChange={(x) => setHeader("purpose", x)} rows={1} /></Box>
+        <Box label="Quantity (number of produced products)" className="sm:col-span-3"><Text label="Quantity" value={h.quantity} onChange={(x) => setHeader("quantity", x)} /></Box>
+        <Box label="Prepared by" className="sm:col-span-3"><Text label="Prepared by" value={h.prepared_by} onChange={(x) => setHeader("prepared_by", x)} /></Box>
+        <Box label="Effective date" className="sm:col-span-3"><Text label="Effective date" type="date" value={h.effective_date} onChange={(x) => setHeader("effective_date", x)} /></Box>
+      </div>
+
+      <div className="mt-6 overflow-x-auto">
+        <table className="w-full min-w-[560px] border-collapse">
+          <colgroup><col className="w-[38%]" /><col className="w-[31%]" /><col className="w-[31%]" /></colgroup>
+          <thead><tr><th className={th}>Check point</th><th className={th}>{tpl.valueLabel}</th><th className={th}>Remarks</th></tr></thead>
+          <tbody>{tpl.sections.map((s) => <SectionRows key={s.id} s={s} v={v} setCell={setCell} photoProps={photoProps} />)}</tbody>
+        </table>
+      </div>
+
+      <div className="mt-8 break-inside-avoid">
+        <p className="mb-2 text-center text-sm font-semibold">Remarks</p>
+        <SignNote />
+        <table className="w-full border-collapse">
+          <colgroup><col className="w-[22%]" /><col className="w-[48%]" /><col className="w-[30%]" /></colgroup>
+          <thead><tr><th className={th}>Department</th><th className={th}>Remarks</th><th className={th}>Signature</th></tr></thead>
+          <tbody>
+            {tpl.departments.map((dep) => <tr key={dep}><td className="border border-line px-2 py-3 font-medium">{dep}</td><td className={sigCell} /><td className={sigCell} /></tr>)}
+            <tr><td className="border border-line px-2 py-3 font-semibold">Approved by</td><td className={sigCell} /><td className={sigCell} /></tr>
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
+function SectionRows({ s, v, setCell, photoProps }: {
+  s: FormSection; v: Record<string, ValueCell>; setCell: (id: string, k: keyof ValueCell, v: string) => void; photoProps: PhotoProps;
+}) {
+  return (
+    <>
+      <tr className="break-inside-avoid">
+        <td className="border border-line bg-slate-50 px-2 py-1.5" colSpan={s.yesno ? 1 : 3}>
+          <span className="text-xs font-semibold text-ink uppercase">{s.title}{s.yesno ? " (YES/NO)" : ""}</span>
+          {s.note && <span className="block text-xs text-slate-500">{s.note}</span>}
+        </td>
+        {s.yesno && <>
+          <td className={td}><YesNo label={s.title} value={v[s.id]?.value} onChange={(x) => setCell(s.id, "value", x)} /></td>
+          <td className={td}><Text label={`${s.title} remarks`} value={v[s.id]?.remarks} onChange={(x) => setCell(s.id, "remarks", x)} /></td>
+        </>}
+      </tr>
+      {s.rows.map((r) => {
+        if (r.showIf && v[r.showIf]?.value !== "yes") return null;
+        return (
+          <tr key={r.id} className="break-inside-avoid">
+            <td className="border border-line px-2 py-1.5 text-slate-700">{r.label}</td>
+            <td className={td}>
+              {r.kind === "yesno"
+                ? <YesNo label={r.label} value={v[r.id]?.value} onChange={(x) => setCell(r.id, "value", x)} />
+                : <Area label={r.label} value={v[r.id]?.value} onChange={(x) => setCell(r.id, "value", x)} rows={1} />}
+            </td>
+            <td className={td}><Area label={`${r.label} remarks`} value={v[r.id]?.remarks} onChange={(x) => setCell(r.id, "remarks", x)} rows={1} /></td>
+          </tr>
+        );
+      })}
+      {s.photos && (
+        <tr className="break-inside-avoid">
+          <td className="border border-line px-2 py-1.5 text-xs text-slate-500">Setting pictures</td>
+          <td className={td} colSpan={2}><Photos section={s.id} label="Add picture" p={photoProps} /></td>
+        </tr>
+      )}
+    </>
+  );
+}
+
+/* ---------- General (Trial Requisition) ---------- */
+
+function GeneralSheet({ h, setHeader }: { h: Record<string, string>; setHeader: (k: string, v: string) => void }) {
+  return (
+    <>
+      <Title main="Trial Requisition" sub="General" />
+      <div className="grid grid-cols-1 sm:grid-cols-3 [&>*]:-mt-px [&>*]:-ml-px">
+        <Box label="Date"><Text label="Date" type="date" value={h.date} onChange={(x) => setHeader("date", x)} /></Box>
+        <Box label="Item"><Text label="Item" value={h.item} onChange={(x) => setHeader("item", x)} /></Box>
+        <Box label="Department"><Text label="Department" value={h.department} onChange={(x) => setHeader("department", x)} /></Box>
+        <div className="border border-line sm:col-span-3">
+          <p className="px-2 pt-1.5 text-xs font-semibold text-slate-600">Trial description:</p>
+          <Area label="Trial description" value={h.description} onChange={(x) => setHeader("description", x)} rows={5} placeholder="What is the trial, and what is needed for it?" />
+        </div>
+        <Box label="Trial approved by (please mention qty.)" className="sm:col-span-3"><Text label="Trial approved by, quantity" value={h.approved_qty} onChange={(x) => setHeader("approved_qty", x)} /></Box>
+      </div>
+
+      <div className="mt-8 break-inside-avoid">
+        <p className="mb-2 text-center text-sm font-semibold">Results</p>
+        <SignNote />
+        <table className="w-full border-collapse">
+          <colgroup><col className="w-[18%]" /><col className="w-[46%]" /><col className="w-[18%]" /><col className="w-[18%]" /></colgroup>
+          <thead><tr><th className={th}>Department</th><th className={th}>Remarks</th><th className={th}>QUA / QUE signature</th><th className={th}>D.H. signature</th></tr></thead>
+          <tbody>
+            {GENERAL_DEPARTMENTS.map((dep) => (
+              <tr key={dep.id}><td className="border border-line px-2 py-4 font-medium" title={dep.name}>{dep.label}{dep.name !== dep.label && <span className="block text-[11px] font-normal text-slate-500">{dep.name}</span>}</td>
+                <td className={sigCell} /><td className={sigCell} /><td className={sigCell} /></tr>
+            ))}
+          </tbody>
+        </table>
+        <table className="mt-4 w-full border-collapse">
+          <colgroup><col className="w-[18%]" /><col className="w-[52%]" /><col className="w-[30%]" /></colgroup>
+          <thead><tr><th className={th}></th><th className={th}>Remarks</th><th className={th}>Signature</th></tr></thead>
+          <tbody>
+            <tr><td className="border border-line px-2 py-4 font-semibold">Approved by</td><td className={sigCell} /><td className={sigCell} /></tr>
+            <tr><td className="border border-line px-2 py-4 font-semibold">Authorized by</td><td className={sigCell} /><td className={sigCell} /></tr>
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
+/* ---------- MPT cover sheet ---------- */
+
+function MptSheet({ d, h, v, setHeader, setCell, change, photoProps }: {
+  d: FormData; h: Record<string, string>; v: Record<string, ValueCell>;
+  setHeader: (k: string, v: string) => void; setCell: (id: string, k: keyof ValueCell, v: string) => void;
+  change: (fn: (o: FormData) => FormData) => void; photoProps: PhotoProps;
+}) {
+  type ListKey = "processes" | "observations" | "actions";
+  const blank = { processes: { process: "", start: "", end: "" }, observations: { process: "", notes: "" }, actions: { action: "", person: "", timeline: "" } };
+  const list = <K extends ListKey>(k: K) => ((d[k]?.length ? d[k] : [blank[k]]) as NonNullable<FormData[K]>);
+  const setRow = <K extends ListKey>(k: K, i: number, field: string, val: string) =>
+    change((o) => { const rows = [...list(k)] as Record<string, string>[]; rows[i] = { ...rows[i], [field]: val }; return { ...o, [k]: rows }; });
+  const addRow = (k: ListKey) => change((o) => ({ ...o, [k]: [...list(k), blank[k]] }));
+  const delRow = (k: ListKey, i: number) => change((o) => ({ ...o, [k]: list(k).filter((_, j) => j !== i) }));
+  const editable = photoProps.editable;
+
+  const RowTools = ({ k, i }: { k: ListKey; i: number }) => editable && list(k).length > 1
+    ? <td className="no-print w-8 border border-line text-center"><button type="button" aria-label="Remove row" onClick={() => delRow(k, i)} className="text-slate-400 hover:text-red-600"><Trash2 className="mx-auto size-3.5" /></button></td>
+    : editable ? <td className="no-print w-8 border border-line" /> : null;
+  const AddRow = ({ k, text }: { k: ListKey; text: string }) => editable
+    ? <button type="button" onClick={() => addRow(k)} className="no-print mt-1.5 flex items-center gap-1 text-xs font-semibold text-cta hover:text-cta-hover"><Plus className="size-3.5" /> {text}</button>
+    : null;
+  const H = ({ children }: { children: React.ReactNode }) => <p className="mt-7 mb-2 text-sm font-semibold uppercase">{children}</p>;
+
+  return (
+    <>
+      <Title main="Main Plant Trial" sub="MPT cover sheet" />
+      <div className="grid grid-cols-1 sm:grid-cols-2 [&>*]:-mt-px [&>*]:-ml-px">
+        <Box label="Trial date"><Text label="Trial date" type="date" value={h.trial_date} onChange={(x) => setHeader("trial_date", x)} /></Box>
+        <Box label="Trial No"><Text label="Trial No" value={h.trial_no} onChange={(x) => setHeader("trial_no", x)} /></Box>
+        <Box label="Project name" className="sm:col-span-2"><Text label="Project name" value={h.project_name} onChange={(x) => setHeader("project_name", x)} /></Box>
+        <Box label="Plant" className="sm:col-span-2"><Text label="Plant" value={h.plant} onChange={(x) => setHeader("plant", x)} /></Box>
+        <Box label="Trial objective" className="sm:col-span-2"><Area label="Trial objective" value={h.objective} onChange={(x) => setHeader("objective", x)} /></Box>
+        <div className="border border-line sm:col-span-2">
+          <p className="px-2 pt-1.5 text-xs font-semibold text-slate-600">Trial requirements:</p>
+          <div className="grid grid-cols-2 sm:grid-cols-4">
+            {([["hours_planned", "Hours planned"], ["hours_actual", "Hours actual"], ["qty_planned", "Qty planned"], ["qty_actual", "Qty actual"]] as const).map(([k, label]) => (
+              <label key={k} className="block px-1 pb-1"><span className="block px-1 text-[11px] text-slate-500">{label}</span>
+                <input aria-label={label} className={cx(cellInput, "rounded border border-line-soft")} value={h[k] ?? ""} onChange={(e) => setHeader(k, e.target.value)} />
+              </label>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <table className="mt-4 w-full border-collapse">
+        <colgroup><col className="w-[42%]" /><col className="w-[18%]" /><col className="w-[40%]" /></colgroup>
+        <tbody>
+          <tr><td className="border border-line px-2 py-1.5">Does this trial affect another product?</td>
+            <td className={td}><YesNo label="Affects another product" value={v.affects?.value} onChange={(x) => setCell("affects", "value", x)} /></td>
+            <td className={td}><Text label="Which product" placeholder={v.affects?.value === "yes" ? "If yes, which product?" : ""} value={v.affects?.remarks} onChange={(x) => setCell("affects", "remarks", x)} /></td></tr>
+          <tr><td className="border border-line px-2 py-1.5">Is this trial repetitive?</td>
+            <td className={td}><YesNo label="Repetitive" value={v.repetitive?.value} onChange={(x) => setCell("repetitive", "value", x)} /></td>
+            <td className={td}><Text label="How many times" placeholder={v.repetitive?.value === "yes" ? "If yes, how many times?" : ""} value={v.repetitive?.remarks} onChange={(x) => setCell("repetitive", "remarks", x)} /></td></tr>
+        </tbody>
+      </table>
+
+      <H>Processing information</H>
+      <div className="border border-line">
+        <p className="border-b border-line bg-slate-50 px-2 py-1.5 text-xs font-semibold text-slate-600">Process flow diagram and agreed sample sizes in each step</p>
+        <Area label="Process flow and sample sizes" value={h.process_flow} onChange={(x) => setHeader("process_flow", x)} rows={3} placeholder="e.g. Injection (preform, 200 pcs) → Blow moulding (150 pcs) → Screen printing (100 pcs)" />
+        <Photos section="flow" label="Add diagram" p={photoProps} />
+      </div>
+      <table className="mt-3 w-full border-collapse">
+        <thead><tr><th className={th}>Process</th><th className={cx(th, "w-[26%]")}>Start date &amp; time</th><th className={cx(th, "w-[26%]")}>End date &amp; time</th>{editable && <th className={cx(th, "no-print w-8")} />}</tr></thead>
+        <tbody>{list("processes").map((r, i) => (
+          <tr key={i}><td className={td}><Text label="Process" value={r.process} onChange={(x) => setRow("processes", i, "process", x)} /></td>
+            <td className={td}><Text label="Start" type="datetime-local" value={r.start} onChange={(x) => setRow("processes", i, "start", x)} /></td>
+            <td className={td}><Text label="End" type="datetime-local" value={r.end} onChange={(x) => setRow("processes", i, "end", x)} /></td><RowTools k="processes" i={i} /></tr>
+        ))}</tbody>
+      </table>
+      <AddRow k="processes" text="Add process" />
+
+      <H>Summary of trial observations</H>
+      <table className="w-full border-collapse">
+        <thead><tr><th className={cx(th, "w-[30%]")}>Process</th><th className={th}>Trial observations &amp; key learnings</th>{editable && <th className={cx(th, "no-print w-8")} />}</tr></thead>
+        <tbody>{list("observations").map((r, i) => (
+          <tr key={i}><td className={td}><Text label="Process" value={r.process} onChange={(x) => setRow("observations", i, "process", x)} /></td>
+            <td className={td}><Area label="Observations" value={r.notes} onChange={(x) => setRow("observations", i, "notes", x)} /></td><RowTools k="observations" i={i} /></tr>
+        ))}</tbody>
+      </table>
+      <AddRow k="observations" text="Add observation" />
+
+      <H>Further actions required</H>
+      <table className="w-full border-collapse">
+        <thead><tr><th className={th}>Actions required</th><th className={cx(th, "w-[28%]")}>Person responsible</th><th className={cx(th, "w-[20%]")}>Timeline</th>{editable && <th className={cx(th, "no-print w-8")} />}</tr></thead>
+        <tbody>{list("actions").map((r, i) => (
+          <tr key={i}><td className={td}><Area label="Action" value={r.action} onChange={(x) => setRow("actions", i, "action", x)} rows={1} /></td>
+            <td className={td}><Text label="Person responsible" value={r.person} onChange={(x) => setRow("actions", i, "person", x)} /></td>
+            <td className={td}><Text label="Timeline" type="date" value={r.timeline} onChange={(x) => setRow("actions", i, "timeline", x)} /></td><RowTools k="actions" i={i} /></tr>
+        ))}</tbody>
+      </table>
+      <AddRow k="actions" text="Add action" />
+
+      <div className="break-inside-avoid">
+        <H>Product approval to progress to launch</H>
+        <p className="mb-2 text-xs text-slate-500">Formally note if the product is approved to progress to launch, requires actions and re-trialling, or should be abandoned.</p>
+        <div role="radiogroup" aria-label="Trial outcome" className="grid gap-px border border-line bg-line sm:grid-cols-2">
+          {MPT_OUTCOMES.map((o) => (
+            <button key={o.id} type="button" role="radio" aria-checked={d.outcome === o.id}
+              onClick={() => change((x) => ({ ...x, outcome: x.outcome === o.id ? "" : o.id }))}
+              className={cx("flex items-start gap-2 bg-white px-3 py-2.5 text-left text-[13px] disabled:cursor-default", d.outcome === o.id && "bg-brand-50")}>
+              <span className={cx("mt-0.5 grid size-4 shrink-0 place-items-center rounded border", d.outcome === o.id ? "border-brand-600 bg-brand-600 text-white" : "border-slate-300")}>
+                {d.outcome === o.id && <svg viewBox="0 0 12 12" className="size-3"><path d="M2.5 6.5l2.2 2.2L9.5 3.8" fill="none" stroke="currentColor" strokeWidth="1.8" /></svg>}
+              </span>
+              {o.label}
+            </button>
+          ))}
+        </div>
+        <div className="mt-3 border border-line">
+          <p className="px-2 pt-1.5 text-xs font-semibold text-slate-600">Specify the way forward (if option 2 or 3 is selected):</p>
+          <Area label="Way forward" value={h.way_forward} onChange={(x) => setHeader("way_forward", x)} rows={2} />
+        </div>
+      </div>
+
+      <div className="mt-8 break-inside-avoid">
+        <SignNote />
+        <table className="w-full border-collapse">
+          <colgroup><col className="w-[24%]" /><col className="w-[38%]" /><col className="w-[38%]" /></colgroup>
+          <thead><tr><th className={th}></th><th className={th}>Representative (name and signature)</th><th className={th}>Manager (name and signature)</th></tr></thead>
+          <tbody>{MPT_DEPARTMENTS.map((dep) => <tr key={dep}><td className="border border-line px-2 py-3 font-medium">{dep}</td><td className={sigCell} /><td className={sigCell} /></tr>)}</tbody>
+        </table>
+      </div>
+    </>
+  );
+}

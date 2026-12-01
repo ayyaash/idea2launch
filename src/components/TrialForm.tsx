@@ -6,7 +6,8 @@ import { useAuth } from "../lib/auth";
 import { supabase, errorText } from "../lib/supabase";
 import { canApprove, canContribute } from "../lib/perms";
 import { TRIAL_STATUS_LABEL as STATUS_LABEL } from "../lib/trials";
-import type { Profile, Trial, TrialStatus } from "../lib/types";
+import type { Profile, Trial, TrialFormType, TrialStatus } from "../lib/types";
+import { FORM_TYPES, FORM_TYPE_LABEL } from "../lib/trialForms";
 import { Button, Field, Input, Modal, Select, Textarea, cx, useConfirm, useWeekendCheck } from "./ui";
 import { PersonSelect, ProjectSearchSelect } from "./pickers";
 import { useToast } from "./Toast";
@@ -43,6 +44,8 @@ export function TrialForm({ trial, month, moulds, internNames = [], projectId, o
     owner_id: trial?.owner_id ?? (me && canContribute(me) ? me.id : ""),
     intern_name: trial?.intern_name ?? "",
     status: trial?.status ?? ("planned" as TrialStatus),
+    is_mpt: trial?.is_mpt ?? false,
+    form_type: (trial?.form_type ?? "") as TrialFormType | "",
   });
   const [busy, setBusy] = useState(false);
   const [loadedMoulds, setLoadedMoulds] = useState<string[]>([]);
@@ -74,11 +77,13 @@ export function TrialForm({ trial, month, moulds, internNames = [], projectId, o
     if (!d.purpose.trim()) { setErr("The trial purpose is required."); return; }
     if (ownerIsIntern && !d.intern_name.trim()) { setErr("Which intern is this for? Type the intern's name."); return; }
     if (d.status === "done" && !d.actual_date) { setErr("A done trial needs its actual date."); return; }
+    if (!trial && !d.is_mpt && !d.form_type) { setErr("Choose the trial form: Injection Moulding, Blow Moulding, Foiling, Screen Printing or General."); return; }
     setBusy(true);
     try {
       const row = {
         request_date: d.request_date, planned_date: d.planned_date || null, actual_date: d.actual_date || null, mould: d.mould.trim(), purpose: d.purpose.trim(),
         project_id: d.project_id || null, owner_id: d.owner_id || null, intern_name: ownerIsIntern ? d.intern_name.trim().replace(/\s+/g, " ") : "", status: d.status,
+        is_mpt: d.is_mpt, form_type: d.is_mpt ? "" : d.form_type,
       };
       const r = trial
         ? await supabase.from("trials").update(row).eq("id", trial.id).select("id")
@@ -129,6 +134,28 @@ export function TrialForm({ trial, month, moulds, internNames = [], projectId, o
           </>}
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <span className="mb-1.5 block text-[13px] font-medium text-slate-600">Is this a Main Plant Trial (MPT)?</span>
+            <div role="radiogroup" aria-label="Is this a Main Plant Trial (MPT)?" className="inline-flex rounded-lg bg-slate-100 p-0.5 ring-1 ring-line">
+              {([[false, "No"], [true, "Yes, MPT"]] as const).map(([v, label]) => (
+                <button key={label} type="button" role="radio" aria-checked={d.is_mpt === v} onClick={() => set("is_mpt", v)}
+                  className={cx("rounded-md px-3.5 py-1.5 text-sm font-medium", d.is_mpt === v ? "bg-white text-ink shadow-sm ring-1 ring-line" : "text-slate-500 hover:text-ink")}>
+                  {label}
+                </button>
+              ))}
+            </div>
+            <p className="mt-1.5 text-xs text-slate-500">{d.is_mpt ? "It gets the MPT cover sheet: plant, objective, process steps, observations, actions and outcome." : "A trial on one process, with that process's trial form."}</p>
+          </div>
+          {!d.is_mpt && (
+            <Field label="Trial form" hint={trial?.form_type && d.form_type !== trial.form_type ? "Values already typed for the other form are kept, but only this form's fields show." : undefined}>
+              <Select required={!trial} value={d.form_type} onChange={(e) => set("form_type", e.target.value as TrialFormType | "")}>
+                <option value="" disabled={!trial}>{trial ? "No form" : "Choose the form…"}</option>
+                {FORM_TYPES.map((f) => <option key={f} value={f}>{FORM_TYPE_LABEL[f]}</option>)}
+              </Select>
+            </Field>
+          )}
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Product">
             <Input list="trial-moulds" required value={d.mould} onChange={(e) => set("mould", e.target.value)} placeholder="Which product is being trialled?" />
             <datalist id="trial-moulds">{productList.map((m) => <option key={m} value={m} />)}</datalist>
@@ -145,7 +172,7 @@ export function TrialForm({ trial, month, moulds, internNames = [], projectId, o
             <datalist id="trial-interns">{pastInterns.map((n) => <option key={n} value={n} />)}</datalist>
           </Field>}
         </div>
-        {!trial && <p className="text-xs text-slate-500">After the trial runs, open it to mark it complete and add documents and feedback.</p>}
+        {!trial && <p className="text-xs text-slate-500">Open the trial after adding it to fill in its form. After it runs, mark it complete and add documents and feedback.</p>}
       </fieldset>
       {!editable && trial && <p className="mt-3 text-xs text-slate-500">Only the person who added this trial, the person responsible, and Project Coordinators, Managers and Admins can change it.</p>}
       {err && <p className="mt-3 text-sm text-red-600">{err}</p>}
