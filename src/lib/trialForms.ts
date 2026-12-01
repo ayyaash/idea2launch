@@ -214,3 +214,81 @@ export function formProgress(t: Trial): { filled: number; total: number } | null
   }
   return { filled, total };
 }
+
+/* ---------- e-sign ---------- */
+
+/** One place on a form that someone signs: a department, a department role, or Approved / Authorized by. */
+export interface SignSlot { slot: string; label: string; final: boolean }
+
+const slug = (s: string) => s.toLowerCase().replace(/&/g, "n").replace(/[^a-z0-9]+/g, "");
+
+/** The places to sign on each form, in the order they appear on paper. */
+export function signSlots(kind: "mpt" | TrialFormType): SignSlot[] {
+  if (kind === "mpt") {
+    return MPT_DEPARTMENTS.flatMap((dep) => [
+      { slot: `${slug(dep)}:rep`, label: `${dep} · Representative`, final: false },
+      { slot: `${slug(dep)}:manager`, label: `${dep} · Manager`, final: false },
+    ]);
+  }
+  if (kind === "general") {
+    return [
+      ...GENERAL_DEPARTMENTS.flatMap((dep) => [
+        { slot: `${dep.id}:que`, label: `${dep.label} · QUA / QUE`, final: false },
+        { slot: `${dep.id}:dh`, label: `${dep.label} · D.H.`, final: false },
+      ]),
+      { slot: "approved", label: "Approved by", final: true },
+      { slot: "authorized", label: "Authorized by", final: true },
+    ];
+  }
+  return [
+    ...FORM_TEMPLATES[kind].departments.map((dep) => ({ slot: slug(dep), label: dep, final: false })),
+    { slot: "approved", label: "Approved by", final: true },
+  ];
+}
+export const deptSlot = (dep: string) => slug(dep);
+
+/** A request for one department's signature, and the signature once given. */
+export interface Signoff {
+  id: string;
+  trial_id: string;
+  slot: string;
+  slot_label: string;
+  final: boolean;
+  requested_name: string;
+  created_at: string;
+  signed_at: string | null;
+  signer_name: string;
+  result: "" | "ok" | "failed";
+  remarks: string;
+  signature: string;
+}
+export const SIGNOFF_COLUMNS = "id, trial_id, slot, slot_label, final, requested_name, created_at, signed_at, signer_name, result, remarks, signature";
+
+/** A document or picture attached to a form (from a department's remarks, or added in the app). */
+export interface FormFile {
+  id: string;
+  trial_id: string;
+  signoff_id: string | null;
+  path: string;
+  name: string;
+  mime: string;
+  size: number;
+  uploaded_by: string | null;
+  uploaded_by_name: string;
+  created_at: string;
+}
+
+/** Everything needed to show a form outside the app (sign link, share link). */
+export interface TrialBundle {
+  trial: Trial;
+  owner_name: string;
+  project: { code: string; name: string } | null;
+  headers: Partial<Record<string, { doc_number?: string; version_number?: string }>>;
+  company: string;
+  signoffs: Signoff[];
+  files: FormFile[];
+}
+
+export const isImageFile = (f: Pick<FormFile, "mime" | "name">) => f.mime.startsWith("image/") || /\.(png|jpe?g|gif|webp|bmp)$/i.test(f.name);
+export const isPdfFile = (f: Pick<FormFile, "mime" | "name">) => f.mime === "application/pdf" || /\.pdf$/i.test(f.name);
+export const safeFileName = (name: string) => name.replace(/[^\w.-]+/g, "_").slice(-80);

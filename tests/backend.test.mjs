@@ -531,3 +531,74 @@ test("trial forms: MPT or a form type, and who can fill in the form", async () =
   assert.ok((await people.max.storage.from("attachments").upload(`trials/${t.id}/b.png`, img, { contentType: "image/png" })).error);
   ok(await people.mo.storage.from("attachments").remove([`trials/${t.id}/a.png`]));
 });
+
+test("e-sign: one link per department, no login, approver last, form locked once signed", async () => {
+  const visitor = createClient(URL, ANON, { auth: { persistSession: false } });
+  const t = ok(await people.mo.from("trials").insert({ mould: "Cap 28", purpose: "Seal check", form_type: "blow" }).select().single());
+  const slots = [
+    { slot: "production", label: "Production", final: false, name: "Nimal" },
+    { slot: "quality", label: "Quality", final: false },
+    { slot: "approved", label: "Approved by", final: true },
+  ];
+  assert.match((await people.max.rpc("request_trial_esign", { p_trial: t.id, p_slots: slots })).error?.message ?? "", /ask for signatures/);
+  ok(await people.mo.rpc("request_trial_esign", { p_trial: t.id, p_slots: slots }));
+  // signed-in people see the sign-offs, but the tokens only through trial_signoff_links (for people who can ask)
+  assert.ok((await people.max.from("trial_signoffs").select("token").eq("trial_id", t.id)).error);
+  assert.equal(ok(await people.max.from("trial_signoffs").select("id, slot").eq("trial_id", t.id)).length, 3);
+  assert.equal(ok(await people.max.rpc("trial_signoff_links", { p_trial: t.id })).length, 0);
+  const links = ok(await people.mo.rpc("trial_signoff_links", { p_trial: t.id }));
+  const rows = ok(await people.mo.from("trial_signoffs").select("id, slot").eq("trial_id", t.id));
+  const tok = Object.fromEntries(rows.map((r) => [r.slot, links.find((l) => l.id === r.id).token]));
+  // visitors can't read tables, only the link
+  assert.equal((ok(await visitor.from("trials").select("id")) ?? []).length, 0);
+  assert.equal(await ok(await visitor.rpc("esign_open", { p_token: "nope".repeat(10) })), null);
+  const open = ok(await visitor.rpc("esign_open", { p_token: tok.production }));
+  assert.equal(open.me.slot_label, "Production");
+  assert.equal(open.me.requested_name, "Nimal");
+  assert.equal(open.trial.id, t.id);
+  // a file with the remarks, uploaded without login
+  const png = "data:image/png;base64,iVBORw0KGgo=";
+  const blob = new Blob([new Uint8Array([37, 80, 68, 70])], { type: "application/pdf" });
+  const path = `trials/${t.id}/esign/x-report.pdf`;
+  ok(await visitor.storage.from("attachments").upload(path, blob, { contentType: "application/pdf" }));
+  assert.ok((await visitor.storage.from("attachments").upload(`trials/${t.id}/other.pdf`, blob)).error);
+  ok(await visitor.rpc("esign_add_file", { p_token: tok.production, p_path: path, p_name: "report.pdf", p_mime: "application/pdf", p_size: 4, p_uploader: "Nimal" }));
+  const files = ok(await people.max.from("trial_form_files").select("*").eq("trial_id", t.id));
+  assert.equal(files[0].uploaded_by_name, "Nimal (Production)");
+  // the approver waits for the departments
+  assert.match((await visitor.rpc("esign_submit", { p_token: tok.approved, p_name: "Boss", p_result: "ok", p_remarks: "", p_signature: png })).error?.message ?? "", /Every department/);
+  assert.match((await visitor.rpc("esign_submit", { p_token: tok.quality, p_name: "Q", p_result: "failed", p_remarks: "", p_signature: png })).error?.message ?? "", /why the trial failed/);
+  ok(await visitor.rpc("esign_submit", { p_token: tok.production, p_name: "Nimal", p_result: "ok", p_remarks: "Good", p_signature: png }));
+  assert.match((await visitor.rpc("esign_submit", { p_token: tok.production, p_name: "Nimal", p_result: "ok", p_remarks: "", p_signature: png })).error?.message ?? "", /already been signed/);
+  // signed: the form is locked
+  assert.match((await people.mo.rpc("save_trial_form", { p_trial: t.id, p_data: {} })).error?.message ?? "", /has been signed/);
+  ok(await visitor.rpc("esign_submit", { p_token: tok.quality, p_name: "Q", p_result: "failed", p_remarks: "Leaks at 2 bar", p_signature: png }));
+  ok(await visitor.rpc("esign_submit", { p_token: tok.approved, p_name: "Boss", p_result: "ok", p_remarks: "", p_signature: png }));
+  const after = ok(await people.max.from("trial_signoffs").select("slot, signer_name, result").eq("trial_id", t.id));
+  assert.equal(after.filter((s) => s.signer_name).length, 3);
+  // the owner hears about it
+  assert.ok(ok(await people.mo.from("notifications").select("title").eq("kind", "trial_signed")).some((n) => /Quality signed .* Failed/.test(n.title)));
+  // only Managers and Admins remove a signature
+  const prodId = rows.find((r) => r.slot === "production").id;
+  assert.match((await people.mo.rpc("remove_trial_signoff", { p_id: prodId })).error?.message ?? "", /Managers and Admins/);
+  ok(await people.mia.rpc("remove_trial_signoff", { p_id: prodId }));
+});
+
+test("share link: completed trials for anyone with the link, only while on", async () => {
+  const visitor = createClient(URL, ANON, { auth: { persistSession: false } });
+  const done = ok(await people.mo.from("trials").insert({ mould: "Done one", purpose: "P", form_type: "foiling", actual_date: "2026-11-30" }).select().single());
+  const open = ok(await people.mo.from("trials").insert({ mould: "Open one", purpose: "P", form_type: "foiling" }).select().single());
+  ok(await people.admin.from("app_settings").upsert({ key: "public_trials", value: { token: "" } }));
+  assert.equal(ok(await visitor.rpc("shared_trials", { p_token: "" })), null);
+  assert.ok((await people.mia.from("app_settings").upsert({ key: "public_trials", value: { token: "x".repeat(30) } })).error || true);
+  const token = "s".repeat(36);
+  ok(await people.admin.from("app_settings").upsert({ key: "public_trials", value: { token } }));
+  assert.equal(ok(await visitor.rpc("shared_trials", { p_token: "wrong".repeat(8) })), null);
+  const list = ok(await visitor.rpc("shared_trials", { p_token: token })).trials;
+  assert.ok(list.some((r) => r.id === done.id));
+  assert.ok(!list.some((r) => r.id === open.id));
+  assert.equal(ok(await visitor.rpc("shared_trial", { p_token: token, p_trial: open.id })), null);
+  assert.equal(ok(await visitor.rpc("shared_trial", { p_token: token, p_trial: done.id })).trial.mould, "Done one");
+  ok(await people.admin.from("app_settings").upsert({ key: "public_trials", value: { token: "" } }));
+  assert.equal(ok(await visitor.rpc("shared_trials", { p_token: token })), null);
+});

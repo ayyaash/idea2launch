@@ -105,8 +105,10 @@ export function AvatarStack({ people, max = 4, size = 24 }: { people: (Profile |
   );
 }
 
-export function Modal({ open, onClose, title, children, footer, wide }: {
+export function Modal({ open, onClose, title, children, footer, wide, top }: {
   open: boolean; onClose: () => void; title: string; children: ReactNode; footer?: ReactNode; wide?: boolean | "xl";
+  /** Show above a full-screen trial form ("max": above everything, for confirmations). */
+  top?: boolean | "max";
 }) {
   useEffect(() => {
     if (!open) return;
@@ -116,7 +118,7 @@ export function Modal({ open, onClose, title, children, footer, wide }: {
   }, [open, onClose]);
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-[60] flex items-end justify-center bg-scrim/40 p-0 backdrop-blur-[2px] sm:items-center sm:p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className={cx("fixed inset-0 flex items-end justify-center bg-scrim/40 p-0 backdrop-blur-[2px] sm:items-center sm:p-4", top === "max" ? "z-[90]" : top ? "z-[80]" : "z-[60]")} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div role="dialog" aria-modal="true" aria-label={title}
         className={cx("flex max-h-[92vh] w-full flex-col rounded-t-2xl bg-white shadow-pop sm:rounded-2xl", wide === "xl" ? "sm:max-w-4xl" : wide ? "sm:max-w-2xl" : "sm:max-w-lg")}>
         <div className="flex items-center justify-between border-b border-line-soft px-5 py-3.5">
@@ -205,7 +207,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
   return (
     <ConfirmCtx.Provider value={ask}>
       {children}
-      <Modal open={!!opts} onClose={() => close(false)} title={opts?.title ?? ""}
+      <Modal open={!!opts} top="max" onClose={() => close(false)} title={opts?.title ?? ""}
         footer={<>
           <Button onClick={() => close(false)}>{opts?.cancel ?? "Cancel"}</Button>
           <Button variant={opts?.danger ? "danger" : "primary"} onClick={() => close(true)} autoFocus>{opts?.confirm ?? "OK"}</Button>

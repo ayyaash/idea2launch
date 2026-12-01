@@ -18,6 +18,16 @@ const Trials = lazy(() => import("./pages/Trials"));
 const Birthdays = lazy(() => import("./pages/Birthdays"));
 const Admin = lazy(() => import("./pages/Admin"));
 const Account = lazy(() => import("./pages/Account"));
+const SignTrial = lazy(() => import("./pages/SignTrial"));
+const SharedTrials = lazy(() => import("./pages/SharedTrials"));
+
+/** Sign links and the share link open without login. */
+function publicPage() {
+  const [, kind, token] = window.location.pathname.split("/");
+  if (kind === "sign" && token) return <SignTrial token={token} />;
+  if (kind === "shared" && token) return <SharedTrials token={token} />;
+  return null;
+}
 
 function Gate() {
   const { session, me, loading } = useAuth();
@@ -52,9 +62,11 @@ export default function App() {
     <BrowserRouter>
       <ToastProvider>
         <ConfirmProvider>
-          <AuthProvider>
-            <Gate />
-          </AuthProvider>
+          {publicPage() ? <Suspense fallback={<Spinner />}>{publicPage()}</Suspense> : (
+            <AuthProvider>
+              <Gate />
+            </AuthProvider>
+          )}
         </ConfirmProvider>
       </ToastProvider>
     </BrowserRouter>

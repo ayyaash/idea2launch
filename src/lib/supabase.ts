@@ -45,3 +45,15 @@ function friendly(msg: string) {
   if (/exceeded the maximum allowed size|Payload too large/i.test(msg)) return "That file is too big.";
   return msg;
 }
+
+/**
+ * For the sign and share links: always talks to the database as a visitor (no login), even when
+ * someone signed in opens the link, so it only reaches what the link allows.
+ */
+let visitor: typeof supabase | null = null;
+export function visitorClient() {
+  visitor ??= createClient(url || "http://localhost:54321", key || "missing-key", {
+    auth: { persistSession: false, autoRefreshToken: false, storageKey: "idea2launch-visitor" },
+  });
+  return visitor;
+}

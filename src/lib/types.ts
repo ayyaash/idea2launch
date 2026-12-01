@@ -141,6 +141,8 @@ export interface Settings {
   week_starts_on: 0 | 1;
   default_phases: string[];
   /** Document control numbers printed in each trial form's header (set by Admins). */
+  /** The share link for completed trials ({ token: "" } = off). */
+  public_trials?: { token?: string };
   trial_form_headers: Partial<Record<string, { doc_number?: string; version_number?: string }>>;
 }
 

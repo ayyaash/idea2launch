@@ -1,26 +1,66 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { ImagePlus, PenLine, Plus, Printer, Trash2, X } from "lucide-react";
+import { format } from "date-fns";
+import { ImagePlus, Lock, Plus, Printer, Trash2, X } from "lucide-react";
 import { useStore } from "../lib/store";
 import { useAuth } from "../lib/auth";
 import { supabase, errorText } from "../lib/supabase";
 import { canApprove } from "../lib/perms";
 import {
-  FORM_TEMPLATES, GENERAL_DEPARTMENTS, MPT_DEPARTMENTS, MPT_OUTCOMES, formTitle, headerDefaults, trialFormKind,
-  type FormData, type FormPhoto, type FormSection, type FormTemplate, type ValueCell,
+  FORM_TEMPLATES, GENERAL_DEPARTMENTS, MPT_DEPARTMENTS, MPT_OUTCOMES, SIGNOFF_COLUMNS, deptSlot, formTitle, headerDefaults, trialFormKind,
+  type FormData, type FormFile, type FormPhoto, type FormSection, type FormTemplate, type Signoff, type TrialBundle, type ValueCell,
 } from "../lib/trialForms";
 import type { Profile, Trial } from "../lib/types";
 import { Button, IconButton, cx, useConfirm } from "./ui";
 import { useToast } from "./Toast";
+import { EsignPanel } from "./EsignPanel";
+import { FormFiles, PrintFiles, usePrintFiles, useSignedUrls } from "./FormFiles";
 
 /** Who can fill in a trial's form: whoever added it, the person responsible (an intern too), and Coordinators, Managers and Admins. */
 export function canFillTrialForm(me: Profile | null, t: Trial) {
   return !!me && me.role !== "viewer" && (t.created_by === me.id || t.owner_id === me.id || canApprove(me));
 }
 
+/** What the paper shows besides the form values: the header numbers and the signatures. */
+export const SheetCtx = createContext<{ headers: TrialBundle["headers"]; signoffs: Signoff[] }>({ headers: {}, signoffs: [] });
+
+/** The saved form, with the header filled from the trial where it is still empty. */
+export function formWithDefaults(trial: Trial, ownerName: string, project?: { code: string; name: string } | null): FormData {
+  const saved = (trial.form_data ?? {}) as FormData;
+  const defaults = headerDefaults(trial, ownerName);
+  if (trial.is_mpt && project) defaults.project_name = `${project.code} · ${project.name}`;
+  return { ...saved, header: { ...defaults, ...(saved.header ?? {}) } };
+}
+
+/** The full-screen frame a form opens in (in the app, and on the sign and share pages). Only the paper prints. */
+export function SheetFrame({ title, subtitle, actions, children, inline }: { title: string; subtitle?: string; actions: ReactNode; children: ReactNode; inline?: boolean }) {
+  const body = (
+    <div className={cx("trial-sheet flex flex-col bg-canvas", inline ? "min-h-dvh" : "fixed inset-0 z-[70]")} role="dialog" aria-modal={inline ? undefined : true} aria-label={title}>
+      <div className="no-print sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b border-line bg-white px-3 sm:px-5">
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-semibold text-ink">{title}</p>
+          {subtitle && <p className="truncate text-xs text-slate-500">{subtitle}</p>}
+        </div>
+        {actions}
+      </div>
+      <div className={cx("trial-sheet-scroll flex-1 px-2 py-4 scroll-thin sm:px-6 sm:py-6", !inline && "overflow-y-auto")}>{children}</div>
+    </div>
+  );
+  return createPortal(body, document.body);
+}
+
+/** The Print button: gets attached PDFs ready as pages first, then opens the print dialog. */
+export function PrintButton({ files, urls }: { files: FormFile[]; urls: Record<string, string> }) {
+  const { prepare, preparing } = usePrintFiles();
+  return (
+    <Button size="sm" variant="secondary" icon={<Printer className="size-4" />} loading={preparing} title="Print, or save as PDF"
+      onClick={async () => { await prepare(files, urls); window.print(); }}>Print</Button>
+  );
+}
+
 /**
  * A trial's digital form, laid out like the paper form. Opens full screen over the trial panel.
- * Values are saved to the trial with Save; Print gives a paper or PDF copy.
+ * Values are saved to the trial with Save; Print gives a paper or PDF copy, with attached files after the form.
  */
 export function TrialSheet({ trial, onClose, onSaved }: { trial: Trial; onClose: () => void; onSaved: () => void }) {
   const store = useStore();
@@ -28,24 +68,34 @@ export function TrialSheet({ trial, onClose, onSaved }: { trial: Trial; onClose:
   const toast = useToast();
   const confirm = useConfirm();
   const kind = trialFormKind(trial);
-  const editable = canFillTrialForm(me, trial);
+  const canFill = canFillTrialForm(me, trial);
   const owner = trial.owner_id ? store.profileById.get(trial.owner_id) : undefined;
   const project = trial.project_id ? store.projectById.get(trial.project_id) : undefined;
 
-  const initial = useMemo<FormData>(() => {
-    const saved = (trial.form_data ?? {}) as FormData;
-    const defaults = headerDefaults(trial, trial.intern_name || owner?.full_name || "");
-    if (trial.is_mpt && project) defaults.project_name = `${project.code} · ${project.name}`;
-    return { ...saved, header: { ...defaults, ...(saved.header ?? {}) } };
+  // sign-offs and attached files
+  const [signoffs, setSignoffs] = useState<Signoff[]>([]);
+  const [files, setFiles] = useState<FormFile[]>([]);
+  const loadExtras = useCallback(async () => {
+    const [s, f] = await Promise.all([
+      supabase.from("trial_signoffs").select(SIGNOFF_COLUMNS).eq("trial_id", trial.id).order("created_at"),
+      supabase.from("trial_form_files").select("*").eq("trial_id", trial.id).order("created_at"),
+    ]);
+    if (s.error) toast.error(errorText(s.error)); else setSignoffs((s.data ?? []) as Signoff[]);
+    if (!f.error) setFiles((f.data ?? []) as FormFile[]);
+  }, [trial.id, toast]);
+  useEffect(() => { loadExtras(); }, [loadExtras]);
+  const signed = signoffs.some((s) => s.signed_at);
+  const editable = canFill && !signed;
+
+  const initial = useMemo<FormData>(
+    () => formWithDefaults(trial, trial.intern_name || owner?.full_name || "", project),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [trial.id]);
+    [trial.id],
+  );
   const [d, setD] = useState<FormData>(initial);
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
-  const change = (fn: (o: FormData) => FormData) => { setD(fn); setDirty(true); };
-  const setHeader = (k: string, v: string) => change((o) => ({ ...o, header: { ...(o.header ?? {}), [k]: v } }));
-  const setCell = (id: string, k: keyof ValueCell, v: string) =>
-    change((o) => ({ ...o, values: { ...(o.values ?? {}), [id]: { ...(o.values?.[id] ?? {}), [k]: v } } }));
+  const change = useCallback((fn: (o: FormData) => FormData) => { setD(fn); setDirty(true); }, []);
 
   const save = useCallback(async () => {
     setBusy(true);
@@ -75,19 +125,11 @@ export function TrialSheet({ trial, onClose, onSaved }: { trial: Trial; onClose:
     return () => window.removeEventListener("keydown", onKey, true);
   }, [close, save, editable]);
 
-  // photos: signed links for showing them
-  const [urls, setUrls] = useState<Record<string, string>>({});
-  useEffect(() => {
-    const missing = (d.photos ?? []).filter((p) => !urls[p.path]);
-    if (!missing.length) return;
-    supabase.storage.from("attachments").createSignedUrls(missing.map((p) => p.path), 3600).then(({ data }) => {
-      if (data) setUrls((u) => ({ ...u, ...Object.fromEntries(data.filter((x) => x.signedUrl).map((x) => [x.path!, x.signedUrl as string])) }));
-    });
-  }, [d.photos, urls]);
+  const urls = useSignedUrls(supabase, [...(d.photos ?? []).map((p) => p.path), ...files.map((f) => f.path)]);
 
-  async function addPhotos(section: string, files: FileList) {
+  async function addPhotos(section: string, list: FileList) {
     const added: FormPhoto[] = [];
-    for (const file of Array.from(files)) {
+    for (const file of Array.from(list)) {
       if (!file.type.startsWith("image/")) { toast.error(`${file.name} is not a picture.`); continue; }
       const path = `trials/${trial.id}/${crypto.randomUUID().slice(0, 8)}-${file.name.replace(/[^\w.-]+/g, "_")}`;
       const { error } = await supabase.storage.from("attachments").upload(path, file, { contentType: file.type });
@@ -111,36 +153,131 @@ export function TrialSheet({ trial, onClose, onSaved }: { trial: Trial; onClose:
     onSaved();
   }
 
-  if (!kind) return null;
-  const h = d.header ?? {};
-  const v = d.values ?? {};
-  const photoProps = { photos: d.photos ?? [], urls, editable, onAdd: addPhotos, onRemove: removePhoto };
+  async function addFiles(list: FileList) {
+    let n = 0;
+    for (const file of Array.from(list)) {
+      const path = `trials/${trial.id}/files/${crypto.randomUUID().slice(0, 8)}-${file.name.replace(/[^\w.-]+/g, "_").slice(-80)}`;
+      const up = await supabase.storage.from("attachments").upload(path, file, { contentType: file.type || undefined });
+      if (up.error) { toast.error(`${file.name}: ${errorText(up.error)}`); continue; }
+      const { error } = await supabase.from("trial_form_files").insert({
+        trial_id: trial.id, path, name: file.name, mime: file.type, size: file.size, uploaded_by: me?.id, uploaded_by_name: me?.full_name || me?.username || "",
+      });
+      if (error) { toast.error(errorText(error)); await supabase.storage.from("attachments").remove([path]); continue; }
+      n++;
+    }
+    if (n) { toast.success(n > 1 ? `${n} files attached` : "File attached"); loadExtras(); }
+  }
+  async function removeFile(f: FormFile) {
+    if (!(await confirm({ title: `Remove ${f.name}?`, text: "It is taken off the form and deleted.", confirm: "Remove", danger: true }))) return;
+    const { error } = await supabase.from("trial_form_files").delete().eq("id", f.id);
+    if (error) { toast.error(errorText(error)); return; }
+    await supabase.storage.from("attachments").remove([f.path]);
+    loadExtras();
+  }
 
-  return createPortal(
-    <div className="trial-sheet fixed inset-0 z-[70] flex flex-col bg-canvas" role="dialog" aria-modal="true" aria-label={`${formTitle(trial)} trial form`}>
-      <div className="no-print flex h-14 shrink-0 items-center gap-2 border-b border-line bg-white px-3 sm:px-5">
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-semibold text-ink">Trial form · {formTitle(trial)}</p>
-          <p className="truncate text-xs text-slate-500">{trial.mould || "Untitled trial"}{dirty ? " · Unsaved changes" : ""}</p>
-        </div>
-        <Button size="sm" variant="secondary" icon={<Printer className="size-4" />} onClick={() => window.print()} title="Print, or save as PDF">Print</Button>
+  if (!kind) return null;
+  const photoProps = { photos: d.photos ?? [], urls, editable, onAdd: addPhotos, onRemove: removePhoto };
+  const canRemoveFile = (f: FormFile) => !!me && (f.uploaded_by === me.id || me.role === "admin" || me.role === "manager");
+
+  return (
+    <SheetFrame
+      title={`Trial form · ${formTitle(trial)}`}
+      subtitle={`${trial.mould || "Untitled trial"}${dirty ? " · Unsaved changes" : ""}`}
+      actions={<>
+        <PrintButton files={files} urls={urls} />
         {editable && <Button size="sm" variant="primary" loading={busy} disabled={!dirty} onClick={save}>Save</Button>}
         <IconButton label="Close form" onClick={close}><X className="size-5" /></IconButton>
+      </>}>
+      <SheetCtx.Provider value={{ headers: store.settings.trial_form_headers ?? {}, signoffs }}>
+        {!canFill && <p className="no-print mx-auto mb-3 max-w-4xl rounded-lg bg-slate-100 px-3 py-2 text-xs text-slate-600">Read only. Whoever added this trial, the person responsible, and Project Coordinators, Managers and Admins can fill in the form.</p>}
+        {canFill && signed && (
+          <p className="no-print mx-auto mb-3 flex max-w-4xl items-center gap-2 rounded-lg bg-slate-100 px-3 py-2 text-xs text-slate-600">
+            <Lock className="size-3.5 shrink-0" /> This form has been signed, so its values can't be changed. A Manager or Admin can remove the signatures to change it.
+          </p>
+        )}
+        <EsignPanel trial={trial} signoffs={signoffs} canAsk={canFill} onChanged={loadExtras} />
+        <TrialPaper trial={trial} d={d} editable={editable} change={change} photoProps={photoProps} />
+        <FormFiles files={files} urls={urls} canAdd={canFill} onAdd={addFiles} canRemove={canRemoveFile} onRemove={removeFile} />
+        <PrintFiles files={files} urls={urls} />
+      </SheetCtx.Provider>
+    </SheetFrame>
+  );
+}
+
+/** The paper itself. Read only when `editable` is false (sign page, share page, signed forms). */
+export function TrialPaper({ trial, d, editable, change, photoProps }: {
+  trial: Pick<Trial, "is_mpt" | "form_type">; d: FormData; editable: boolean;
+  change: (fn: (o: FormData) => FormData) => void; photoProps: PhotoProps;
+}) {
+  const kind = trialFormKind(trial);
+  const setHeader = (k: string, v: string) => change((o) => ({ ...o, header: { ...(o.header ?? {}), [k]: v } }));
+  const setCell = (id: string, k: keyof ValueCell, v: string) =>
+    change((o) => ({ ...o, values: { ...(o.values ?? {}), [id]: { ...(o.values?.[id] ?? {}), [k]: v } } }));
+  const h = d.header ?? {};
+  const v = d.values ?? {};
+  if (!kind) return null;
+  return (
+    <fieldset disabled={!editable} className="paper mx-auto block max-w-4xl min-w-0 rounded-xl bg-white p-4 text-[13px] text-ink shadow-sm ring-1 ring-line sm:p-8">
+      {kind === "mpt" ? (
+        <MptSheet d={d} h={h} v={v} setHeader={setHeader} setCell={setCell} change={change} photoProps={{ ...photoProps, editable }} />
+      ) : kind === "general" ? (
+        <GeneralSheet h={h} setHeader={setHeader} />
+      ) : (
+        <ProcessSheet tpl={FORM_TEMPLATES[kind]} h={h} v={v} setHeader={setHeader} setCell={setCell} photoProps={{ ...photoProps, editable }} />
+      )}
+    </fieldset>
+  );
+}
+
+/* ---------- signatures on the paper ---------- */
+
+const signedWhen = (s: Signoff) => (s.signed_at ? format(new Date(s.signed_at), "d MMM yyyy, HH:mm") : "");
+
+function ResultChip({ s }: { s: Signoff }) {
+  if (!s.result) return null;
+  return s.result === "failed"
+    ? <span className="inline-block rounded bg-red-50 px-1.5 text-[10px] font-semibold text-red-700 ring-1 ring-red-200 print:ring-red-400">FAILED</span>
+    : <span className="inline-block rounded bg-emerald-50 px-1.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200 print:ring-emerald-400">OK</span>;
+}
+
+/** A signature box: the signature, name, date and OK / Failed once signed; who it waits for before. */
+function SigCell({ slot, withRemarks }: { slot: string; withRemarks?: boolean }) {
+  const s = useContext(SheetCtx).signoffs.find((x) => x.slot === slot);
+  if (!s?.signed_at) {
+    return (
+      <td className="h-12 border border-line bg-slate-50/50 px-2 align-middle">
+        {s && <span className="no-print text-[11px] text-slate-400">Waiting for {s.requested_name || "a signature"}</span>}
+      </td>
+    );
+  }
+  return (
+    <td className="border border-line px-2 py-1.5 align-top">
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+        <img src={s.signature} alt={`Signature of ${s.signer_name}`} className="h-11 max-w-[150px] rounded bg-[#fff] object-contain" />
+        <div className="min-w-0 text-[11px] leading-snug">
+          <p className="font-semibold text-ink">{s.signer_name}</p>
+          <p className="text-slate-500">{signedWhen(s)}</p>
+          <ResultChip s={s} />
+        </div>
       </div>
-      <div className="trial-sheet-scroll flex-1 overflow-y-auto px-2 py-4 scroll-thin sm:px-6 sm:py-6">
-        {!editable && <p className="no-print mx-auto mb-3 max-w-4xl rounded-lg bg-slate-100 px-3 py-2 text-xs text-slate-600">Read only. Whoever added this trial, the person responsible, and Project Coordinators, Managers and Admins can fill in the form.</p>}
-        <fieldset disabled={!editable} className="paper mx-auto max-w-4xl rounded-xl bg-white p-4 text-[13px] text-ink shadow-sm ring-1 ring-line sm:p-8">
-          {kind === "mpt" ? (
-            <MptSheet d={d} h={h} v={v} setHeader={setHeader} setCell={setCell} change={change} photoProps={photoProps} />
-          ) : kind === "general" ? (
-            <GeneralSheet h={h} setHeader={setHeader} />
-          ) : (
-            <ProcessSheet tpl={FORM_TEMPLATES[kind]} h={h} v={v} setHeader={setHeader} setCell={setCell} photoProps={photoProps} />
-          )}
-        </fieldset>
-      </div>
-    </div>,
-    document.body,
+      {withRemarks && s.remarks && <p className="mt-1 text-[12px] whitespace-pre-wrap text-slate-700">{s.remarks}</p>}
+    </td>
+  );
+}
+
+/** The remarks written when signing (for a department with two signers, both, each with the role). */
+function RemarksCell({ slots }: { slots: { slot: string; role?: string }[] }) {
+  const all = useContext(SheetCtx).signoffs;
+  const rows = slots.map((x) => ({ ...x, s: all.find((o) => o.slot === x.slot) })).filter((x) => x.s?.signed_at && (x.s.remarks || x.s.result === "failed"));
+  return (
+    <td className="border border-line px-2 py-1.5 align-top text-[12px]">
+      {rows.map(({ slot, role, s }) => (
+        <p key={slot} className={cx("whitespace-pre-wrap", s!.result === "failed" ? "text-red-700" : "text-slate-700")}>
+          {role && <span className="font-semibold text-slate-500">{role}: </span>}
+          {s!.result === "failed" && <span className="font-semibold">Failed. </span>}{s!.remarks}
+        </p>
+      ))}
+    </td>
   );
 }
 
@@ -152,11 +289,11 @@ const td = "border border-line p-0 align-top";
 
 /** The company document header, as on the controlled paper forms: logo, form title, and the document control box. */
 function Title({ main, sub, form }: { main: string; sub?: string; form: string }) {
-  const ctlNumbers = useStore().settings.trial_form_headers?.[form] ?? {};
+  const ctlNumbers = useContext(SheetCtx).headers?.[form] ?? {};
   const ctl = (label: string, value?: string) => (
     <p className="flex items-baseline gap-1.5">
       <span className="shrink-0 text-slate-600">{label}:</span>
-      <span className="min-w-0 text-ink">{value}</span>
+      <span className="min-w-0 text-ink print:whitespace-nowrap">{value}</span>
     </p>
   );
   return (
@@ -168,7 +305,7 @@ function Title({ main, sub, form }: { main: string; sub?: string; form: string }
         <span>{main}</span>
         {sub && <span>{sub}</span>}
       </div>
-      <div className="flex flex-col justify-center gap-0.5 p-3 text-[13px]">
+      <div className="flex flex-col justify-center gap-0.5 p-3 text-[13px] print:px-2 print:text-[11px]">
         {ctl("Document Number", ctlNumbers.doc_number)}
         {ctl("Version Number", ctlNumbers.version_number)}
         <p className="flex items-baseline gap-1.5"><span className="text-slate-600">Page Number:</span><span className="font-semibold">1</span></p>
@@ -246,15 +383,7 @@ function Photos({ section, label, p }: { section: string; label: string; p: Phot
   );
 }
 
-/** Department sign-off rows: shown as on paper; e-sign fills them in the next phase. */
-function SignNote() {
-  return (
-    <p className="no-print mb-2 flex items-center gap-1.5 text-xs text-slate-500">
-      <PenLine className="size-3.5" /> Departments add their remarks and sign here once e-sign is switched on (next phase).
-    </p>
-  );
-}
-const sigCell = "border border-line h-12 bg-slate-50/50";
+
 
 /* ---------- Injection, Blow, Foiling, Screen Printing ---------- */
 
@@ -287,13 +416,12 @@ function ProcessSheet({ tpl, h, v, setHeader, setCell, photoProps }: {
 
       <div className="mt-8 break-inside-avoid">
         <p className="mb-2 text-center text-sm font-semibold">Remarks</p>
-        <SignNote />
         <table className="w-full border-collapse">
           <colgroup><col className="w-[22%]" /><col className="w-[48%]" /><col className="w-[30%]" /></colgroup>
           <thead><tr><th className={th}>Department</th><th className={th}>Remarks</th><th className={th}>Signature</th></tr></thead>
           <tbody>
-            {tpl.departments.map((dep) => <tr key={dep}><td className="border border-line px-2 py-3 font-medium">{dep}</td><td className={sigCell} /><td className={sigCell} /></tr>)}
-            <tr><td className="border border-line px-2 py-3 font-semibold">Approved by</td><td className={sigCell} /><td className={sigCell} /></tr>
+            {tpl.departments.map((dep) => <tr key={dep} className="break-inside-avoid"><td className="border border-line px-2 py-3 font-medium">{dep}</td><RemarksCell slots={[{ slot: deptSlot(dep) }]} /><SigCell slot={deptSlot(dep)} /></tr>)}
+            <tr className="break-inside-avoid"><td className="border border-line px-2 py-3 font-semibold">Approved by</td><RemarksCell slots={[{ slot: "approved" }]} /><SigCell slot="approved" /></tr>
           </tbody>
         </table>
       </div>
@@ -359,14 +487,13 @@ function GeneralSheet({ h, setHeader }: { h: Record<string, string>; setHeader: 
 
       <div className="mt-8 break-inside-avoid">
         <p className="mb-2 text-center text-sm font-semibold">Results</p>
-        <SignNote />
         <table className="w-full border-collapse">
           <colgroup><col className="w-[18%]" /><col className="w-[46%]" /><col className="w-[18%]" /><col className="w-[18%]" /></colgroup>
           <thead><tr><th className={th}>Department</th><th className={th}>Remarks</th><th className={th}>QUA / QUE signature</th><th className={th}>D.H. signature</th></tr></thead>
           <tbody>
             {GENERAL_DEPARTMENTS.map((dep) => (
               <tr key={dep.id}><td className="border border-line px-2 py-4 font-medium" title={dep.name}>{dep.label}{dep.name !== dep.label && <span className="block text-[11px] font-normal text-slate-500">{dep.name}</span>}</td>
-                <td className={sigCell} /><td className={sigCell} /><td className={sigCell} /></tr>
+                <RemarksCell slots={[{ slot: `${dep.id}:que`, role: "QUA / QUE" }, { slot: `${dep.id}:dh`, role: "D.H." }]} /><SigCell slot={`${dep.id}:que`} /><SigCell slot={`${dep.id}:dh`} /></tr>
             ))}
           </tbody>
         </table>
@@ -374,8 +501,8 @@ function GeneralSheet({ h, setHeader }: { h: Record<string, string>; setHeader: 
           <colgroup><col className="w-[18%]" /><col className="w-[52%]" /><col className="w-[30%]" /></colgroup>
           <thead><tr><th className={th}></th><th className={th}>Remarks</th><th className={th}>Signature</th></tr></thead>
           <tbody>
-            <tr><td className="border border-line px-2 py-4 font-semibold">Approved by</td><td className={sigCell} /><td className={sigCell} /></tr>
-            <tr><td className="border border-line px-2 py-4 font-semibold">Authorized by</td><td className={sigCell} /><td className={sigCell} /></tr>
+            <tr><td className="border border-line px-2 py-4 font-semibold">Approved by</td><RemarksCell slots={[{ slot: "approved" }]} /><SigCell slot="approved" /></tr>
+            <tr><td className="border border-line px-2 py-4 font-semibold">Authorized by</td><RemarksCell slots={[{ slot: "authorized" }]} /><SigCell slot="authorized" /></tr>
           </tbody>
         </table>
       </div>
@@ -499,11 +626,10 @@ function MptSheet({ d, h, v, setHeader, setCell, change, photoProps }: {
       </div>
 
       <div className="mt-8 break-inside-avoid">
-        <SignNote />
         <table className="w-full border-collapse">
           <colgroup><col className="w-[24%]" /><col className="w-[38%]" /><col className="w-[38%]" /></colgroup>
           <thead><tr><th className={th}></th><th className={th}>Representative (name and signature)</th><th className={th}>Manager (name and signature)</th></tr></thead>
-          <tbody>{MPT_DEPARTMENTS.map((dep) => <tr key={dep}><td className="border border-line px-2 py-3 font-medium">{dep}</td><td className={sigCell} /><td className={sigCell} /></tr>)}</tbody>
+          <tbody>{MPT_DEPARTMENTS.map((dep) => <tr key={dep} className="break-inside-avoid"><td className="border border-line px-2 py-3 font-medium">{dep}</td><SigCell slot={`${deptSlot(dep)}:rep`} withRemarks /><SigCell slot={`${deptSlot(dep)}:manager`} withRemarks /></tr>)}</tbody>
         </table>
       </div>
     </>
