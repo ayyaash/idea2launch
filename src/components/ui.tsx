@@ -3,7 +3,7 @@ import {
   type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes,
 } from "react";
 import { X, Loader2 } from "lucide-react";
-import { avatarColors, initials } from "../lib/format";
+import { avatarColor, initials } from "../lib/format";
 import type { Profile } from "../lib/types";
 
 export function cx(...xs: (string | false | null | undefined)[]) {
@@ -82,12 +82,11 @@ export function Pill({ className, children }: { className?: string; children: Re
 
 export function Avatar({ person, size = 28, ring }: { person?: Profile | null; size?: number; ring?: boolean }) {
   const name = person?.full_name || person?.username || "Unassigned";
-  const c = person ? avatarColors(person.id) : null;
   return (
     <span title={name}
-      className={cx("inline-flex shrink-0 items-center justify-center rounded-full font-semibold select-none", ring && "ring-2 ring-white",
+      className={cx("inline-flex shrink-0 items-center justify-center rounded-full font-semibold text-on-accent select-none", ring && "ring-2 ring-white",
         !person && "bg-slate-200 text-slate-400")}
-      style={{ width: size, height: size, fontSize: size < 24 ? size * 0.4 : Math.max(10, size * 0.38), letterSpacing: size < 24 ? "-0.02em" : undefined, background: c?.bg, color: c?.fg }}>
+      style={{ width: size, height: size, fontSize: size < 24 ? size * 0.4 : Math.max(10, size * 0.38), letterSpacing: size < 24 ? "-0.02em" : undefined, background: person ? avatarColor(person.id) : undefined }}>
       {person ? initials(name) : "–"}
     </span>
   );

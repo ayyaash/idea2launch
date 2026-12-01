@@ -124,22 +124,29 @@ export function fmtBytes(n: number) {
   return `${(n / 1024 / 1024).toFixed(1)} MB`;
 }
 
-/* Avatar colours: everyone gets their own pastel, picked automatically.
-   People are numbered by when they joined, and each number steps round the colour wheel by the
-   golden angle, so no two people share a shade and a new person never changes anyone else's. */
+/* Avatar colours: picked automatically from a small Atlas palette. People take the colours in
+   turn, in the order they joined, so the colours spread evenly and a new person never changes
+   anyone else's. All shades keep white initials readable. */
+export const AVATAR_PALETTE = [
+  "#072A62", // Atlas navy
+  "#C2410C", // deep orange
+  "#0F766E", // teal
+  "#475569", // slate
+  "#9F1239", // burgundy
+  "#15803D", // green
+  "#92400E", // brown
+  "#3730A3", // indigo
+];
 const avatarOrder = new Map<string, number>();
 export function setAvatarOrder(people: { id: string; created_at: string }[]) {
   avatarOrder.clear();
   [...people].sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id))
     .forEach((p, i) => avatarOrder.set(p.id, i));
 }
-export function avatarColors(id: string) {
+export function avatarColor(id: string) {
   let n = avatarOrder.get(id);
   if (n === undefined) { n = 0; for (const c of id) n = (n * 31 + c.charCodeAt(0)) >>> 0; }
-  const hue = Math.round((n * 137.508 + 215) % 360);
-  // every other lap of the wheel is a touch lighter, so close hues still read apart
-  const light = Math.floor((n * 137.508) / 360) % 2 ? 87 : 81;
-  return { bg: `hsl(${hue} 70% ${light}%)`, fg: `hsl(${hue} 55% 24%)` };
+  return AVATAR_PALETTE[n % AVATAR_PALETTE.length];
 }
 
 export function initials(name: string) {
