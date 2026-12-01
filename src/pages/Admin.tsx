@@ -1,3 +1,4 @@
+import { FORM_TYPES, FORM_TYPE_LABEL } from "../lib/trialForms";
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { BirthdayField, birthdayError } from "../components/BirthdayField";
@@ -389,6 +390,7 @@ function SettingsAdmin() {
   }
 
   return (
+    <>
     <Card className="max-w-2xl p-5">
       <div className="space-y-5">
         <Field label="Overload limit (open tasks per person per week)" hint="People above this number are flagged red on the Workload page.">
@@ -408,6 +410,46 @@ function SettingsAdmin() {
         </Field>
         <Button variant="primary" loading={busy} onClick={save}>Save settings</Button>
       </div>
+    </Card>
+    <TrialFormHeaders />
+    </>
+  );
+}
+
+/** Document control numbers printed in the header of each trial form. */
+function TrialFormHeaders() {
+  const store = useStore();
+  const toast = useToast();
+  const forms: [string, string][] = [...FORM_TYPES.map((f) => [f, FORM_TYPE_LABEL[f]] as [string, string]), ["mpt", "Main Plant Trial (MPT)"]];
+  const [v, setV] = useState(() => structuredClone(store.settings.trial_form_headers ?? {}));
+  const [busy, setBusy] = useState(false);
+  const set = (f: string, k: "doc_number" | "version_number", x: string) => setV((o) => ({ ...o, [f]: { ...(o[f] ?? {}), [k]: x } }));
+  async function save() {
+    setBusy(true);
+    const clean = Object.fromEntries(forms.map(([f]) => [f, { doc_number: (v[f]?.doc_number ?? "").trim(), version_number: (v[f]?.version_number ?? "").trim() }]));
+    const { error } = await supabase.from("app_settings").upsert({ key: "trial_form_headers", value: clean, updated_at: new Date().toISOString() });
+    setBusy(false);
+    if (error) return toast.error(errorText(error));
+    toast.success("Trial form headers saved");
+    store.refresh();
+  }
+  return (
+    <Card className="mt-5 max-w-2xl p-5">
+      <h3 className="text-sm font-semibold text-ink">Trial form headers</h3>
+      <p className="mt-1 mb-4 text-xs text-slate-500">The document number and version number printed at the top of each trial form. Only Admins can change them.</p>
+      <table className="w-full text-sm">
+        <thead><tr className="text-left text-xs text-slate-500"><th className="pb-2 font-medium">Form</th><th className="pb-2 font-medium">Document number</th><th className="pb-2 font-medium">Version number</th></tr></thead>
+        <tbody>
+          {forms.map(([f, label]) => (
+            <tr key={f}>
+              <td className="py-1 pr-3 text-slate-700">{label}</td>
+              <td className="py-1 pr-2"><Input aria-label={`${label} document number`} value={v[f]?.doc_number ?? ""} maxLength={40} onChange={(e) => set(f, "doc_number", e.target.value)} /></td>
+              <td className="py-1"><Input aria-label={`${label} version number`} value={v[f]?.version_number ?? ""} maxLength={20} onChange={(e) => set(f, "version_number", e.target.value)} className="max-w-28" /></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <Button variant="primary" className="mt-4" loading={busy} onClick={save}>Save form headers</Button>
     </Card>
   );
 }

@@ -140,6 +140,8 @@ export interface Settings {
   company_name: string;
   week_starts_on: 0 | 1;
   default_phases: string[];
+  /** Document control numbers printed in each trial form's header (set by Admins). */
+  trial_form_headers: Partial<Record<string, { doc_number?: string; version_number?: string }>>;
 }
 
 export type TrialStatus = "planned" | "done" | "postponed" | "cancelled";

@@ -151,12 +151,13 @@ const th = "border border-line bg-slate-50 px-2 py-1.5 text-left text-xs font-se
 const td = "border border-line p-0 align-top";
 
 /** The company document header, as on the controlled paper forms: logo, form title, and the document control box. */
-function Title({ main, sub, h, setHeader }: { main: string; sub?: string; h: Record<string, string>; setHeader: (k: string, v: string) => void }) {
-  const ctl = (k: string, label: string) => (
-    <label className="flex items-baseline gap-1.5">
+function Title({ main, sub, form }: { main: string; sub?: string; form: string }) {
+  const ctlNumbers = useStore().settings.trial_form_headers?.[form] ?? {};
+  const ctl = (label: string, value?: string) => (
+    <p className="flex items-baseline gap-1.5">
       <span className="shrink-0 text-slate-600">{label}:</span>
-      <input aria-label={label} className="min-w-0 flex-1 bg-transparent py-0.5 text-ink outline-none focus:bg-brand-50/60" value={h[k] ?? ""} onChange={(e) => setHeader(k, e.target.value)} />
-    </label>
+      <span className="min-w-0 text-ink">{value}</span>
+    </p>
   );
   return (
     <div className="mb-5 grid grid-cols-1 border border-line sm:grid-cols-[1fr_1.35fr_1fr] print:grid-cols-[1fr_1.35fr_1fr]">
@@ -168,8 +169,8 @@ function Title({ main, sub, h, setHeader }: { main: string; sub?: string; h: Rec
         {sub && <span>{sub}</span>}
       </div>
       <div className="flex flex-col justify-center gap-0.5 p-3 text-[13px]">
-        {ctl("doc_number", "Document Number")}
-        {ctl("version_number", "Version Number")}
+        {ctl("Document Number", ctlNumbers.doc_number)}
+        {ctl("Version Number", ctlNumbers.version_number)}
         <p className="flex items-baseline gap-1.5"><span className="text-slate-600">Page Number:</span><span className="font-semibold">1</span></p>
       </div>
     </div>
@@ -263,7 +264,7 @@ function ProcessSheet({ tpl, h, v, setHeader, setCell, photoProps }: {
 }) {
   return (
     <>
-      <Title main="Trial Form" sub={tpl.title} h={h} setHeader={setHeader} />
+      <Title main="Trial Form" sub={tpl.title} form={tpl.type} />
       <div className="grid grid-cols-1 sm:grid-cols-3 [&>*]:-mt-px [&>*]:-ml-px">
         <Box label="Date"><Text label="Date" type="date" value={h.date} onChange={(x) => setHeader("date", x)} /></Box>
         <Box label="Item"><Text label="Item" value={h.item} onChange={(x) => setHeader("item", x)} /></Box>
@@ -344,7 +345,7 @@ function SectionRows({ s, v, setCell, photoProps }: {
 function GeneralSheet({ h, setHeader }: { h: Record<string, string>; setHeader: (k: string, v: string) => void }) {
   return (
     <>
-      <Title main="Trial Requisition" h={h} setHeader={setHeader} />
+      <Title main="Trial Requisition" form="general" />
       <div className="grid grid-cols-1 sm:grid-cols-3 [&>*]:-mt-px [&>*]:-ml-px">
         <Box label="Date"><Text label="Date" type="date" value={h.date} onChange={(x) => setHeader("date", x)} /></Box>
         <Box label="Item"><Text label="Item" value={h.item} onChange={(x) => setHeader("item", x)} /></Box>
@@ -408,7 +409,7 @@ function MptSheet({ d, h, v, setHeader, setCell, change, photoProps }: {
 
   return (
     <>
-      <Title main="Main Plant Trial" h={h} setHeader={setHeader} />
+      <Title main="Main Plant Trial" form="mpt" />
       <div className="grid grid-cols-1 sm:grid-cols-2 [&>*]:-mt-px [&>*]:-ml-px">
         <Box label="Trial date"><Text label="Trial date" type="date" value={h.trial_date} onChange={(x) => setHeader("trial_date", x)} /></Box>
         <Box label="Trial No"><Text label="Trial No" value={h.trial_no} onChange={(x) => setHeader("trial_no", x)} /></Box>
