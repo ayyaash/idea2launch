@@ -9,7 +9,7 @@ import { overlaps, taskWindow, today, weekRange, isOverdue, isoToday } from "../
 import { supabase } from "../lib/supabase";
 import { trialName } from "../lib/trials";
 import type { Priority, Role, Task, TaskStatus, Trial } from "../lib/types";
-import { Avatar, Button, Card, Input, PageHeader, Select, Spinner, cx } from "../components/ui";
+import { Avatar, Button, Card, Input, Modal, PageHeader, Select, Spinner, cx } from "../components/ui";
 import { DueBadge } from "../components/TaskPanel";
 import { TrialDetail } from "../components/TrialDetail";
 
@@ -19,6 +19,7 @@ type CountAs = "both" | "owner" | "collab";
 type Kinds = "all" | "tasks" | "trials";
 /** One piece of open work in a cell: a task (or subtask), or a trial the person is responsible for. */
 type Item = { kind: "task"; task: Task } | { kind: "trial"; trial: Trial };
+type Sel = number | "none" | "all" | { day: number };
 interface Filters {
   unit: Unit; count: number; from: string; category: string; project: string; role: "" | Role; person: string;
   status: "" | TaskStatus; priority: "" | Priority; countAs: CountAs; kinds: Kinds; hideEmpty: boolean; days: boolean;
@@ -56,7 +57,8 @@ export default function Workload() {
     setTrials((data ?? []) as Trial[]);
   }, []);
   useEffect(() => { loadTrials(); }, [loadTrials]);
-  const [selected, setSelected] = useState<{ person: string; week: number | "none" | { day: number } } | null>(null);
+  // week: a column index, "none" for undated, "all" for everything open (the Open total), or { day } for one day
+  const [selected, setSelected] = useState<{ person: string; week: Sel } | null>(null);
   const threshold = Number(store.settings.overload_threshold) || 25;
   const ws = store.settings.week_starts_on;
   // the overload limit is per week; a month column allows about 4.3 weeks of it
@@ -104,8 +106,8 @@ export default function Workload() {
   }), [trials, store.projectById, f.kinds, f.status, f.priority, f.countAs, f.project, f.category]);
 
   const grid = useMemo(() => {
-    const rows = new Map<string, { weeks: Item[][]; days: Item[][]; none: Item[]; total: number; overdue: number }>();
-    for (const p of people) rows.set(p.id, { weeks: weeks.map(() => []), days: days.map(() => []), none: [], total: 0, overdue: 0 });
+    const rows = new Map<string, { weeks: Item[][]; days: Item[][]; none: Item[]; all: Item[]; total: number; overdue: number }>();
+    for (const p of people) rows.set(p.id, { weeks: weeks.map(() => []), days: days.map(() => []), none: [], all: [], total: 0, overdue: 0 });
     // A task counts for its owner and for each collaborator (unless filtered to one of them).
     const collabs = new Map<string, string[]>();
     for (const c of store.collaborators) collabs.set(c.task_id, [...(collabs.get(c.task_id) ?? []), c.user_id]);
@@ -123,6 +125,7 @@ export default function Workload() {
       const row = rows.get(id);
       if (!row) return;
       row.total++;
+      row.all.push(item);
       if (late) row.overdue++;
       if (!w) { row.none.push(item); return; }
       weeks.forEach((wk, i) => { if (overlaps(w, wk)) row.weeks[i].push(item); });
@@ -142,11 +145,15 @@ export default function Workload() {
   if (!store.ready) return <Spinner />;
   const overloaded = sorted.filter((p) => grid.get(p.id)!.weeks.some((w) => w.length > limit));
   const sw = selected?.week;
-  const selTasks = selected ? (sw === "none" ? grid.get(selected.person)!.none
-    : typeof sw === "object" ? grid.get(selected.person)!.days[sw.day] : grid.get(selected.person)!.weeks[sw as number]) : [];
-  const isSel = (person: string, w: number | "none" | { day: number }) => selected?.person === person
+  const selRow = selected ? grid.get(selected.person) : undefined;
+  const selTasks = !selRow ? [] : sw === "none" ? selRow.none : sw === "all" ? selRow.all
+    : typeof sw === "object" ? selRow.days[sw.day] : selRow.weeks[sw as number];
+  const isSel = (person: string, w: Sel) => selected?.person === person
     && (typeof w === "object" ? typeof selected.week === "object" && selected.week.day === w.day : selected.week === w);
-  const toggleSel = (person: string, w: number | "none" | { day: number }) => setSelected(isSel(person, w) ? null : { person, week: w });
+  const toggleSel = (person: string, w: Sel) => setSelected(isSel(person, w) ? null : { person, week: w });
+  const selWhen = sw === undefined ? "" : sw === "none" ? "work without dates" : sw === "all" ? "all open work"
+    : typeof sw === "object" ? (days[sw.day] ? format(days[sw.day].start, "EEEE d MMM") : "")
+    : weeks[sw] ? (f.unit === "week" ? `week of ${format(weeks[sw].start, "d MMM")}` : format(weeks[sw].start, "MMMM yyyy")) : "";
   const selPerson = selected ? store.profileById.get(selected.person) : undefined;
 
   return (
@@ -309,8 +316,11 @@ export default function Workload() {
                       </div>
                     </td>
                     <td className="px-2 py-2 text-center">
-                      <span className={cx("text-[15px] font-semibold tabular-nums", row.total === 0 && "text-slate-300")}>{row.total}</span>
-                      {row.overdue > 0 && <span className="block text-[11px] font-semibold text-red-600">{row.overdue} late</span>}
+                      <button disabled={row.total === 0} onClick={() => toggleSel(p.id, "all")} aria-label={`All ${row.total} open items for ${p.full_name}`}
+                        className={cx("rounded-lg px-2 py-0.5 enabled:hover:bg-slate-100", isSel(p.id, "all") && "ring-2 ring-brand-500")}>
+                        <span className={cx("block text-[15px] font-semibold tabular-nums", row.total === 0 && "text-slate-300")}>{row.total}</span>
+                        {row.overdue > 0 && <span className="block text-[11px] font-semibold text-red-600">{row.overdue} late</span>}
+                      </button>
                     </td>
                     {row.days.map((list, i) => (
                       <td key={`d${i}`} className={cx("px-0.5 py-1.5 text-center", i === 6 && "border-r border-line pr-1.5")}>
@@ -341,20 +351,9 @@ export default function Workload() {
       </Card>
 
       {selected && selPerson && (
-        <Card className="mt-4">
-          <div className="flex items-center justify-between border-b border-line px-4 py-3">
-            <h3 className="text-sm font-semibold">
-              {selPerson.full_name} · {sw === "none" ? "tasks without dates" : typeof sw === "object" ? format(days[sw.day].start, "EEEE d MMM") : f.unit === "week" ? `week of ${format(weeks[sw as number].start, "d MMM")}` : format(weeks[sw as number].start, "MMMM yyyy")} ({selTasks.length})
-            </h3>
-            <Button size="sm" variant="ghost" onClick={() => setSelected(null)}>Close</Button>
-          </div>
-          <ul className="divide-y divide-line-soft">
-            {selTasks.map((it) => it.kind === "task"
-              ? <SelRow key={it.task.id} t={it.task} collab={it.task.owner_id !== selected.person} />
-              : <TrialRow key={it.trial.id} t={it.trial} onOpen={() => setOpenTrial(it.trial)} />)}
-            {selTasks.length === 0 && <li className="px-4 py-4 text-sm text-slate-500">No open work.</li>}
-          </ul>
-        </Card>
+        <Modal open wide title={`${selPerson.full_name} · ${selWhen} (${selTasks.length})`} onClose={() => setSelected(null)}>
+          <WorkList items={selTasks} person={selected.person} onOpenTrial={setOpenTrial} />
+        </Modal>
       )}
       {openTrial && (
         <TrialDetail trialId={openTrial.id} onClose={() => setOpenTrial(null)} onChanged={() => { loadTrials(); store.refresh(); }} />
@@ -383,13 +382,38 @@ function Legend({ className, label }: { className: string; label: string }) {
   return <span className="flex items-center gap-1.5"><span className={cx("size-3 rounded-[4px]", className)} />{label}</span>;
 }
 
+/** Every item in a clicked cell, grouped into tasks, subtasks and trials. */
+function WorkList({ items, person, onOpenTrial }: { items: Item[]; person: string; onOpenTrial: (t: Trial) => void }) {
+  const tasks = items.filter((i): i is Extract<Item, { kind: "task" }> => i.kind === "task");
+  const groups = [
+    { label: "Tasks", rows: tasks.filter((i) => !i.task.parent_id) },
+    { label: "Subtasks", rows: tasks.filter((i) => i.task.parent_id) },
+    { label: "R&D trials", rows: items.filter((i) => i.kind === "trial") },
+  ].filter((g) => g.rows.length);
+  if (!items.length) return <p className="text-sm text-slate-500">No open work.</p>;
+  return (
+    <div className="-mx-5 -my-4">
+      {groups.map((g) => (
+        <section key={g.label}>
+          <h4 className="sticky -top-4 z-[1] border-b border-line-soft bg-slate-50 px-5 py-1.5 text-xs font-semibold text-slate-500">{g.label} · {g.rows.length}</h4>
+          <ul className="divide-y divide-line-soft">
+            {g.rows.map((it) => it.kind === "task"
+              ? <SelRow key={it.task.id} t={it.task} collab={it.task.owner_id !== person} />
+              : <TrialRow key={it.trial.id} t={it.trial} onOpen={() => onOpenTrial(it.trial)} />)}
+          </ul>
+        </section>
+      ))}
+    </div>
+  );
+}
+
 function SelRow({ t, collab }: { t: Task; collab: boolean }) {
   const store = useStore();
   const p = store.projectById.get(t.project_id);
   const parent = t.parent_id ? store.taskById.get(t.parent_id) : undefined;
   return (
     <li>
-      <Link to={`/projects/${t.project_id}?task=${t.id}`} className="flex items-center gap-3 px-4 py-2 hover:bg-slate-50">
+      <Link to={`/projects/${t.project_id}?task=${t.id}`} className="flex items-center gap-3 px-5 py-2 hover:bg-slate-50">
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-medium">{t.title}</span>
           <span className="block truncate text-xs text-slate-500">{parent ? `Subtask of ${parent.title} · ` : ""}{p?.code} · {p?.name}{collab ? " · collaborator" : ""}</span>
@@ -407,7 +431,7 @@ function TrialRow({ t, onOpen }: { t: Trial; onOpen: () => void }) {
   const late = trialLate(t);
   return (
     <li>
-      <button onClick={onOpen} className="flex w-full items-center gap-3 px-4 py-2 text-left hover:bg-slate-50">
+      <button onClick={onOpen} className="flex w-full items-center gap-3 px-5 py-2 text-left hover:bg-slate-50">
         <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-brand-50 text-cta"><FlaskConical className="size-3.5" /></span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-medium">{trialName(t)}{t.purpose && t.mould ? <span className="font-normal text-slate-500"> · {t.purpose}</span> : null}</span>
