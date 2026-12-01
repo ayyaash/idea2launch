@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { addMonths, format, parseISO, startOfMonth, endOfMonth } from "date-fns";
-import { ChevronLeft, ChevronRight, ClipboardList, Download, FlaskConical, PenLine, Plus, Search, X, CalendarClock, CheckCircle2, AlertTriangle, Lock, ListTree } from "lucide-react";
+import { ChevronLeft, ChevronRight, ClipboardList, Download, FlaskConical, PenLine, Plus, Search, X, CalendarClock, CheckCircle2, AlertTriangle, Lock, ListTree, ChevronDown, Layers } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useStore } from "../lib/store";
 import { useAuth } from "../lib/auth";
@@ -46,6 +46,10 @@ export default function Trials() {
   /** Trials planned in an earlier month and still not done: shown first, in red, in the current month. */
   const [carried, setCarried] = useState<Set<string>>(new Set());
   const [moving, setMoving] = useState<Trial | null>(null);
+  /** Trials inside each MPT on screen (from any month), and the MPT of trials whose MPT isn't on screen. */
+  const [kidsOf, setKidsOf] = useState<Map<string, Trial[]>>(new Map());
+  const [parents, setParents] = useState<Map<string, Pick<Trial, "id" | "trial_no" | "mould" | "purpose">>>(new Map());
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
   const load = useCallback(async () => {
     const from = format(startOfMonth(month), "yyyy-MM-dd");
@@ -61,7 +65,21 @@ export default function Trials() {
     const older = (old ?? []) as Trial[];
     setCarried(new Set(older.map((t) => t.id)));
     const list = [...older, ...((data ?? []) as Trial[])];
-    const ids = list.map((t) => t.id);
+    const inView = new Set(list.map((t) => t.id));
+    const mpts = list.filter((t) => t.is_mpt).map((t) => t.id);
+    const outside = [...new Set(list.filter((t) => t.parent_id && !inView.has(t.parent_id)).map((t) => t.parent_id!))];
+    const [{ data: k }, { data: pa }] = await Promise.all([
+      mpts.length ? supabase.from("trials").select("*").in("parent_id", mpts).order("trial_no") : Promise.resolve({ data: [] }),
+      outside.length ? supabase.from("trials").select("id, trial_no, mould, purpose").in("id", outside) : Promise.resolve({ data: [] }),
+    ]);
+    const km = new Map<string, Trial[]>();
+    for (const x of (k ?? []) as Trial[]) km.set(x.parent_id!, [...(km.get(x.parent_id!) ?? []), x]);
+    setKidsOf(km);
+    // an MPT with a trial left over from an earlier month opens, so the red row is seen
+    const late = new Set(older.map((t) => t.id));
+    setExpanded((e) => new Set([...e, ...[...km].filter(([, ks]) => ks.some((x) => late.has(x.id))).map(([id]) => id)]));
+    setParents(new Map(((pa ?? []) as Trial[]).map((x) => [x.id, x])));
+    const ids = [...new Set([...list.map((t) => t.id), ...((k ?? []) as Trial[]).map((t) => t.id)])];
     const [{ data: n }, { data: l }, { data: so }] = ids.length ? await Promise.all([
       supabase.from("trial_notes").select("*").in("trial_id", ids).order("created_at"),
       supabase.from("trial_links").select("*").in("trial_id", ids).order("created_at"),
@@ -86,7 +104,7 @@ export default function Trials() {
   }, [month]);
   useEffect(() => { setRows(null); load(); }, [load]);
 
-  const shown = useMemo(() => (rows ?? []).filter((t) => {
+  const match = useCallback((t: Trial) => {
     if (project && (project === "none" ? t.project_id : t.project_id !== project)) return false;
     if (status && t.status !== status) return false;
     if (q) {
@@ -95,7 +113,14 @@ export default function Trials() {
       if (![t.trial_no ?? "", t.mould, t.purpose, t.feedback, t.intern_name, p?.code ?? "", p?.name ?? "", ...(notes.get(t.id) ?? []).map((x) => x.body)].some((x) => x.toLowerCase().includes(s))) return false;
     }
     return true;
-  }), [rows, project, status, q, store.projectById, notes]);
+  }, [project, status, q, store.projectById, notes]);
+  /** Top-level rows: trials inside an MPT on screen are listed under it. An MPT shows when it or one of its trials matches. */
+  const shown = useMemo(() => {
+    const ids = new Set((rows ?? []).map((t) => t.id));
+    return (rows ?? []).filter((t) => !(t.parent_id && ids.has(t.parent_id)) && (match(t) || (kidsOf.get(t.id) ?? []).some(match)));
+  }, [rows, kidsOf, match]);
+  const filtering = !!(q || project || status);
+  const toggle = (id: string) => setExpanded((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
   const counts = useMemo(() => {
     const r = (rows ?? []).filter((t) => !carried.has(t.id));
@@ -115,12 +140,12 @@ export default function Trials() {
     const s = (v: string | null | undefined) => (v ? { value: v, type: String } : null);
     const d = (v: string | null) => (v ? { value: parseISO(v), type: Date, format: "yyyy-mm-dd" } : null);
     const data = [
-      ["Trial No", "Request date", "Planned date", "Actual date", "Product", "Purpose", "Project", "Responsible", "Status", "Result", "Late (days)", "Document links", "Feedback"].map(h),
-      ...shown.map((t) => {
+      ["Trial No", "In MPT", "Request date", "Planned date", "Actual date", "Product", "Purpose", "Project", "Responsible", "Status", "Result", "Late (days)", "Document links", "Feedback"].map(h),
+      ...[...new Map(shown.flatMap((t) => [t, ...(kidsOf.get(t.id) ?? [])]).map((t) => [t.id, t])).values()].map((t) => {
         const p = t.project_id ? store.projectById.get(t.project_id) : undefined;
         const late = isLate(t) ? lateDays(t) : 0;
         return [
-          s(t.trial_no), d(t.request_date), d(t.planned_date), d(t.actual_date), s(t.mould), s(t.purpose), s(p ? `${p.code} · ${p.name}` : ""),
+          s(t.trial_no), s(t.parent_id ? (rows?.find((x) => x.id === t.parent_id) ?? parents.get(t.parent_id))?.trial_no : ""), d(t.request_date), d(t.planned_date), d(t.actual_date), s(t.mould), s(t.purpose), s(p ? `${p.code} · ${p.name}` : ""),
           s(t.owner_id ? (t.intern_name ? `${t.intern_name} (${store.profileById.get(t.owner_id)?.full_name ?? "Intern"})` : store.profileById.get(t.owner_id)?.full_name) : ""), s(STATUS_LABEL[t.status]),
           s(t.result ? TRIAL_RESULT_LABEL[t.result] : ""),
           late ? { value: late, type: Number } : null,
@@ -129,10 +154,11 @@ export default function Trials() {
         ];
       }),
     ];
-    await writeExcelFile([{ data, sheet: format(month, "MMM yyyy"), columns: [12, 12, 12, 20, 36, 30, 20, 11, 16, 10, 40, 60].map((width) => ({ width })) }] as never)
+    await writeExcelFile([{ data, sheet: format(month, "MMM yyyy"), columns: [13, 13, 12, 12, 12, 20, 36, 30, 20, 11, 16, 10, 40, 60].map((width) => ({ width })) }] as never)
       .toFile(`R&D trials ${format(month, "yyyy-MM")}.xlsx`);
   }
 
+  const allTrials = new Map([...(rows ?? []), ...[...kidsOf.values()].flat()].map((t) => [t.id, t]));
   if (!store.ready) return <Spinner />;
   const projects = [...store.projects].sort((a, b) => a.code.localeCompare(b.code));
 
@@ -201,7 +227,18 @@ export default function Trials() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-line-soft">
-                {shown.map((t) => <TrialRow key={t.id} t={t} carried={carried.has(t.id)} notes={notes.get(t.id) ?? []} sign={signs.get(t.id)} onOpen={() => setOpenId(t.id)} onForm={() => setFormId(t.id)} onMove={() => setMoving(t)} />)}
+                {shown.map((t) => {
+                  const kids = kidsOf.get(t.id) ?? [];
+                  // while filtering, open MPTs whose trials match so the match is visible
+                  const open = t.is_mpt && kids.length > 0 && (expanded.has(t.id) || (filtering && !match(t)));
+                  const row = (x: Trial, child?: boolean) => (
+                    <TrialRow key={x.id} t={x} carried={carried.has(x.id)} notes={notes.get(x.id) ?? []} sign={signs.get(x.id)} child={child}
+                      kids={child ? undefined : kids.length} open={open} onToggle={() => toggle(t.id)}
+                      parent={!child && x.parent_id ? parents.get(x.parent_id) : undefined}
+                      onOpen={() => setOpenId(x.id)} onForm={() => setFormId(x.id)} onMove={() => setMoving(x)} />
+                  );
+                  return [row(t), ...(open ? kids.map((x) => row(x, true)) : [])];
+                })}
               </tbody>
             </table>
           </div>
@@ -213,8 +250,8 @@ export default function Trials() {
           onClose={() => setAdding(false)} onSaved={(id) => { setAdding(false); load(); store.refresh(); setOpenId(id); }} />
       )}
       {moving && <MoveTrial t={moving} onClose={() => setMoving(null)} onDone={() => { setMoving(null); load(); store.refresh(); }} />}
-      {formId && rows?.find((t) => t.id === formId) && (
-        <TrialSheet trial={rows.find((t) => t.id === formId)!} onClose={() => setFormId(null)} onSaved={() => load()} />
+      {formId && allTrials.get(formId) && (
+        <TrialSheet trial={allTrials.get(formId)!} onClose={() => setFormId(null)} onSaved={() => load()} />
       )}
       {openId && (
         <TrialDetail key={openId} trialId={openId} month={month} moulds={moulds} internNames={(rows ?? []).map((t) => t.intern_name)}
@@ -234,7 +271,16 @@ function Stat({ icon, tint, label, value, tone, onClick, active }: { icon: React
   );
 }
 
-function TrialRow({ t, carried, notes, sign, onOpen, onForm, onMove }: { t: Trial; carried: boolean; notes: TrialNote[]; sign?: { asked: number; signed: number; failed: number }; onOpen: () => void; onForm: () => void; onMove: () => void }) {
+function TrialRow({ t, carried, notes, sign, child, kids, open, onToggle, parent, onOpen, onForm, onMove }: {
+  t: Trial; carried: boolean; notes: TrialNote[]; sign?: { asked: number; signed: number; failed: number };
+  /** A trial listed under its MPT. */
+  child?: boolean;
+  /** For an MPT: how many trials it has, whether they're showing, and the button that shows them. */
+  kids?: number; open?: boolean; onToggle?: () => void;
+  /** The MPT of a trial whose MPT isn't on screen. */
+  parent?: Pick<Trial, "trial_no" | "mould" | "purpose">;
+  onOpen: () => void; onForm: () => void; onMove: () => void;
+}) {
   const { me } = useAuth();
   const store = useStore();
   const p = t.project_id ? store.projectById.get(t.project_id) : undefined;
@@ -243,7 +289,7 @@ function TrialRow({ t, carried, notes, sign, onOpen, onForm, onMove }: { t: Tria
   const overdue = isOverdue(t);
   const links = store.taskTrials.filter((l) => l.trial_id === t.id);
   return (
-    <tr className={cx("cursor-pointer align-top", carried ? "bg-red-50 hover:bg-red-100/70 [&>td:first-child]:border-l-4 [&>td:first-child]:border-red-500" : "hover:bg-slate-50")} onClick={onOpen}>
+    <tr className={cx("cursor-pointer align-top", carried ? "bg-red-50 hover:bg-red-100/70 [&>td:first-child]:border-l-4 [&>td:first-child]:border-red-500" : child ? "bg-slate-50/70 hover:bg-slate-100/70" : "hover:bg-slate-50")} onClick={onOpen}>
       <td className="whitespace-nowrap px-4 py-2.5 text-slate-700">{fmtDate(t.request_date, "d MMM")}</td>
       <td className="whitespace-nowrap px-2 py-2.5 font-medium text-ink">{t.planned_date ? fmtDate(t.planned_date, "d MMM") : <span className="font-normal text-slate-400">Not set</span>}
         {(overdue || carried) && <span className="block text-[11px] font-semibold text-red-600">{carried ? `Not done, from ${fmtDate(t.planned_date!, "MMM")}` : "Not run yet"}</span>}
@@ -255,7 +301,19 @@ function TrialRow({ t, carried, notes, sign, onOpen, onForm, onMove }: { t: Tria
         )}</td>
       <td className="whitespace-nowrap px-2 py-2.5 text-slate-700">{t.actual_date ? fmtDate(t.actual_date, "d MMM") : <span className="text-slate-300">–</span>}
         {late && <span className="block text-[11px] font-semibold text-amber-700">{lateDays(t)} days late</span>}</td>
-      <td className="max-w-44 px-2 py-2.5 font-medium text-ink"><span className="block font-mono text-[11px] font-normal text-slate-500">{t.trial_no}</span><span className="line-clamp-2">{t.mould || <span className="text-slate-300">–</span>}</span></td>
+      <td className={cx("max-w-52 px-2 py-2.5 font-medium text-ink", child && "pl-6")}>
+        <div className={cx(child && "border-l-2 border-brand-200 pl-2.5")}>
+          <span className="block font-mono text-[11px] font-normal text-slate-500">{t.trial_no}</span>
+          <span className="line-clamp-2">{t.mould || <span className="text-slate-300">–</span>}</span>
+          {t.is_mpt && (kids ? (
+            <button type="button" onClick={(e) => { e.stopPropagation(); onToggle?.(); }} aria-expanded={open}
+              className="mt-1 flex items-center gap-1 rounded-md bg-brand-50 px-1.5 py-0.5 text-[11px] font-semibold text-brand-700 ring-1 ring-brand-200 hover:bg-brand-100">
+              {open ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}<Layers className="size-3" /> MPT · {kids} trial{kids > 1 ? "s" : ""}
+            </button>
+          ) : <span className="mt-1 flex w-fit items-center gap-1 rounded-md bg-brand-50 px-1.5 py-0.5 text-[11px] font-semibold text-brand-700"><Layers className="size-3" /> MPT</span>)}
+          {parent && <span className="mt-1 block text-[11px] font-normal text-slate-500">Part of MPT <span className="font-mono">{parent.trial_no}</span></span>}
+        </div>
+      </td>
       <td className="max-w-64 px-2 py-2.5 text-slate-700"><span className="line-clamp-2">{t.purpose}</span>
         {links.map((l) => {
           const task = store.taskById.get(l.task_id);

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { format, parseISO } from "date-fns";
-import { Trash2 } from "lucide-react";
+import { Plus, Trash2, X } from "lucide-react";
 import { useStore } from "../lib/store";
 import { useAuth } from "../lib/auth";
 import { supabase, errorText } from "../lib/supabase";
@@ -16,8 +16,14 @@ export function canEditTrial(me: Profile | null, t: Trial) {
   return !!me && canContribute(me) && (t.created_by === me.id || t.owner_id === me.id || canApprove(me));
 }
 
-export function TrialForm({ trial, month, moulds, internNames = [], projectId, onClose, onSaved }: {
+/** A trial inside an MPT, as typed in the form (no id yet) or already saved. */
+interface Kid { key: string; id?: string; trial_no?: string; form_type: TrialFormType | ""; mould: string; purpose: string; planned_date: string }
+const newKid = (): Kid => ({ key: crypto.randomUUID(), form_type: "", mould: "", purpose: "", planned_date: "" });
+
+export function TrialForm({ trial, addTrial, month, moulds, internNames = [], projectId, onClose, onSaved }: {
   trial: Trial | null;
+  /** Open an MPT with a new trial row ready to fill in. */
+  addTrial?: boolean;
   /** The month on screen, to say when a saved trial is listed under another month. */
   month?: Date;
   /** Products used before, as suggestions (loaded here when not given). */
@@ -47,6 +53,15 @@ export function TrialForm({ trial, month, moulds, internNames = [], projectId, o
     is_mpt: trial?.is_mpt ?? false,
     form_type: (trial?.form_type ?? "") as TrialFormType | "",
   });
+  /** The trials inside this MPT: saved ones (read only here) and new ones typed in. */
+  const [kids, setKids] = useState<Kid[]>(() => (addTrial ? [newKid()] : []));
+  const savedKids = kids.filter((k) => k.id);
+  useEffect(() => {
+    if (!trial?.is_mpt) return;
+    supabase.from("trials").select("id, trial_no, form_type, mould, purpose, planned_date").eq("parent_id", trial.id).order("trial_no")
+      .then(({ data }) => setKids((ks) => [...(data ?? []).map((k) => ({ ...k, key: k.id as string, planned_date: (k.planned_date as string | null) ?? "" }) as Kid), ...ks.filter((k) => !k.id)]));
+  }, [trial?.id, trial?.is_mpt]);
+  const setKid = (key: string, patch: Partial<Kid>) => setKids((ks) => ks.map((k) => (k.key === key ? { ...k, ...patch } : k)));
   const [busy, setBusy] = useState(false);
   const [loadedMoulds, setLoadedMoulds] = useState<string[]>([]);
   useEffect(() => {
@@ -78,6 +93,12 @@ export function TrialForm({ trial, month, moulds, internNames = [], projectId, o
     if (ownerIsIntern && !d.intern_name.trim()) { setErr("Which intern is this for? Type the intern's name."); return; }
     if (d.status === "done" && !d.actual_date) { setErr("A done trial needs its actual date."); return; }
     if (!trial && !d.is_mpt && !d.form_type) { setErr("Choose the trial form: Injection Moulding, Blow Moulding, Foiling, Screen Printing or General."); return; }
+    const added = d.is_mpt ? kids.filter((k) => !k.id) : [];
+    for (const [i, k] of added.entries()) {
+      const n = savedKids.length + i + 1;
+      if (!k.form_type) { setErr(`Choose the trial form for trial ${n} in this MPT.`); return; }
+      if (k.planned_date && k.planned_date < d.request_date) { setErr(`Trial ${n} in this MPT: the planned date can't be before the request date.`); return; }
+    }
     setBusy(true);
     try {
       const row = {
@@ -90,10 +111,29 @@ export function TrialForm({ trial, month, moulds, internNames = [], projectId, o
         : await supabase.from("trials").insert(row).select("id");
       if (r.error) throw r.error;
       if (!r.data?.length) throw new Error("You don't have permission to change this trial.");
-      toast.success(trial ? "Trial saved" : "Trial added");
+      const id = r.data[0].id as string;
+      // the trials inside an MPT share its project, person responsible and request date
+      if (trial?.is_mpt && savedKids.length && trial.project_id !== row.project_id) {
+        await supabase.from("trials").update({ project_id: row.project_id }).eq("parent_id", id);
+      }
+      if (added.length) {
+        const k = await supabase.from("trials").insert(added.map((k) => ({
+          parent_id: id, is_mpt: false, form_type: k.form_type, status: "planned" as TrialStatus,
+          mould: k.mould.trim() || row.mould, purpose: k.purpose.trim() || row.purpose,
+          request_date: row.request_date, planned_date: k.planned_date || row.planned_date, actual_date: null,
+          project_id: row.project_id, owner_id: row.owner_id, intern_name: row.intern_name,
+        })));
+        if (k.error) {
+          // the MPT itself is saved: keep the form open on it so the trials can be added again
+          setErr(`The MPT is saved, but its trials weren't added: ${errorText(k.error)}`);
+          onSaved(id);
+          return;
+        }
+      }
+      toast.success(added.length ? `${trial ? "MPT saved" : "MPT added"} with ${added.length} new trial${added.length > 1 ? "s" : ""}` : trial ? "Trial saved" : "Trial added");
       const listed = d.planned_date || d.request_date;
       if (month && format(parseISO(listed), "yyyy-MM") !== format(month, "yyyy-MM")) toast.success(`It's listed under ${format(parseISO(listed), "MMMM yyyy")}.`);
-      onSaved(r.data[0].id as string);
+      onSaved(id);
     } catch (e) {
       setErr(errorText(e));
     } finally {
@@ -103,7 +143,11 @@ export function TrialForm({ trial, month, moulds, internNames = [], projectId, o
 
   async function del() {
     if (!trial) return;
-    const ok = await confirm({ title: "Delete this trial?", text: "This can't be undone.", confirm: "Delete", danger: true });
+    const ok = await confirm({
+      title: trial.is_mpt ? "Delete this MPT?" : "Delete this trial?",
+      text: savedKids.length ? `This can't be undone. The ${savedKids.length} trial${savedKids.length > 1 ? "s" : ""} inside it stay, as separate trials.` : "This can't be undone.",
+      confirm: "Delete", danger: true,
+    });
     if (!ok) return;
     const r = await supabase.from("trials").delete().eq("id", trial.id).select("id");
     if (r.error || !r.data?.length) { toast.error(r.error ? errorText(r.error) : "You don't have permission to delete this trial."); return; }
@@ -138,8 +182,9 @@ export function TrialForm({ trial, month, moulds, internNames = [], projectId, o
             <span className="mb-1.5 block text-[13px] font-medium text-slate-600">Is this a Main Plant Trial (MPT)?</span>
             <div role="radiogroup" aria-label="Is this a Main Plant Trial (MPT)?" className="inline-flex rounded-lg bg-slate-100 p-0.5 ring-1 ring-line">
               {([[false, "No"], [true, "Yes, MPT"]] as const).map(([v, label]) => (
-                <button key={label} type="button" role="radio" aria-checked={d.is_mpt === v} onClick={() => set("is_mpt", v)}
-                  className={cx("rounded-md px-3.5 py-1.5 text-sm font-medium", d.is_mpt === v ? "bg-white text-ink shadow-sm ring-1 ring-line" : "text-slate-500 hover:text-ink")}>
+                <button key={label} type="button" role="radio" aria-checked={d.is_mpt === v} onClick={() => set("is_mpt", v)} disabled={v ? !!trial?.parent_id : savedKids.length > 0}
+                  title={!v && savedKids.length ? "This MPT has trials inside it" : v && trial?.parent_id ? "A trial inside an MPT can't be an MPT itself" : undefined}
+                  className={cx("rounded-md px-3.5 py-1.5 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50", d.is_mpt === v ? "bg-white text-ink shadow-sm ring-1 ring-line" : "text-slate-500 hover:text-ink")}>
                   {label}
                 </button>
               ))}
@@ -155,6 +200,48 @@ export function TrialForm({ trial, month, moulds, internNames = [], projectId, o
             </Field>
           )}
         </div>
+        {d.is_mpt && (
+          <div className="rounded-xl bg-slate-50 p-3 ring-1 ring-line">
+            <div className="flex items-center gap-2">
+              <span className="flex-1 text-[13px] font-medium text-slate-600">Trials in this MPT{kids.length ? ` · ${kids.length}` : ""}</span>
+            </div>
+            <p className="mt-0.5 text-xs text-slate-500">Each one is a full trial with its own number, form and signatures. They take this MPT's project, person responsible and request date.</p>
+            {kids.length > 0 && (
+              <ul className="mt-2 space-y-2">
+                {kids.map((k, i) => k.id ? (
+                  <li key={k.key} className="flex items-center gap-2 rounded-lg bg-white px-3 py-2 text-sm ring-1 ring-line-soft">
+                    <span className="font-mono text-xs text-slate-500">{k.trial_no}</span>
+                    <span className="min-w-0 flex-1 truncate text-ink">{k.mould || k.purpose}</span>
+                    <span className="text-xs text-slate-500">{k.form_type ? FORM_TYPE_LABEL[k.form_type].replace(" (Trial Requisition)", "") : "No form"}</span>
+                  </li>
+                ) : (
+                  <li key={k.key} className="rounded-lg bg-white p-3 ring-1 ring-brand-200">
+                    <div className="mb-2 flex items-center gap-2">
+                      <span className="flex-1 text-xs font-semibold text-brand-700">New trial {i + 1}</span>
+                      <button type="button" onClick={() => setKids((ks) => ks.filter((x) => x.key !== k.key))} aria-label={`Remove new trial ${i + 1}`} className="text-slate-400 hover:text-red-600"><X className="size-4" /></button>
+                    </div>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <Select aria-label={`Trial form for trial ${i + 1}`} required value={k.form_type} onChange={(e) => setKid(k.key, { form_type: e.target.value as TrialFormType | "" })}>
+                        <option value="" disabled>Choose the form…</option>
+                        {FORM_TYPES.map((f) => <option key={f} value={f}>{FORM_TYPE_LABEL[f]}</option>)}
+                      </Select>
+                      <Input type="date" aria-label={`Planned date for trial ${i + 1}`} title="Planned date (optional, else the MPT's)" value={k.planned_date} min={d.request_date || undefined}
+                        onChange={async (e) => { const v = e.target.value; if (await weekendOk(v, "The planned date")) setKid(k.key, { planned_date: v }); }} />
+                      <Input list="trial-moulds" aria-label={`Product for trial ${i + 1}`} value={k.mould} onChange={(e) => setKid(k.key, { mould: e.target.value })} placeholder={d.mould ? `Product (else ${d.mould})` : "Product (else the MPT's)"} />
+                      <Input aria-label={`Purpose for trial ${i + 1}`} value={k.purpose} onChange={(e) => setKid(k.key, { purpose: e.target.value })} placeholder="Purpose (else the MPT's)" />
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {editable && (
+              <button type="button" onClick={() => setKids((ks) => [...ks, newKid()])}
+                className="mt-2 flex items-center gap-1.5 rounded-lg px-2 py-1 text-sm font-semibold text-cta hover:bg-white hover:text-cta-hover">
+                <Plus className="size-4" /> Add trial
+              </button>
+            )}
+          </div>
+        )}
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Product">
             <Input list="trial-moulds" required value={d.mould} onChange={(e) => set("mould", e.target.value)} placeholder="Which product is being trialled?" />

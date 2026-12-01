@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { format } from "date-fns";
 import {
-  CheckCircle2, Circle, ClipboardList, ExternalLink, FlaskConical, Link2, ListTree, Lock, MessageSquare, Pencil, Plus, X,
+  ArrowLeft, CheckCircle2, ChevronRight, Circle, ClipboardList, Layers, ExternalLink, FlaskConical, Link2, ListTree, Lock, MessageSquare, Pencil, Plus, X,
 } from "lucide-react";
 import { useStore } from "../lib/store";
 import { useAuth } from "../lib/auth";
@@ -21,7 +21,7 @@ import { useToast } from "./Toast";
  * A trial's detail panel: everything about the trial at a glance, a running feedback log,
  * document links, the result, and a button to mark it complete. "Edit" opens the trial form.
  */
-export function TrialDetail({ trialId, onClose, onChanged, month, moulds, internNames }: {
+export function TrialDetail({ trialId: startId, onClose, onChanged, month, moulds, internNames }: {
   trialId: string;
   onClose: () => void;
   /** Called after anything about the trial changes (or it is deleted), so lists can reload. */
@@ -34,10 +34,14 @@ export function TrialDetail({ trialId, onClose, onChanged, month, moulds, intern
   const { me } = useAuth();
   const toast = useToast();
   const confirm = useConfirm();
+  /** The trial showing: starts as the one opened; an MPT's trials (and a trial's MPT) open in place. */
+  const [trialId, setTrialId] = useState(startId);
   const [trial, setTrial] = useState<Trial | null | undefined>(undefined);
+  const [kids, setKids] = useState<Trial[]>([]);
+  const [parent, setParent] = useState<Pick<Trial, "id" | "trial_no" | "mould" | "purpose"> | null>(null);
   const [notes, setNotes] = useState<TrialNote[]>([]);
   const [links, setLinks] = useState<TrialLink[]>([]);
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState<false | true | "add">(false);
   const [sheet, setSheet] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -47,7 +51,14 @@ export function TrialDetail({ trialId, onClose, onChanged, month, moulds, intern
       supabase.from("trial_notes").select("*").eq("trial_id", trialId).order("created_at"),
       supabase.from("trial_links").select("*").eq("trial_id", trialId).order("created_at"),
     ]);
-    setTrial((t.data as Trial | null) ?? null);
+    const tr = (t.data as Trial | null) ?? null;
+    const [k, pa] = await Promise.all([
+      tr?.is_mpt ? supabase.from("trials").select("*").eq("parent_id", tr.id).order("trial_no") : Promise.resolve({ data: [] }),
+      tr?.parent_id ? supabase.from("trials").select("id, trial_no, mould, purpose").eq("id", tr.parent_id).maybeSingle() : Promise.resolve({ data: null }),
+    ]);
+    setKids((k.data ?? []) as Trial[]);
+    setParent((pa.data as Trial | null) ?? null);
+    setTrial(tr);
     setNotes((n.data ?? []) as TrialNote[]);
     setLinks((l.data ?? []) as TrialLink[]);
   }, [trialId]);
@@ -64,6 +75,7 @@ export function TrialDetail({ trialId, onClose, onChanged, month, moulds, intern
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose, editing, sheet]);
 
+  const go = (id: string) => { setTrial(undefined); setTrialId(id); };
   if (trial === undefined) return <Shell onClose={onClose}><Spinner /></Shell>;
   if (trial === null) {
     return <Shell onClose={onClose}><div className="p-8 text-center text-sm text-slate-500">This trial no longer exists.</div></Shell>;
@@ -101,7 +113,8 @@ export function TrialDetail({ trialId, onClose, onChanged, month, moulds, intern
     const today = format(new Date(), "yyyy-MM-dd");
     const actual = trial.actual_date ?? today;
     await update({ status: "done", actual_date: actual, planned_date: trial.planned_date ?? actual },
-      taskLinks.some((l) => l.kind === "predecessor") ? "Trial completed. Tasks waiting on it can start now." : "Trial completed");
+      taskLinks.some((l) => l.kind === "predecessor") ? "Trial completed. Tasks waiting on it can start now."
+        : trial.is_mpt && kids.some((k) => k.status !== "done") ? `MPT completed. ${kids.filter((k) => k.status !== "done").length} of its trials are still open.` : "Trial completed");
   }
 
   async function addNote(body: string) {
@@ -145,6 +158,12 @@ export function TrialDetail({ trialId, onClose, onChanged, month, moulds, intern
       </div>
 
       <div className="flex-1 overflow-y-auto px-5 pt-4 pb-8 scroll-thin sm:px-6">
+        {parent && (
+          <button type="button" onClick={() => go(parent.id)} className="mb-2 flex max-w-full items-center gap-1.5 rounded-lg bg-brand-50 px-2.5 py-1 text-xs font-medium text-brand-700 ring-1 ring-brand-100 hover:bg-brand-100">
+            <ArrowLeft className="size-3.5 shrink-0" /><Layers className="size-3.5 shrink-0" />
+            <span className="truncate">Part of MPT <span className="font-mono">{parent.trial_no}</span> · {trialName(parent)}</span>
+          </button>
+        )}
         <div className="mb-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
           <span className="inline-flex items-center gap-1 font-medium text-brand-600"><FlaskConical className="size-3.5" /> {trial.is_mpt ? "Main Plant Trial (MPT)" : "R&D trial"}</span>
           {trial.trial_no && <><span aria-hidden>·</span><span className="font-mono font-medium text-ink">{trial.trial_no}</span></>}
@@ -165,6 +184,33 @@ export function TrialDetail({ trialId, onClose, onChanged, month, moulds, intern
         {trial.purpose && <p className="mt-3 text-sm whitespace-pre-wrap text-slate-700">{trial.purpose}</p>}
 
         <FormCard trial={trial} canFill={canFillTrialForm(me, trial)} canEdit={editable} onOpen={() => setSheet(true)} onChoose={() => setEditing(true)} />
+
+        {trial.is_mpt && (
+          <Section title={`Trials in this MPT${kids.length ? ` · ${kids.filter((k) => k.status === "done").length} of ${kids.length} done` : ""}`} icon={<Layers className="size-4" />}>
+            {kids.length > 0 ? (
+              <ul className="mb-2 divide-y divide-line-soft rounded-xl ring-1 ring-line">
+                {kids.map((k) => (
+                  <li key={k.id}>
+                    <button type="button" onClick={() => go(k.id)} className="flex w-full items-center gap-2.5 px-3 py-2 text-left hover:bg-slate-50">
+                      {k.status === "done" ? <CheckCircle2 className="size-4 shrink-0 text-emerald-600" /> : <Circle className="size-4 shrink-0 text-slate-300" />}
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-medium text-ink"><span className="mr-1.5 font-mono text-xs font-normal text-slate-500">{k.trial_no}</span>{trialName(k)}</span>
+                        <span className="block truncate text-xs text-slate-500">{formTitle(k) || "No form"}{k.planned_date ? ` · planned ${fmtDate(k.planned_date, "d MMM")}` : ""}</span>
+                      </span>
+                      <span className={cx("shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1", TRIAL_STATUS_STYLE[k.status])}>{TRIAL_STATUS_LABEL[k.status]}</span>
+                      <ChevronRight className="size-4 shrink-0 text-slate-400" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : !editable && <p className="text-sm text-slate-400">No trials added yet.</p>}
+            {editable && (
+              <button onClick={() => setEditing("add")} className="flex items-center gap-1.5 text-sm font-semibold text-cta hover:text-cta-hover">
+                <Plus className="size-4" /> Add trial
+              </button>
+            )}
+          </Section>
+        )}
 
         <dl className="mt-4 grid grid-cols-[112px_1fr] items-center gap-x-2 gap-y-2.5 text-sm [&>dt]:text-[13px] [&>dt]:text-slate-500">
           <dt>Responsible</dt>
@@ -271,7 +317,7 @@ export function TrialDetail({ trialId, onClose, onChanged, month, moulds, intern
 
       {sheet && <TrialSheet trial={trial} onClose={() => setSheet(false)} onSaved={changed} />}
       {editing && (
-        <TrialForm trial={trial} month={month} moulds={moulds} internNames={internNames} onClose={() => setEditing(false)}
+        <TrialForm trial={trial} addTrial={editing === "add"} month={month} moulds={moulds} internNames={internNames} onClose={() => setEditing(false)}
           onSaved={async () => {
             setEditing(false);
             // deleted from the form: close the panel too
