@@ -8,7 +8,7 @@ import { isoToday, today } from "../lib/metrics";
 import { canEditProject } from "../lib/perms";
 import type { Task } from "../lib/types";
 import { Card, EmptyState, PageHeader, Select, Spinner, Tabs } from "../components/ui";
-import { TaskRow, TaskTableHeader } from "../components/TaskRow";
+import { TaskWithSubtasks, TaskTableHeader } from "../components/TaskRow";
 
 export default function MyTasks() {
   const store = useStore();
@@ -66,7 +66,7 @@ export default function MyTasks() {
               <TaskTableHeader />
               {g.tasks.map((t) => {
                 const p = store.projectById.get(t.project_id);
-                return <TaskRow key={t.id} task={t} showProject canEdit={canEditProject(me, p, store.membersOf(t.project_id))} />;
+                return <TaskWithSubtasks key={t.id} task={t} showProject canEdit={canEditProject(me, p, store.membersOf(t.project_id))} />;
               })}
             </Card>
           </section>

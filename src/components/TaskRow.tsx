@@ -1,8 +1,10 @@
-import type { ReactNode } from "react";
-import { CheckCircle2, Circle, ChevronRight, Lock, ListTree } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { CheckCircle2, Circle, ChevronRight, FlaskConical, Lock, ListTree } from "lucide-react";
 import { useStore } from "../lib/store";
 import { PRIORITIES, PRIORITY_LABEL, PRIORITY_MARK, PRIORITY_STYLE, TASK_STATUSES, TASK_STATUS_LABEL, TASK_STATUS_STYLE, dueLabel, fmtDate, fmtRange, fmtShort } from "../lib/format";
-import type { Task } from "../lib/types";
+import type { Task, Trial } from "../lib/types";
+import { TRIAL_STATUS_LABEL, TRIAL_STATUS_STYLE, trialName, trialWhen } from "../lib/trials";
+import { TrialForm } from "./TrialForm";
 import { Input, Pill, cx, useWeekendCheck } from "./ui";
 import { DueBadge, useOpenTask, useStatusChange } from "./TaskPanel";
 import { OwnerQuickPick, QuickOption, QuickPopover } from "./pickers";
@@ -122,6 +124,68 @@ export function TaskRow({ task, canEdit, showProject, depth = 0, expanded, onTog
           ))}
         </QuickPopover>
       </div>
+    </div>
+  );
+}
+
+/** A task row with a chevron that shows its subtasks (and trials linked as subtasks) beneath it. */
+export function TaskWithSubtasks({ task, canEdit, showProject }: { task: Task; canEdit: boolean; showProject?: boolean }) {
+  const store = useStore();
+  const [open, setOpen] = useState(false);
+  const subs = store.tasks.filter((t) => t.parent_id === task.id);
+  const trialSubs = store.taskTrials.filter((l) => l.task_id === task.id && l.kind === "subtask");
+  const has = subs.length + trialSubs.length > 0;
+  return (
+    <>
+      <TaskRow task={task} canEdit={canEdit} showProject={showProject} expanded={open && has}
+        onToggleExpand={has ? () => setOpen((o) => !o) : undefined} />
+      {open && subs.map((s) => <TaskRow key={s.id} task={s} canEdit={canEdit} depth={1} />)}
+      {open && trialSubs.map((l) => <TrialSubtaskRow key={l.trial_id} trial={l.trial} projectId={task.project_id} />)}
+    </>
+  );
+}
+
+/** A trial linked to a task as a subtask, shown under the task when it is expanded. Click to open the trial. */
+export function TrialSubtaskRow({ trial, projectId, depth = 1, gripSpace }: {
+  trial: Trial; projectId: string; depth?: number;
+  /** Leave room for a drag grip so the row lines up with draggable task rows. */
+  gripSpace?: boolean;
+}) {
+  const store = useStore();
+  const [editing, setEditing] = useState(false);
+  const done = trial.status === "done";
+  const when = trialWhen(trial);
+  const openTrial = () => setEditing(true);
+  return (
+    <div role="row" className="group grid grid-cols-[1fr_auto] items-center gap-2 border-b border-line-soft px-3 py-2.5 hover:bg-slate-50/80 md:grid-cols-[minmax(0,1fr)_150px_110px_88px_110px]">
+      <div className="flex min-w-0 items-center gap-2" style={{ paddingLeft: depth * 26 }}>
+        {gripSpace && <span className="-ml-1 w-4 shrink-0" />}
+        <span className="w-4 shrink-0" />
+        <span className="grid size-[18px] shrink-0 place-items-center rounded-md bg-brand-50 text-brand-600" title="R&D trial"><FlaskConical className="size-3" /></span>
+        <button onClick={openTrial} className="min-w-0 flex-1 text-left" title={trial.purpose}>
+          <span className={cx("block truncate text-sm", done ? "text-slate-400 line-through" : "font-medium text-ink")}>
+            <span className="font-normal text-slate-500">Trial · </span>{trialName(trial)}
+          </span>
+        </button>
+      </div>
+      {/* compact meta for phones */}
+      <div className="flex items-center gap-2 md:hidden">
+        <Pill className={TRIAL_STATUS_STYLE[trial.status]}>{TRIAL_STATUS_LABEL[trial.status]}</Pill>
+      </div>
+      <div className="hidden min-w-0 md:block">
+        <OwnerQuickPick value={trial.owner_id} internName={trial.intern_name} projectId={projectId} disabled onChange={() => {}} />
+      </div>
+      <div className="hidden min-w-0 text-xs whitespace-nowrap text-slate-600 md:block">{when.label} {fmtShort(when.date)}</div>
+      <div className="hidden md:block" />
+      <div className="hidden md:block">
+        <button onClick={openTrial} aria-label={`Trial status: ${TRIAL_STATUS_LABEL[trial.status]}. Open trial`}>
+          <Pill className={TRIAL_STATUS_STYLE[trial.status]}>{TRIAL_STATUS_LABEL[trial.status]}</Pill>
+        </button>
+      </div>
+      {editing && (
+        <TrialForm trial={trial} projectId={projectId} onClose={() => setEditing(false)}
+          onSaved={async () => { setEditing(false); await store.refresh(); }} />
+      )}
     </div>
   );
 }

@@ -18,7 +18,7 @@ import { Avatar, Button, Card, EmptyState, IconButton, Pill, Select, Spinner, Ta
 import { ProjectForm } from "../components/ProjectForm";
 import { CopyProjectModal } from "../components/CopyProjectModal";
 import { ImportTasksModal } from "../components/ImportTasksModal";
-import { TaskRow, TaskTableHeader } from "../components/TaskRow";
+import { TaskRow, TaskTableHeader, TrialSubtaskRow } from "../components/TaskRow";
 import { DueBadge, QuickAdd, useOpenTask, useStatusChange } from "../components/TaskPanel";
 import { PeoplePicker } from "../components/pickers";
 
@@ -220,17 +220,22 @@ function ListView({ projectId, tasks, canEdit, canAdd }: { projectId: string; ta
                 <>
                   {g.tasks.map((t) => {
                     const subs = tasks.filter((s) => s.parent_id === t.id);
-                    const open = expanded.has(t.id);
+                    const trialSubs = store.taskTrials.filter((l) => l.task_id === t.id && l.kind === "subtask");
+                    const hasSubs = subs.length + trialSubs.length > 0;
+                    const open = hasSubs && expanded.has(t.id);
                     return (
                       <div key={t.id}>
                         <div {...drag.rowProps(t)}>
                           <TaskRow task={t} canEdit={canEdit} expanded={open} dragHandle={canEdit && drag.handle(t)}
-                            onToggleExpand={subs.length ? () => toggle(expanded, t.id, setExpanded) : undefined} />
+                            onToggleExpand={hasSubs ? () => toggle(expanded, t.id, setExpanded) : undefined} />
                         </div>
                         {open && subs.map((s) => (
                           <div key={s.id} {...drag.rowProps(s)}>
                             <TaskRow task={s} canEdit={canEdit} depth={1} dragHandle={canEdit && drag.handle(s)} />
                           </div>
+                        ))}
+                        {open && trialSubs.map((l) => (
+                          <TrialSubtaskRow key={l.trial_id} trial={l.trial} projectId={projectId} gripSpace={canEdit} />
                         ))}
                       </div>
                     );
