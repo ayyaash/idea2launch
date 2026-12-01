@@ -141,3 +141,30 @@ export interface Settings {
   week_starts_on: 0 | 1;
   default_phases: string[];
 }
+
+export type TrialStatus = "planned" | "done" | "postponed" | "cancelled";
+export interface Trial {
+  id: string;
+  request_date: string;
+  planned_date: string | null;
+  actual_date: string | null;
+  mould: string;
+  purpose: string;
+  project_id: string | null;
+  owner_id: string | null;
+  /** Which intern, when a shared intern account is responsible. */
+  intern_name: string;
+  status: TrialStatus;
+  doc_url: string;
+  feedback: string;
+  created_by: string | null;
+  created_at: string;
+}
+
+/** A trial linked to a task, as a predecessor or as a subtask. */
+export interface TaskTrial {
+  task_id: string;
+  trial_id: string;
+  kind: "predecessor" | "subtask";
+  trial: Trial;
+}

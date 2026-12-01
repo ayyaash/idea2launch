@@ -478,3 +478,34 @@ test("personal to-dos are private; linking makes a real task or subtask", async 
   ok(await people.mia.from("tasks").delete().eq("id", task.id));
   assert.equal(ok(await people.mo.from("todos").select("id").in("id", [mine.id, subTodo.id])).length, 0);
 });
+
+test("trials link to tasks as predecessors (lock) or subtasks", async () => {
+  const pr = ok(await people.mia.from("projects").insert({ code: "TT-" + run, name: "Trial links" }).select().single());
+  ok(await people.mia.from("project_members").insert({ project_id: pr.id, user_id: ids.nia }));
+  const main = ok(await people.mia.from("tasks").insert({ project_id: pr.id, title: "Tooling sign-off" }).select().single());
+  const sub = ok(await people.mia.from("tasks").insert({ project_id: pr.id, parent_id: main.id, title: "Sub" }).select().single());
+  // a trial with no project joins the task's project when linked
+  const trial = ok(await people.nia.from("trials").insert({ mould: "Cap 28mm", purpose: "Fit check" }).select().single());
+  ok(await people.nia.from("task_trials").insert({ task_id: main.id, trial_id: trial.id, kind: "predecessor" }));
+  assert.equal(ok(await people.nia.from("trials").select("project_id").eq("id", trial.id).single()).project_id, pr.id);
+  // the task is locked until the trial is done
+  assert.match((await people.nia.from("tasks").update({ status: "in_progress" }).eq("id", main.id)).error?.message ?? "", /trial "Cap 28mm"/);
+  ok(await people.nia.from("trials").update({ planned_date: "2026-12-01", actual_date: "2026-12-02" }).eq("id", trial.id));
+  ok(await people.nia.from("tasks").update({ status: "in_progress" }).eq("id", main.id));
+  // as a subtask: main tasks only, and one parent per trial
+  const t2 = ok(await people.nia.from("trials").insert({ mould: "Lid", purpose: "Drop test", project_id: pr.id }).select().single());
+  assert.match((await people.nia.from("task_trials").insert({ task_id: sub.id, trial_id: t2.id, kind: "subtask" })).error?.message ?? "", /main task/);
+  ok(await people.nia.from("task_trials").insert({ task_id: main.id, trial_id: t2.id, kind: "subtask" }));
+  const main2 = ok(await people.mia.from("tasks").insert({ project_id: pr.id, title: "Other main" }).select().single());
+  assert.ok((await people.nia.from("task_trials").insert({ task_id: main2.id, trial_id: t2.id, kind: "subtask" })).error);
+  // a trial in another project can't be linked; people outside the project can't link
+  const other = ok(await people.mia.from("projects").insert({ code: "TO-" + run, name: "Other" }).select().single());
+  const t3 = ok(await people.mia.from("trials").insert({ mould: "X", purpose: "Y", project_id: other.id }).select().single());
+  assert.match((await people.mia.from("task_trials").insert({ task_id: main.id, trial_id: t3.id, kind: "predecessor" })).error?.message ?? "", /another project/);
+  const t4 = ok(await people.max.from("trials").insert({ mould: "Z", purpose: "W" }).select().single());
+  assert.ok((await people.max.from("task_trials").insert({ task_id: main.id, trial_id: t4.id, kind: "predecessor" })).error);
+  // everyone can read links; deleting the trial removes them
+  assert.equal(ok(await people.cora.from("task_trials").select("trial_id").eq("task_id", main.id)).length, 2);
+  ok(await people.mia.from("trials").delete().eq("id", t2.id));
+  assert.equal(ok(await people.mia.from("task_trials").select("trial_id").eq("task_id", main.id)).length, 1);
+});

@@ -3,7 +3,7 @@ import { supabase, fetchAll, errorText } from "./supabase";
 import { useAuth } from "./auth";
 import { useToast } from "../components/Toast";
 import type {
-  Category, Collaborator, Dependency, Notification, Profile, Project, ProjectMember, Section, Settings, Task,
+  Category, Collaborator, Dependency, Notification, Profile, Project, ProjectMember, Section, Settings, Task, TaskTrial, Trial,
 } from "./types";
 
 const DEFAULT_SETTINGS: Settings = { overload_threshold: 25, max_upload_mb: 10, company_name: "Idea2Launch", week_starts_on: 1, default_phases: [] };
@@ -18,6 +18,8 @@ interface Data {
   tasks: Task[];
   collaborators: Collaborator[];
   dependencies: Dependency[];
+  /** Trials linked to tasks (as predecessors or subtasks). */
+  taskTrials: TaskTrial[];
   notifications: Notification[];
   settings: Settings;
 }
@@ -28,6 +30,8 @@ interface Store extends Data {
   categoryById: Map<string, Category>;
   taskById: Map<string, Task>;
   membersOf: (projectId: string) => Set<string>;
+  /** Predecessors of a task that aren't Done yet: tasks and linked trials. */
+  blockersOf: (taskId: string) => { tasks: Task[]; trials: Trial[] };
   sectionsOf: (projectId: string) => Section[];
   refresh: () => Promise<void>;
   refreshNotifications: () => Promise<void>;
@@ -43,7 +47,7 @@ const StoreContext = createContext<Store | null>(null);
 
 const EMPTY: Data = {
   ready: false, profiles: [], categories: [], projects: [], members: [], sections: [], tasks: [], collaborators: [],
-  dependencies: [], notifications: [], settings: DEFAULT_SETTINGS,
+  dependencies: [], taskTrials: [], notifications: [], settings: DEFAULT_SETTINGS,
 };
 
 export function StoreProvider({ children }: { children: ReactNode }) {
@@ -63,7 +67,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (!me || loading.current) return;
     loading.current = true;
     try {
-      const [profiles, categories, projects, members, sections, tasks, collaborators, dependencies, settingsRows] = await Promise.all([
+      const [profiles, categories, projects, members, sections, tasks, collaborators, dependencies, settingsRows, taskTrials] = await Promise.all([
         fetchAll<Profile>((a, b) => supabase.from("profiles").select("*").order("full_name").range(a, b)),
         fetchAll<Category>((a, b) => supabase.from("categories").select("*").order("sort_order").order("name").range(a, b)),
         fetchAll<Project>((a, b) => supabase.from("projects").select("*").order("start_date", { nullsFirst: false }).range(a, b)),
@@ -73,11 +77,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         fetchAll<Collaborator>((a, b) => supabase.from("task_collaborators").select("*").range(a, b)),
         fetchAll<Dependency>((a, b) => supabase.from("task_dependencies").select("task_id,depends_on_id").range(a, b)),
         fetchAll<{ key: string; value: unknown }>((a, b) => supabase.from("app_settings").select("key,value").range(a, b)),
+        // the trial links table may not exist yet on an older database: carry on without it
+        fetchAll<TaskTrial>((a, b) => supabase.from("task_trials").select("task_id,trial_id,kind,trial:trials(*)").order("created_at").range(a, b) as unknown as PromiseLike<{ data: TaskTrial[] | null; error: { message: string } | null }>)
+          .then((rows) => rows.filter((r) => r.trial), () => [] as TaskTrial[]),
       ]);
       const settings = { ...DEFAULT_SETTINGS } as Record<string, unknown>;
       for (const r of settingsRows) settings[r.key] = r.value;
       setData((d) => ({
-        ...d, ready: true, profiles, categories, projects, members, sections, tasks, collaborators, dependencies,
+        ...d, ready: true, profiles, categories, projects, members, sections, tasks, collaborators, dependencies, taskTrials,
         settings: settings as unknown as Settings,
       }));
     } catch (e) {
@@ -169,8 +176,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!sectionsByProject.has(s.project_id)) sectionsByProject.set(s.project_id, []);
       sectionsByProject.get(s.project_id)!.push(s);
     }
+    const blockersOf = (id: string) => ({
+      tasks: data.dependencies.filter((d) => d.task_id === id).map((d) => taskById.get(d.depends_on_id))
+        .filter((t): t is Task => !!t && t.status !== "done"),
+      trials: data.taskTrials.filter((l) => l.task_id === id && l.kind === "predecessor" && l.trial.status !== "done").map((l) => l.trial),
+    });
     return {
-      ...data, profileById, projectById, categoryById, taskById,
+      ...data, profileById, projectById, categoryById, taskById, blockersOf,
       membersOf: (id: string) => memberMap.get(id) ?? empty,
       sectionsOf: (id: string) => sectionsByProject.get(id) ?? [],
       refresh, refreshNotifications, mutate, patchTask, patchProject, reorderTasks,

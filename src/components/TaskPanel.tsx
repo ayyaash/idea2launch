@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
-  X, Copy, Trash2, CheckCircle2, Circle, Paperclip, Download, Link2, MessageSquare, ListTree, Lock, ArrowRight, Plus, MoreHorizontal, Search, AlertTriangle,
+  X, Copy, Trash2, CheckCircle2, Circle, Paperclip, Download, Link2, MessageSquare, ListTree, Lock, ArrowRight, Plus, MoreHorizontal, Search, AlertTriangle, FlaskConical,
 } from "lucide-react";
 import { useStore } from "../lib/store";
 import { useAuth } from "../lib/auth";
@@ -16,6 +16,8 @@ import { Avatar, Button, IconButton, Input, Select, Textarea, cx, useConfirm, us
 import { OwnerQuickPick, PeoplePicker, PersonChip } from "./pickers";
 import { useToast } from "./Toast";
 import { CopyTaskModal } from "./CopyTaskModal";
+import { TaskTrialRows } from "./TaskTrials";
+import { trialName } from "../lib/trials";
 
 /** Renders the task side panel whenever the URL has ?task=<id>. */
 export function TaskPanelHost() {
@@ -50,12 +52,10 @@ export function useStatusChange() {
   const confirm = useConfirm();
   return useCallback(async (task: Task, status: TaskStatus) => {
     if (status !== "todo" && status !== task.status) {
-      const blockers = store.dependencies
-        .filter((d) => d.task_id === task.id)
-        .map((d) => store.taskById.get(d.depends_on_id))
-        .filter((t): t is Task => !!t && t.status !== "done");
+      const b = store.blockersOf(task.id);
+      const blockers = [...b.tasks.map((t) => `"${t.title}"`), ...b.trials.map((t) => `trial "${trialName(t)}"`)];
       if (blockers.length) {
-        const list = blockers.map((b) => `"${b.title}"`).join(", ");
+        const list = blockers.join(", ");
         if (!canApprove(me)) {
           toast.error(`This task is locked until ${list} ${blockers.length > 1 ? "are" : "is"} Done. A Project Coordinator, Manager or Admin can unlock it.`);
           return false;
@@ -89,6 +89,7 @@ function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => void })
   const [files, setFiles] = useState<Attachment[]>([]);
   const [copyOpen, setCopyOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [addingTrialSub, setAddingTrialSub] = useState(false);
 
   const loadExtras = useCallback(async () => {
     const [c, a] = await Promise.all([
@@ -122,7 +123,9 @@ function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => void })
   const collaborators = store.collaborators.filter((c) => c.task_id === task.id).map((c) => c.user_id);
   const waitingOn = store.dependencies.filter((d) => d.task_id === task.id).map((d) => store.taskById.get(d.depends_on_id)).filter(Boolean) as Task[];
   const blocking = store.dependencies.filter((d) => d.depends_on_id === task.id).map((d) => store.taskById.get(d.task_id)).filter(Boolean) as Task[];
-  const blocked = waitingOn.some((t) => t.status !== "done");
+  const pendingTrials = store.blockersOf(task.id).trials;
+  const blocked = waitingOn.some((t) => t.status !== "done") || pendingTrials.length > 0;
+  const trialSubs = store.taskTrials.filter((l) => l.task_id === task.id && l.kind === "subtask");
   const done = task.status === "done";
 
   const patch = (p: Partial<Task>) => store.patchTask(task.id, p);
@@ -190,11 +193,11 @@ function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => void })
         <EditableTitle value={task.title} disabled={!canEdit} onSave={(title) => patch({ title })} done={done} />
 
         {blocked && !done && (() => {
-          const pending = waitingOn.filter((t) => t.status !== "done");
+          const pending = [...waitingOn.filter((t) => t.status !== "done").map((t) => `"${t.title}"`), ...pendingTrials.map((t) => `trial "${trialName(t)}"`)];
           return (
             <div className="mt-3 flex items-start gap-2.5 rounded-xl bg-amber-50 px-3 py-2.5 text-[13px] text-amber-950 ring-1 ring-amber-200">
               <Lock className="mt-0.5 size-4 shrink-0 text-amber-700" />
-              <span><b>Waiting on {pending.length} predecessor{pending.length === 1 ? "" : "s"}.</b> {pending.map((t) => `"${t.title}"`).join(", ")} must be Done before this task can start or be completed.
+              <span><b>Waiting on {pending.length} predecessor{pending.length === 1 ? "" : "s"}.</b> {pending.join(", ")} must be Done before this task can start or be completed.
                 {canApprove(me) ? " You can unlock it by changing the status." : " A Project Coordinator, Manager or Admin can unlock it."}</span>
             </div>
           );
@@ -266,7 +269,7 @@ function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => void })
         </Section>
 
         {/* subtasks */}
-        <Section title={`Subtasks${subtasks.length ? ` · ${subtasks.filter((s) => s.status === "done").length}/${subtasks.length}` : ""}`} icon={<ListTree className="size-4" />}>
+        <Section title={`Subtasks${subtasks.length + trialSubs.length ? ` · ${subtasks.filter((s) => s.status === "done").length + trialSubs.filter((l) => l.trial.status === "done").length}/${subtasks.length + trialSubs.length}` : ""}`} icon={<ListTree className="size-4" />}>
           <ul className="divide-y divide-line-soft rounded-xl ring-1 ring-line">
             {subtasks.map((s) => (
               <li key={s.id} className="flex items-center gap-2 px-3 py-2">
@@ -280,10 +283,18 @@ function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => void })
                 {s.owner_id && <Avatar person={store.profileById.get(s.owner_id)} size={22} />}
               </li>
             ))}
+            <TaskTrialRows task={task} kind="subtask" canEdit={canEdit && !task.parent_id} adding={addingTrialSub} onAddingChange={setAddingTrialSub} />
             {canEdit && !task.parent_id && (
-              <li className="px-3 py-1.5">
-                <QuickAdd placeholder="Add a subtask and press Enter"
-                  onAdd={(title) => store.mutate(() => supabase.from("tasks").insert({ project_id: project.id, parent_id: task.id, title, owner_id: me?.id ?? null }))} />
+              <li className="flex items-center gap-2 px-3 py-1.5">
+                <div className="min-w-0 flex-1">
+                  <QuickAdd placeholder="Add a subtask and press Enter"
+                    onAdd={(title) => store.mutate(() => supabase.from("tasks").insert({ project_id: project.id, parent_id: task.id, title, owner_id: me?.id ?? null }))} />
+                </div>
+                {!addingTrialSub && (
+                  <button onClick={() => setAddingTrialSub(true)} className="flex shrink-0 items-center gap-1 text-sm font-semibold text-cta hover:text-cta-hover">
+                    <FlaskConical className="size-4" /> Add trial
+                  </button>
+                )}
               </li>
             )}
           </ul>
@@ -462,6 +473,8 @@ function DependencyEditor({ task, waitingOn, blocking, canEdit }: { task: Task; 
   const store = useStore();
   const openTask = useOpenTask();
   const [adding, setAdding] = useState(false);
+  const [addingTrial, setAddingTrial] = useState(false);
+  const trialPreds = store.taskTrials.filter((l) => l.task_id === task.id && l.kind === "predecessor").map((l) => l.trial);
   const Row = ({ t, onRemove }: { t: Task; onRemove?: () => void }) => {
     const proj = t.project_id !== task.project_id ? store.projectById.get(t.project_id) : undefined;
     return (
@@ -477,7 +490,10 @@ function DependencyEditor({ task, waitingOn, blocking, canEdit }: { task: Task; 
   };
 
   // A task can't start before its predecessors are due to end.
-  const latest = waitingOn.filter((t) => t.status !== "done" && t.due_date).map((t) => t.due_date!).sort().pop();
+  const latest = [
+    ...waitingOn.filter((t) => t.status !== "done" && t.due_date).map((t) => t.due_date!),
+    ...trialPreds.filter((t) => t.status === "planned" && t.planned_date).map((t) => t.planned_date!),
+  ].sort().pop();
   const start = task.start_date ?? task.due_date;
   const conflict = task.status !== "done" && latest && start && start <= latest;
   async function moveAfter() {
@@ -498,8 +514,9 @@ function DependencyEditor({ task, waitingOn, blocking, canEdit }: { task: Task; 
           {waitingOn.map((t) => (
             <Row key={t.id} t={t} onRemove={canEdit ? () => store.mutate(() => supabase.from("task_dependencies").delete().match({ task_id: task.id, depends_on_id: t.id })) : undefined} />
           ))}
-          {waitingOn.length === 0 && !adding && <li className="px-2.5 py-1.5 text-sm text-slate-400">No predecessors</li>}
-          {canEdit && (
+          <TaskTrialRows task={task} kind="predecessor" canEdit={canEdit} adding={addingTrial} onAddingChange={setAddingTrial} />
+          {waitingOn.length === 0 && trialPreds.length === 0 && !adding && !addingTrial && <li className="px-2.5 py-1.5 text-sm text-slate-400">No predecessors</li>}
+          {canEdit && !addingTrial && (
             <li className="px-2.5 py-1.5">
               {adding ? (
                 <PredecessorPicker task={task} exclude={waitingOn.map((t) => t.id)} onClose={() => setAdding(false)}
@@ -508,9 +525,14 @@ function DependencyEditor({ task, waitingOn, blocking, canEdit }: { task: Task; 
                     await store.mutate(() => supabase.from("task_dependencies").insert({ task_id: task.id, depends_on_id: id }), { success: "Predecessor added" });
                   }} />
               ) : (
-                <button onClick={() => setAdding(true)} className="flex items-center gap-1 text-sm font-semibold text-cta hover:text-cta-hover">
-                  <Plus className="size-4" /> Add predecessor
-                </button>
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                  <button onClick={() => setAdding(true)} className="flex items-center gap-1 text-sm font-semibold text-cta hover:text-cta-hover">
+                    <Plus className="size-4" /> Add predecessor
+                  </button>
+                  <button onClick={() => setAddingTrial(true)} className="flex items-center gap-1 text-sm font-semibold text-cta hover:text-cta-hover">
+                    <FlaskConical className="size-4" /> Add trial
+                  </button>
+                </div>
               )}
             </li>
           )}

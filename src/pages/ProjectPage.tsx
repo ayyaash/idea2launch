@@ -367,7 +367,7 @@ function BoardView({ projectId, tasks, canEdit, canAdd }: { projectId: string; t
                 {col.map((t) => {
                   const owner = t.owner_id ? store.profileById.get(t.owner_id) : undefined;
                   const subs = store.tasks.filter((s) => s.parent_id === t.id);
-                  const blocked = t.status !== "done" && store.dependencies.some((d) => d.task_id === t.id && store.taskById.get(d.depends_on_id)?.status !== "done");
+                  const blocked = t.status !== "done" && (() => { const b = store.blockersOf(t.id); return b.tasks.length + b.trials.length > 0; })();
                   return (
                     <article key={t.id} draggable={canEdit} onDragStart={() => setDragId(t.id)} onDragEnd={() => { setDragId(null); setOver(null); }}
                       onClick={() => openTask(t.id)} aria-label={t.title}
@@ -449,7 +449,7 @@ function TimelineView({ tasks }: { tasks: Task[] }) {
   const rowOf = new Map(dated.map((t, i) => [t.id, i]));
   const span = (t: Task) => ({ s: toDate(t.start_date ?? t.due_date)!, e: toDate(t.due_date ?? t.start_date)! });
   const preds = (id: string) => store.dependencies.filter((d) => d.task_id === id).map((d) => store.taskById.get(d.depends_on_id)).filter(Boolean) as Task[];
-  const isLocked = (t: Task) => t.status !== "done" && preds(t.id).some((p) => p.status !== "done");
+  const isLocked = (t: Task) => t.status !== "done" && (preds(t.id).some((p) => p.status !== "done") || store.blockersOf(t.id).trials.length > 0);
   // arrows between tasks shown on this timeline
   const links = store.dependencies.filter((d) => rowOf.has(d.task_id) && rowOf.has(d.depends_on_id)).map((d) => {
     const from = store.taskById.get(d.depends_on_id)!;

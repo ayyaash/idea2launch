@@ -21,7 +21,8 @@ export function TaskRow({ task, canEdit, showProject, depth = 0, expanded, onTog
   const changeStatus = useStatusChange();
   const project = store.projectById.get(task.project_id);
   const subs = store.tasks.filter((t) => t.parent_id === task.id);
-  const blocked = task.status !== "done" && store.dependencies.some((d) => d.task_id === task.id && store.taskById.get(d.depends_on_id)?.status !== "done");
+  const trialSubs = store.taskTrials.filter((l) => l.task_id === task.id && l.kind === "subtask");
+  const blocked = task.status !== "done" && (() => { const b = store.blockersOf(task.id); return b.tasks.length + b.trials.length > 0; })();
   const done = task.status === "done";
   const setOwner = (owner_id: string | null, intern_name: string) => store.patchTask(task.id, { owner_id, intern_name });
   const toast = useToast();
@@ -65,10 +66,10 @@ export function TaskRow({ task, canEdit, showProject, depth = 0, expanded, onTog
             </span>
           )}
         </button>
-        {blocked && <Lock className="size-3.5 shrink-0 text-amber-600" aria-label="Waiting on another task" />}
-        {subs.length > 0 && (
-          <span className="flex shrink-0 items-center gap-0.5 text-xs text-slate-500" title="Subtasks">
-            <ListTree className="size-3.5" />{subs.filter((s) => s.status === "done").length}/{subs.length}
+        {blocked && <Lock className="size-3.5 shrink-0 text-amber-600" aria-label="Waiting on a predecessor" />}
+        {subs.length + trialSubs.length > 0 && (
+          <span className="flex shrink-0 items-center gap-0.5 text-xs text-slate-500" title={trialSubs.length ? `Subtasks, including ${trialSubs.length} trial${trialSubs.length > 1 ? "s" : ""}` : "Subtasks"}>
+            <ListTree className="size-3.5" />{subs.filter((s) => s.status === "done").length + trialSubs.filter((l) => l.trial.status === "done").length}/{subs.length + trialSubs.length}
           </span>
         )}
       </div>
