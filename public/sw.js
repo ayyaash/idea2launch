@@ -24,7 +24,7 @@ self.addEventListener("fetch", (e) => {
   if (req.mode === "navigate") {
     e.respondWith(
       fetch(req)
-        .then((res) => { caches.open(CACHE).then((c) => c.put("/", res.clone())); return res; })
+        .then((res) => { if (res.ok) keepPage(res.clone()); return res; })
         .catch(() => caches.match("/")),
     );
     return;
@@ -40,3 +40,18 @@ self.addEventListener("fetch", (e) => {
     );
   }
 });
+
+// Save the page for offline use. When it changed (a new release), drop the old release's
+// files from the cache, keeping the ones the new page names; its other files are cached again as used.
+async function keepPage(res) {
+  const c = await caches.open(CACHE);
+  const old = await c.match("/");
+  const [html, oldHtml] = await Promise.all([res.clone().text(), old ? old.text() : ""]);
+  await c.put("/", res);
+  if (!oldHtml || html === oldHtml) return;
+  const keep = new Set(html.match(/\/assets\/[^"' )>]+/g) ?? []);
+  for (const k of await c.keys()) {
+    const path = new URL(k.url).pathname;
+    if (path.startsWith("/assets/") && !keep.has(path)) await c.delete(k);
+  }
+}

@@ -13,7 +13,7 @@ import { progressOf, today } from "../lib/metrics";
 import { canAddTask, canContribute, canEditProject, canManageProject, isManager } from "../lib/perms";
 import { ApprovalBanner, ApprovalPill } from "../components/Approval";
 import { exportToExcel } from "../lib/excel";
-import type { Priority, ProjectStatus, Section, Task, TaskStatus } from "../lib/types";
+import type { Priority, ProjectStatus, Task, TaskStatus } from "../lib/types";
 import { Avatar, Button, Card, EmptyState, IconButton, Pill, Select, Spinner, Tabs, cx, useConfirm } from "../components/ui";
 import { ProjectForm } from "../components/ProjectForm";
 import { CopyProjectModal } from "../components/CopyProjectModal";
@@ -167,7 +167,7 @@ function StatusText({ s }: { s: ProjectStatus }) {
 }
 
 /* ------------------------------ List ------------------------------ */
-type Group = { key: string; title: string; dot?: string; sectionId?: string | null; status?: TaskStatus; tasks: Task[]; section?: Section };
+type Group = { key: string; title: string; dot?: string; status?: TaskStatus; tasks: Task[] };
 
 function ListView({ projectId, tasks, canEdit, canAdd }: { projectId: string; tasks: Task[]; canEdit: boolean; canAdd: boolean }) {
   const { me } = useAuth();

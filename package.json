@@ -6,6 +6,7 @@
     "build": "tsc --noEmit -p . && vite build",
     "preview": "vite preview",
     "test:backend": "node --test tests/backend.test.mjs",
+    "test:unit": "node --test tests/import.test.mjs",
     "seed:demo": "node tests/seed-demo.mjs",
     "build:sql": "node scripts/build-setup-sql.mjs"
   },

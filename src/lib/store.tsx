@@ -3,7 +3,7 @@ import { supabase, fetchAll, errorText } from "./supabase";
 import { useAuth } from "./auth";
 import { useToast } from "../components/Toast";
 import type {
-  Category, Collaborator, Dependency, Notification, Profile, Project, ProjectMember, Section, Settings, Task, TaskTrial, Trial,
+  Category, Collaborator, Dependency, Notification, Profile, Project, ProjectMember, Settings, Task, TaskTrial, Trial,
 } from "./types";
 
 const DEFAULT_SETTINGS: Settings = { overload_threshold: 25, max_upload_mb: 10, company_name: "Idea2Launch", week_starts_on: 1, default_phases: [], trial_form_headers: {} };
@@ -13,8 +13,9 @@ interface Data {
   profiles: Profile[];
   categories: Category[];
   projects: Project[];
+  /** Every project code in use, including pending and rejected projects this person can't see. */
+  projectCodes: string[];
   members: ProjectMember[];
-  sections: Section[];
   tasks: Task[];
   collaborators: Collaborator[];
   dependencies: Dependency[];
@@ -32,7 +33,6 @@ interface Store extends Data {
   membersOf: (projectId: string) => Set<string>;
   /** Predecessors of a task that aren't Done yet: tasks and linked trials. */
   blockersOf: (taskId: string) => { tasks: Task[]; trials: Trial[] };
-  sectionsOf: (projectId: string) => Section[];
   refresh: () => Promise<void>;
   refreshNotifications: () => Promise<void>;
   /** Run a write; on error show a toast and return null. Refreshes data afterwards. */
@@ -46,7 +46,7 @@ interface Store extends Data {
 const StoreContext = createContext<Store | null>(null);
 
 const EMPTY: Data = {
-  ready: false, profiles: [], categories: [], projects: [], members: [], sections: [], tasks: [], collaborators: [],
+  ready: false, profiles: [], categories: [], projects: [], projectCodes: [], members: [], tasks: [], collaborators: [],
   dependencies: [], taskTrials: [], notifications: [], settings: DEFAULT_SETTINGS,
 };
 
@@ -54,7 +54,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const { me } = useAuth();
   const toast = useToast();
   const [data, setData] = useState<Data>(EMPTY);
-  const loading = useRef(false);
+  const loading = useRef<Promise<void> | null>(null);
+  const again = useRef<Promise<void> | null>(null);
 
   const refreshNotifications = useCallback(async () => {
     if (!me) return;
@@ -63,16 +64,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setData((d) => ({ ...d, notifications: rows ?? [] }));
   }, [me]);
 
-  const refresh = useCallback(async () => {
-    if (!me || loading.current) return;
-    loading.current = true;
+  const refresh = useCallback(async (): Promise<void> => {
+    if (!me) return;
+    // A reload is already running: it may have read the data before a save that just finished,
+    // so run once more when it's done (callers wait for that second run).
+    if (loading.current) { again.current ??= loading.current.then(() => { again.current = null; return refresh(); }); return again.current; }
+    let finish!: () => void;
+    loading.current = new Promise<void>((r) => { finish = r; });
     try {
-      const [profiles, categories, projects, members, sections, tasks, collaborators, dependencies, settingsRows, taskTrials] = await Promise.all([
+      const [profiles, categories, projects, members, tasks, collaborators, dependencies, settingsRows, taskTrials, codes] = await Promise.all([
         fetchAll<Profile>((a, b) => supabase.from("profiles").select("*").order("full_name").range(a, b)),
         fetchAll<Category>((a, b) => supabase.from("categories").select("*").order("sort_order").order("name").range(a, b)),
         fetchAll<Project>((a, b) => supabase.from("projects").select("*").order("start_date", { nullsFirst: false }).range(a, b)),
         fetchAll<ProjectMember>((a, b) => supabase.from("project_members").select("project_id,user_id").range(a, b)),
-        fetchAll<Section>((a, b) => supabase.from("project_sections").select("*").order("sort_order").order("created_at").range(a, b)),
         fetchAll<Task>((a, b) => supabase.from("tasks").select("*").order("sort_order").order("created_at").order("id").range(a, b)),
         fetchAll<Collaborator>((a, b) => supabase.from("task_collaborators").select("*").range(a, b)),
         fetchAll<Dependency>((a, b) => supabase.from("task_dependencies").select("task_id,depends_on_id").range(a, b)),
@@ -80,18 +84,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         // the trial links table may not exist yet on an older database: carry on without it
         fetchAll<TaskTrial>((a, b) => supabase.from("task_trials").select("task_id,trial_id,kind,trial:trials(*)").order("created_at").range(a, b) as unknown as PromiseLike<{ data: TaskTrial[] | null; error: { message: string } | null }>)
           .then((rows) => rows.filter((r) => r.trial), () => [] as TaskTrial[]),
+        // older database without project_codes(): fall back to the projects this person can see
+        supabase.rpc("project_codes").then(({ data: rows, error }) => (error ? null : (rows as string[]))),
       ]);
       const settings = { ...DEFAULT_SETTINGS } as Record<string, unknown>;
       for (const r of settingsRows) settings[r.key] = r.value;
       setData((d) => ({
-        ...d, ready: true, profiles, categories, projects, members, sections, tasks, collaborators, dependencies, taskTrials,
+        ...d, ready: true, profiles, categories, projects, projectCodes: codes ?? projects.map((p) => p.code), members, tasks, collaborators, dependencies, taskTrials,
         settings: settings as unknown as Settings,
       }));
     } catch (e) {
       toast.error(`Couldn't load data: ${errorText(e)}`);
       setData((d) => ({ ...d, ready: true }));
     } finally {
-      loading.current = false;
+      loading.current = null;
+      finish();
     }
   }, [me, toast]);
 
@@ -171,11 +178,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       memberMap.get(m.project_id)!.add(m.user_id);
     }
     const empty = new Set<string>();
-    const sectionsByProject = new Map<string, Section[]>();
-    for (const s of data.sections) {
-      if (!sectionsByProject.has(s.project_id)) sectionsByProject.set(s.project_id, []);
-      sectionsByProject.get(s.project_id)!.push(s);
-    }
     const blockersOf = (id: string) => ({
       tasks: data.dependencies.filter((d) => d.task_id === id).map((d) => taskById.get(d.depends_on_id))
         .filter((t): t is Task => !!t && t.status !== "done"),
@@ -184,7 +186,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return {
       ...data, profileById, projectById, categoryById, taskById, blockersOf,
       membersOf: (id: string) => memberMap.get(id) ?? empty,
-      sectionsOf: (id: string) => sectionsByProject.get(id) ?? [],
       refresh, refreshNotifications, mutate, patchTask, patchProject, reorderTasks,
     };
   }, [data, refresh, refreshNotifications, mutate, patchTask, patchProject, reorderTasks]);

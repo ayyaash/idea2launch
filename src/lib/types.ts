@@ -45,13 +45,6 @@ export interface Project {
   review_note: string;
 }
 
-export interface Section {
-  id: string;
-  project_id: string;
-  name: string;
-  sort_order: number;
-}
-
 export interface ProjectMember {
   project_id: string;
   user_id: string;

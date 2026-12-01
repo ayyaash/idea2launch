@@ -1,4 +1,4 @@
-import type { Category, Project } from "./types";
+import type { Category } from "./types";
 
 /** Two or three letters for a category: its short code, or the initials of its name. */
 export function categoryCode(cat: Category | undefined | null): string {
@@ -15,12 +15,12 @@ export function initials(name: string): string {
 }
 
 /** Next free code RD-YY-CC-NN for a category and start date (the year comes from the start date). */
-export function suggestCode(projects: Project[], cat: Category | undefined | null, startDate?: string | null): string {
+export function suggestCode(codes: string[], cat: Category | undefined | null, startDate?: string | null): string {
   const year = (startDate && /^\d{4}/.test(startDate) ? startDate.slice(2, 4) : String(new Date().getFullYear()).slice(2));
   const prefix = `RD-${year}-${categoryCode(cat)}-`;
-  const nums = projects
-    .filter((p) => p.code.toUpperCase().startsWith(prefix))
-    .map((p) => parseInt(p.code.slice(prefix.length), 10))
+  const nums = codes
+    .filter((c) => c.toUpperCase().startsWith(prefix))
+    .map((c) => parseInt(c.slice(prefix.length), 10))
     .filter((n) => !isNaN(n));
   return `${prefix}${String((nums.length ? Math.max(...nums) : 0) + 1).padStart(2, "0")}`;
 }

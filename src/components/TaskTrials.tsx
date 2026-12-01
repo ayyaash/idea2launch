@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { FlaskConical, Plus, Search, X } from "lucide-react";
 import { useStore } from "../lib/store";
+import { useAuth } from "../lib/auth";
+import { canApprove } from "../lib/perms";
 import { supabase } from "../lib/supabase";
 import { fmtDate } from "../lib/format";
 import { TRIAL_STATUS_LABEL, TRIAL_STATUS_STYLE, trialName, trialWhen } from "../lib/trials";
@@ -20,6 +22,9 @@ export function TaskTrialRows({ task, kind, canEdit, adding, onAddingChange }: {
 }) {
   const store = useStore();
   const links = store.taskTrials.filter((l) => l.task_id === task.id && l.kind === kind);
+  const { me } = useAuth();
+  // unlinking an unfinished predecessor trial unlocks the task: Coordinators and up only
+  const canUnlink = (t: Trial) => canEdit && (kind === "subtask" || t.status === "done" || canApprove(me));
   const [open, setOpen] = useState<Trial | "new" | null>(null);
 
   async function link(trialId: string) {
@@ -32,7 +37,7 @@ export function TaskTrialRows({ task, kind, canEdit, adding, onAddingChange }: {
     <>
       {links.map((l) => (
         <TrialLine key={l.trial_id} trial={l.trial} onOpen={() => setOpen(l.trial)}
-          onRemove={canEdit ? () => store.mutate(() => supabase.from("task_trials").delete().match({ task_id: task.id, trial_id: l.trial_id }), { success: "Trial unlinked" }) : undefined} />
+          onRemove={canUnlink(l.trial) ? () => store.mutate(() => supabase.from("task_trials").delete().match({ task_id: task.id, trial_id: l.trial_id }), { success: "Trial unlinked" }) : undefined} />
       ))}
       {canEdit && adding && (
         <li className="px-2.5 py-1.5">

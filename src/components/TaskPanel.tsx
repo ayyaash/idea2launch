@@ -148,7 +148,9 @@ function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => void })
       confirm: "Delete", danger: true,
     });
     if (!ok) return;
-    const paths = files.map((f) => f.storage_path);
+    // the files of its subtasks go too (the database deletes their rows along with the task)
+    const { data: all } = await supabase.from("attachments").select("storage_path").in("task_id", [task!.id, ...subtasks.map((t) => t.id)]);
+    const paths = (all ?? files).map((f) => f.storage_path);
     const r = await store.mutate(() => supabase.from("tasks").delete().eq("id", task!.id).select("id"), { success: "Task deleted" });
     if (r && paths.length) await supabase.storage.from("attachments").remove(paths);
     onClose();
@@ -470,6 +472,9 @@ function CommentBox({ onPost }: { onPost: (body: string) => Promise<boolean> }) 
 }
 
 function DependencyEditor({ task, waitingOn, blocking, canEdit }: { task: Task; waitingOn: Task[]; blocking: Task[]; canEdit: boolean }) {
+  const { me } = useAuth();
+  // removing an unfinished predecessor unlocks the task: Coordinators and up only
+  const canUnlink = (done: boolean) => canEdit && (done || canApprove(me));
   const store = useStore();
   const openTask = useOpenTask();
   const [adding, setAdding] = useState(false);
@@ -512,7 +517,7 @@ function DependencyEditor({ task, waitingOn, blocking, canEdit }: { task: Task; 
         <p className="mb-1 text-xs font-medium text-slate-600">Must be Done before this task can start</p>
         <ul className="rounded-xl ring-1 ring-line [&>li+li]:border-t [&>li+li]:border-line-soft">
           {waitingOn.map((t) => (
-            <Row key={t.id} t={t} onRemove={canEdit ? () => store.mutate(() => supabase.from("task_dependencies").delete().match({ task_id: task.id, depends_on_id: t.id })) : undefined} />
+            <Row key={t.id} t={t} onRemove={canUnlink(t.status === "done") ? () => store.mutate(() => supabase.from("task_dependencies").delete().match({ task_id: task.id, depends_on_id: t.id })) : undefined} />
           ))}
           <TaskTrialRows task={task} kind="predecessor" canEdit={canEdit} adding={addingTrial} onAddingChange={setAddingTrial} />
           {waitingOn.length === 0 && trialPreds.length === 0 && !adding && !addingTrial && <li className="px-2.5 py-1.5 text-sm text-slate-400">No predecessors</li>}
