@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { supabase, fetchAll, errorText } from "./supabase";
 import { useAuth } from "./auth";
+import { setAvatarOrder } from "./format";
 import { useToast } from "../components/Toast";
 import type {
   Category, Collaborator, Dependency, Notification, Profile, Project, ProjectMember, Settings, Task, TaskTrial, Trial,
@@ -87,6 +88,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         // older database without project_codes(): fall back to the projects this person can see
         supabase.rpc("project_codes").then(({ data: rows, error }) => (error ? null : (rows as string[]))),
       ]);
+      setAvatarOrder(profiles);
       const settings = { ...DEFAULT_SETTINGS } as Record<string, unknown>;
       for (const r of settingsRows) settings[r.key] = r.value;
       setData((d) => ({

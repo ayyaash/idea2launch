@@ -225,17 +225,16 @@ function EditPersonModal({ person, onClose }: { person: Profile | null; onClose:
   const toast = useToast();
   const [name, setName] = useState("");
   const [title, setTitle] = useState("");
-  const [color, setColor] = useState(SWATCHES[0]);
   const [busy, setBusy] = useState(false);
   const [bm, setBm] = useState<number | null>(null);
   const [bd, setBd] = useState<number | null>(null);
-  useEffect(() => { if (person) { setName(person.full_name); setTitle(person.job_title); setColor(person.color); setBm(person.birth_month); setBd(person.birth_day); } }, [person?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (person) { setName(person.full_name); setTitle(person.job_title); setBm(person.birth_month); setBd(person.birth_day); } }, [person?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!person) return null;
   async function save() {
     const be = birthdayError(bm, bd);
     if (be) return toast.error(be);
     setBusy(true);
-    const { error } = await supabase.from("profiles").update({ full_name: name.trim(), job_title: title.trim(), color, birth_month: bm, birth_day: bd, ...(bm ? { birthday_asked: true } : {}) }).eq("id", person!.id);
+    const { error } = await supabase.from("profiles").update({ full_name: name.trim(), job_title: title.trim(), birth_month: bm, birth_day: bd, ...(bm ? { birthday_asked: true } : {}) }).eq("id", person!.id);
     setBusy(false);
     if (error) return toast.error(errorText(error));
     toast.success("Saved");
@@ -250,7 +249,6 @@ function EditPersonModal({ person, onClose }: { person: Profile | null; onClose:
         <Field label="Job title"><Input value={title} onChange={(e) => setTitle(e.target.value)} /></Field>
         {person.role !== "intern" && <div><span className="mb-1 block text-[13px] font-semibold text-slate-600">Birthday</span>
           <BirthdayField month={bm} day={bd} onChange={(m, d) => { setBm(m); setBd(d); }} /></div>}
-        <Field label="Avatar colour"><ColorPicker value={color} onChange={setColor} colors={SWATCHES} /></Field>
       </div>
     </Modal>
   );
