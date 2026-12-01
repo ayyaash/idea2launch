@@ -150,11 +150,28 @@ const cellInput = "w-full min-w-0 bg-transparent px-2 py-1.5 text-[13px] text-in
 const th = "border border-line bg-slate-50 px-2 py-1.5 text-left text-xs font-semibold text-slate-600";
 const td = "border border-line p-0 align-top";
 
-function Title({ main, sub }: { main: string; sub: string }) {
+/** The company document header, as on the controlled paper forms: logo, form title, and the document control box. */
+function Title({ main, sub, h, setHeader }: { main: string; sub?: string; h: Record<string, string>; setHeader: (k: string, v: string) => void }) {
+  const ctl = (k: string, label: string) => (
+    <label className="flex items-baseline gap-1.5">
+      <span className="shrink-0 text-slate-600">{label}:</span>
+      <input aria-label={label} className="min-w-0 flex-1 bg-transparent py-0.5 text-ink outline-none focus:bg-brand-50/60" value={h[k] ?? ""} onChange={(e) => setHeader(k, e.target.value)} />
+    </label>
+  );
   return (
-    <div className="mb-5 text-center">
-      <p className="text-base font-semibold tracking-tight">{main}</p>
-      <p className="text-sm font-semibold text-brand-600 uppercase">{sub}</p>
+    <div className="mb-5 grid grid-cols-1 border border-line sm:grid-cols-[1fr_1.35fr_1fr] print:grid-cols-[1fr_1.35fr_1fr]">
+      <div className="flex items-center justify-center border-b border-line bg-white p-3 sm:border-r sm:border-b-0 print:border-r print:border-b-0">
+        <img src="/atlas-axillia.png" alt="Atlas Axillia" className="h-11 w-auto" />
+      </div>
+      <div className="flex flex-col items-center justify-center border-b border-line p-3 text-center font-serif text-lg leading-snug font-semibold tracking-wide uppercase sm:border-r sm:border-b-0 print:border-r print:border-b-0">
+        <span>{main}</span>
+        {sub && <span>{sub}</span>}
+      </div>
+      <div className="flex flex-col justify-center gap-0.5 p-3 text-[13px]">
+        {ctl("doc_number", "Document Number")}
+        {ctl("version_number", "Version Number")}
+        <p className="flex items-baseline gap-1.5"><span className="text-slate-600">Page Number:</span><span className="font-semibold">1</span></p>
+      </div>
     </div>
   );
 }
@@ -246,7 +263,7 @@ function ProcessSheet({ tpl, h, v, setHeader, setCell, photoProps }: {
 }) {
   return (
     <>
-      <Title main="Trial Form" sub={tpl.title} />
+      <Title main="Trial Form" sub={tpl.title} h={h} setHeader={setHeader} />
       <div className="grid grid-cols-1 sm:grid-cols-3 [&>*]:-mt-px [&>*]:-ml-px">
         <Box label="Date"><Text label="Date" type="date" value={h.date} onChange={(x) => setHeader("date", x)} /></Box>
         <Box label="Item"><Text label="Item" value={h.item} onChange={(x) => setHeader("item", x)} /></Box>
@@ -327,7 +344,7 @@ function SectionRows({ s, v, setCell, photoProps }: {
 function GeneralSheet({ h, setHeader }: { h: Record<string, string>; setHeader: (k: string, v: string) => void }) {
   return (
     <>
-      <Title main="Trial Requisition" sub="General" />
+      <Title main="Trial Requisition" h={h} setHeader={setHeader} />
       <div className="grid grid-cols-1 sm:grid-cols-3 [&>*]:-mt-px [&>*]:-ml-px">
         <Box label="Date"><Text label="Date" type="date" value={h.date} onChange={(x) => setHeader("date", x)} /></Box>
         <Box label="Item"><Text label="Item" value={h.item} onChange={(x) => setHeader("item", x)} /></Box>
@@ -391,7 +408,7 @@ function MptSheet({ d, h, v, setHeader, setCell, change, photoProps }: {
 
   return (
     <>
-      <Title main="Main Plant Trial" sub="MPT cover sheet" />
+      <Title main="Main Plant Trial" h={h} setHeader={setHeader} />
       <div className="grid grid-cols-1 sm:grid-cols-2 [&>*]:-mt-px [&>*]:-ml-px">
         <Box label="Trial date"><Text label="Trial date" type="date" value={h.trial_date} onChange={(x) => setHeader("trial_date", x)} /></Box>
         <Box label="Trial No"><Text label="Trial No" value={h.trial_no} onChange={(x) => setHeader("trial_no", x)} /></Box>

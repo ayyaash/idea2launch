@@ -197,3 +197,5 @@ button, a, input, select, textarea { transition-property: color, background-colo
   .trial-sheet input::-webkit-calendar-picker-indicator { display: none; }
   .break-inside-avoid { break-inside: avoid; }
 }
+/* page numbers on every printed page of a trial form */
+@page { margin: 12mm 10mm 14mm; @bottom-right { content: "Page " counter(page) " of " counter(pages); font-size: 9pt; color: #555; } }
