@@ -221,7 +221,7 @@ export function TrialPaper({ trial, d, editable, change, photoProps }: {
       {kind === "mpt" ? (
         <MptSheet trialNo={trial.trial_no} d={d} h={h} v={v} setHeader={setHeader} setCell={setCell} change={change} photoProps={{ ...photoProps, editable }} />
       ) : kind === "general" ? (
-        <GeneralSheet h={h} setHeader={setHeader} />
+        <GeneralSheet trialNo={trial.trial_no} d={d} h={h} setHeader={setHeader} change={change} editable={editable} />
       ) : (
         <ProcessSheet trialNo={trial.trial_no} tpl={FORM_TEMPLATES[kind]} h={h} v={v} setHeader={setHeader} setCell={setCell} photoProps={{ ...photoProps, editable }} />
       )}
@@ -471,20 +471,52 @@ function SectionRows({ s, v, setCell, photoProps }: {
 
 /* ---------- General (Trial Requisition) ---------- */
 
-function GeneralSheet({ h, setHeader }: { h: Record<string, string>; setHeader: (k: string, v: string) => void }) {
+function GeneralSheet({ trialNo, d, h, setHeader, change, editable }: {
+  trialNo: string; d: FormData; h: Record<string, string>; setHeader: (k: string, v: string) => void;
+  change: (fn: (o: FormData) => FormData) => void; editable: boolean;
+}) {
+  const blank = { point: "", value: "", remarks: "" };
+  const checks = d.checks?.length ? d.checks : editable ? [blank] : [];
+  const setCheck = (i: number, k: keyof typeof blank, v: string) =>
+    change((o) => { const rows = [...(o.checks?.length ? o.checks : [blank])]; rows[i] = { ...rows[i], [k]: v }; return { ...o, checks: rows }; });
   return (
     <>
       <Title main="Trial Requisition" form="general" />
-      <div className="grid grid-cols-1 sm:grid-cols-3 [&>*]:-mt-px [&>*]:-ml-px">
+      <div className="grid grid-cols-1 sm:grid-cols-4 [&>*]:-mt-px [&>*]:-ml-px">
         <Box label="Date"><Text label="Date" type="date" value={h.date} onChange={(x) => setHeader("date", x)} /></Box>
+        <Box label="Trial No"><p className="px-2 py-1.5 text-[13px] text-ink">{trialNo}</p></Box>
         <Box label="Item"><Text label="Item" value={h.item} onChange={(x) => setHeader("item", x)} /></Box>
         <Box label="Department"><Text label="Department" value={h.department} onChange={(x) => setHeader("department", x)} /></Box>
-        <div className="border border-line sm:col-span-3">
+        <div className="border border-line sm:col-span-4">
           <p className="px-2 pt-1.5 text-xs font-semibold text-slate-600">Trial description:</p>
           <Area label="Trial description" value={h.description} onChange={(x) => setHeader("description", x)} rows={5} placeholder="What is the trial, and what is needed for it?" />
         </div>
-        <Box label="Trial approved by (please mention qty.)" className="sm:col-span-3"><Text label="Trial approved by, quantity" value={h.approved_qty} onChange={(x) => setHeader("approved_qty", x)} /></Box>
+        <Box label="Trial approved by (please mention qty.)" className="sm:col-span-4"><Text label="Trial approved by, quantity" value={h.approved_qty} onChange={(x) => setHeader("approved_qty", x)} /></Box>
       </div>
+
+      {checks.length > 0 && (
+        <div className="mt-6 overflow-x-auto">
+          <table className="w-full min-w-[560px] border-collapse">
+            <colgroup><col className="w-[38%]" /><col className="w-[30%]" /><col /></colgroup>
+            <thead><tr><th className={th}>Check point</th><th className={th}>Value</th><th className={th}>Remarks</th>{editable && <th className={cx(th, "no-print w-8")} />}</tr></thead>
+            <tbody>{checks.map((r, i) => (
+              <tr key={i} className="break-inside-avoid">
+                <td className={td}><Area label="Check point" value={r.point} onChange={(x) => setCheck(i, "point", x)} rows={1} placeholder="e.g. Cavity pressure" /></td>
+                <td className={td}><Area label="Value" value={r.value} onChange={(x) => setCheck(i, "value", x)} rows={1} /></td>
+                <td className={td}><Area label="Remarks" value={r.remarks} onChange={(x) => setCheck(i, "remarks", x)} rows={1} /></td>
+                {editable && <td className="no-print w-8 border border-line text-center">
+                  <button type="button" aria-label="Remove check point" onClick={() => change((o) => ({ ...o, checks: checks.filter((_, j) => j !== i) }))} className="text-slate-400 hover:text-red-600"><Trash2 className="mx-auto size-3.5" /></button>
+                </td>}
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      )}
+      {editable && (
+        <button type="button" onClick={() => change((o) => ({ ...o, checks: [...checks, blank] }))} className="no-print mt-1.5 flex items-center gap-1 text-xs font-semibold text-cta hover:text-cta-hover">
+          <Plus className="size-3.5" /> Add check point
+        </button>
+      )}
 
       <div className="mt-8 break-inside-avoid">
         <p className="mb-2 text-center text-sm font-semibold">Results</p>

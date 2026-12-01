@@ -163,6 +163,8 @@ export interface FormData {
   observations?: { process: string; notes: string }[];
   actions?: { action: string; person: string; timeline: string }[];
   outcome?: string;
+  /** General form: check points people add themselves */
+  checks?: { point: string; value: string; remarks: string }[];
 }
 
 /** The form a trial uses, or null when it has none (older trials). */
@@ -218,7 +220,7 @@ export function formProgress(t: Trial): { filled: number; total: number } | null
 /* ---------- e-sign ---------- */
 
 /** One place on a form that someone signs: a department, a department role, or Approved / Authorized by. */
-export interface SignSlot { slot: string; label: string; final: boolean }
+export interface SignSlot { slot: string; label: string; final: boolean; /** department, when it has two signers */ group?: string; role?: string }
 
 const slug = (s: string) => s.toLowerCase().replace(/&/g, "n").replace(/[^a-z0-9]+/g, "");
 
@@ -226,15 +228,15 @@ const slug = (s: string) => s.toLowerCase().replace(/&/g, "n").replace(/[^a-z0-9
 export function signSlots(kind: "mpt" | TrialFormType): SignSlot[] {
   if (kind === "mpt") {
     return MPT_DEPARTMENTS.flatMap((dep) => [
-      { slot: `${slug(dep)}:rep`, label: `${dep} · Representative`, final: false },
-      { slot: `${slug(dep)}:manager`, label: `${dep} · Manager`, final: false },
+      { slot: `${slug(dep)}:rep`, label: `${dep} · Representative`, final: false, group: dep, role: "Representative" },
+      { slot: `${slug(dep)}:manager`, label: `${dep} · Manager`, final: false, group: dep, role: "Manager" },
     ]);
   }
   if (kind === "general") {
     return [
       ...GENERAL_DEPARTMENTS.flatMap((dep) => [
-        { slot: `${dep.id}:que`, label: `${dep.label} · QUA / QUE`, final: false },
-        { slot: `${dep.id}:dh`, label: `${dep.label} · D.H.`, final: false },
+        { slot: `${dep.id}:que`, label: `${dep.label} · QUA / QUE`, final: false, group: dep.label === dep.name ? dep.label : `${dep.label} (${dep.name})`, role: "QUA / QUE" },
+        { slot: `${dep.id}:dh`, label: `${dep.label} · D.H.`, final: false, group: dep.label === dep.name ? dep.label : `${dep.label} (${dep.name})`, role: "D.H." },
       ]),
       { slot: "approved", label: "Approved by", final: true },
       { slot: "authorized", label: "Authorized by", final: true },

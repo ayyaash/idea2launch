@@ -1,17 +1,21 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { addMonths, format, parseISO, startOfMonth, endOfMonth } from "date-fns";
-import { ChevronLeft, ChevronRight, Download, ExternalLink, FlaskConical, Plus, Search, X, CalendarClock, CheckCircle2, AlertTriangle, Lock, ListTree } from "lucide-react";
+import { ChevronLeft, ChevronRight, ClipboardList, Download, FlaskConical, PenLine, Plus, Search, X, CalendarClock, CheckCircle2, AlertTriangle, Lock, ListTree } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useStore } from "../lib/store";
 import { useAuth } from "../lib/auth";
 import { supabase } from "../lib/supabase";
 import { canContribute } from "../lib/perms";
 import { fmtDate } from "../lib/format";
-import { TRIAL_RESULT_LABEL, TRIAL_RESULT_STYLE, TRIAL_STATUS_LABEL, TRIAL_STATUS_STYLE, linkLabel } from "../lib/trials";
+import { TRIAL_RESULT_LABEL, TRIAL_RESULT_STYLE, TRIAL_STATUS_LABEL, TRIAL_STATUS_STYLE } from "../lib/trials";
 import type { Trial, TrialLink, TrialNote, TrialStatus } from "../lib/types";
-import { Avatar, Button, Card, EmptyState, Input, PageHeader, Select, Spinner, cx } from "../components/ui";
-import { TrialForm } from "../components/TrialForm";
+import { Avatar, Button, Card, EmptyState, Input, Modal, PageHeader, Select, Spinner, cx } from "../components/ui";
+import { useToast } from "../components/Toast";
+import { errorText } from "../lib/supabase";
+import { TrialForm, canEditTrial } from "../components/TrialForm";
 import { TrialDetail } from "../components/TrialDetail";
+import { TrialSheet } from "../components/TrialSheet";
+import { formProgress, formTitle } from "../lib/trialForms";
 
 export type { Trial, TrialStatus } from "../lib/types";
 
@@ -36,20 +40,40 @@ export default function Trials() {
   /** Feedback notes and document links of the trials on screen, by trial. */
   const [notes, setNotes] = useState<Map<string, TrialNote[]>>(new Map());
   const [docs, setDocs] = useState<Map<string, TrialLink[]>>(new Map());
+  /** Signatures asked for and given, by trial. */
+  const [signs, setSigns] = useState<Map<string, { asked: number; signed: number; failed: number }>>(new Map());
+  const [formId, setFormId] = useState<string | null>(null);
+  /** Trials planned in an earlier month and still not done: shown first, in red, in the current month. */
+  const [carried, setCarried] = useState<Set<string>>(new Set());
+  const [moving, setMoving] = useState<Trial | null>(null);
 
   const load = useCallback(async () => {
     const from = format(startOfMonth(month), "yyyy-MM-dd");
     const to = format(endOfMonth(month), "yyyy-MM-dd");
-    const [{ data }, { data: m }] = await Promise.all([
+    const thisMonth = format(startOfMonth(new Date()), "yyyy-MM-dd") === from;
+    const [{ data }, { data: m }, { data: old }] = await Promise.all([
       supabase.from("trials").select("*").gte("list_date", from).lte("list_date", to).order("list_date").order("created_at"),
       supabase.from("trials").select("mould").neq("mould", "").limit(1000),
+      thisMonth
+        ? supabase.from("trials").select("*").in("status", ["planned", "postponed"]).lt("planned_date", from).order("planned_date").order("created_at")
+        : Promise.resolve({ data: [] }),
     ]);
-    const list = (data ?? []) as Trial[];
+    const older = (old ?? []) as Trial[];
+    setCarried(new Set(older.map((t) => t.id)));
+    const list = [...older, ...((data ?? []) as Trial[])];
     const ids = list.map((t) => t.id);
-    const [{ data: n }, { data: l }] = ids.length ? await Promise.all([
+    const [{ data: n }, { data: l }, { data: so }] = ids.length ? await Promise.all([
       supabase.from("trial_notes").select("*").in("trial_id", ids).order("created_at"),
       supabase.from("trial_links").select("*").in("trial_id", ids).order("created_at"),
-    ]) : [{ data: [] }, { data: [] }];
+      supabase.from("trial_signoffs").select("trial_id, signed_at, result").in("trial_id", ids),
+    ]) : [{ data: [] }, { data: [] }, { data: [] }];
+    const sg = new Map<string, { asked: number; signed: number; failed: number }>();
+    for (const x of (so ?? []) as { trial_id: string; signed_at: string | null; result: string }[]) {
+      const c = sg.get(x.trial_id) ?? { asked: 0, signed: 0, failed: 0 };
+      c.asked++; if (x.signed_at) c.signed++; if (x.result === "failed") c.failed++;
+      sg.set(x.trial_id, c);
+    }
+    setSigns(sg);
     const group = <T extends { trial_id: string }>(xs: T[]) => {
       const m = new Map<string, T[]>();
       for (const x of xs) m.set(x.trial_id, [...(m.get(x.trial_id) ?? []), x]);
@@ -74,15 +98,16 @@ export default function Trials() {
   }), [rows, project, status, q, store.projectById, notes]);
 
   const counts = useMemo(() => {
-    const r = rows ?? [];
+    const r = (rows ?? []).filter((t) => !carried.has(t.id));
     return {
       total: r.length,
       planned: r.filter((t) => t.status === "planned").length,
       done: r.filter((t) => t.status === "done").length,
       late: r.filter((t) => isLate(t) || isOverdue(t)).length,
       other: r.filter((t) => t.status === "postponed" || t.status === "cancelled").length,
+      carried: carried.size,
     };
-  }, [rows]);
+  }, [rows, carried]);
 
   async function exportMonth() {
     const { default: writeExcelFile } = await import("write-excel-file/browser");
@@ -130,7 +155,7 @@ export default function Trials() {
         <Stat icon={<FlaskConical />} tint="bg-brand-50 text-brand-600" label="Trials this month" value={counts.total} />
         <Stat icon={<CalendarClock />} tint="bg-sky-50 text-sky-600" label="Planned" value={counts.planned} tone="text-sky-700" onClick={() => setStatus(status === "planned" ? "" : "planned")} active={status === "planned"} />
         <Stat icon={<CheckCircle2 />} tint="bg-emerald-50 text-emerald-600" label="Done" value={counts.done} tone="text-emerald-700" onClick={() => setStatus(status === "done" ? "" : "done")} active={status === "done"} />
-        <Stat icon={<AlertTriangle />} tint="bg-red-50 text-red-600" label="Late or overdue" value={counts.late} tone={counts.late ? "text-red-600" : undefined} />
+        <Stat icon={<AlertTriangle />} tint="bg-red-50 text-red-600" label="Late or overdue" value={counts.late + counts.carried} tone={counts.late + counts.carried ? "text-red-600" : undefined} />
       </div>
 
       <Card className="overflow-hidden">
@@ -171,12 +196,12 @@ export default function Trials() {
                   <th className="px-2 py-2 font-medium">Project</th>
                   <th className="px-2 py-2 font-medium">Responsible</th>
                   <th className="px-2 py-2 font-medium">Status</th>
-                  <th className="px-2 py-2 font-medium">Document</th>
+                  <th className="px-2 py-2 font-medium">Trial form</th>
                   <th className="px-2 py-2 font-medium">Feedback</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line-soft">
-                {shown.map((t) => <TrialRow key={t.id} t={t} notes={notes.get(t.id) ?? []} docs={docs.get(t.id) ?? []} onOpen={() => setOpenId(t.id)} />)}
+                {shown.map((t) => <TrialRow key={t.id} t={t} carried={carried.has(t.id)} notes={notes.get(t.id) ?? []} sign={signs.get(t.id)} onOpen={() => setOpenId(t.id)} onForm={() => setFormId(t.id)} onMove={() => setMoving(t)} />)}
               </tbody>
             </table>
           </div>
@@ -186,6 +211,10 @@ export default function Trials() {
       {adding && (
         <TrialForm trial={null} month={month} moulds={moulds} internNames={(rows ?? []).map((t) => t.intern_name)}
           onClose={() => setAdding(false)} onSaved={(id) => { setAdding(false); load(); store.refresh(); setOpenId(id); }} />
+      )}
+      {moving && <MoveTrial t={moving} onClose={() => setMoving(null)} onDone={() => { setMoving(null); load(); store.refresh(); }} />}
+      {formId && rows?.find((t) => t.id === formId) && (
+        <TrialSheet trial={rows.find((t) => t.id === formId)!} onClose={() => setFormId(null)} onSaved={() => load()} />
       )}
       {openId && (
         <TrialDetail key={openId} trialId={openId} month={month} moulds={moulds} internNames={(rows ?? []).map((t) => t.intern_name)}
@@ -205,7 +234,8 @@ function Stat({ icon, tint, label, value, tone, onClick, active }: { icon: React
   );
 }
 
-function TrialRow({ t, notes, docs, onOpen }: { t: Trial; notes: TrialNote[]; docs: TrialLink[]; onOpen: () => void }) {
+function TrialRow({ t, carried, notes, sign, onOpen, onForm, onMove }: { t: Trial; carried: boolean; notes: TrialNote[]; sign?: { asked: number; signed: number; failed: number }; onOpen: () => void; onForm: () => void; onMove: () => void }) {
+  const { me } = useAuth();
   const store = useStore();
   const p = t.project_id ? store.projectById.get(t.project_id) : undefined;
   const owner = t.owner_id ? store.profileById.get(t.owner_id) : undefined;
@@ -213,10 +243,16 @@ function TrialRow({ t, notes, docs, onOpen }: { t: Trial; notes: TrialNote[]; do
   const overdue = isOverdue(t);
   const links = store.taskTrials.filter((l) => l.trial_id === t.id);
   return (
-    <tr className="cursor-pointer align-top hover:bg-slate-50" onClick={onOpen}>
+    <tr className={cx("cursor-pointer align-top", carried ? "bg-red-50 hover:bg-red-100/70 [&>td:first-child]:border-l-4 [&>td:first-child]:border-red-500" : "hover:bg-slate-50")} onClick={onOpen}>
       <td className="whitespace-nowrap px-4 py-2.5 text-slate-700">{fmtDate(t.request_date, "d MMM")}</td>
       <td className="whitespace-nowrap px-2 py-2.5 font-medium text-ink">{t.planned_date ? fmtDate(t.planned_date, "d MMM") : <span className="font-normal text-slate-400">Not set</span>}
-        {overdue && <span className="block text-[11px] font-semibold text-red-600">Not run yet</span>}</td>
+        {(overdue || carried) && <span className="block text-[11px] font-semibold text-red-600">{carried ? `Not done, from ${fmtDate(t.planned_date!, "MMM")}` : "Not run yet"}</span>}
+        {carried && canEditTrial(me, t) && (
+          <button type="button" onClick={(e) => { e.stopPropagation(); onMove(); }}
+            className="mt-1 flex items-center gap-1 rounded-md bg-white px-1.5 py-0.5 text-[11px] font-semibold text-red-700 ring-1 ring-red-300 hover:bg-red-100">
+            <CalendarClock className="size-3" /> Reschedule
+          </button>
+        )}</td>
       <td className="whitespace-nowrap px-2 py-2.5 text-slate-700">{t.actual_date ? fmtDate(t.actual_date, "d MMM") : <span className="text-slate-300">–</span>}
         {late && <span className="block text-[11px] font-semibold text-amber-700">{lateDays(t)} days late</span>}</td>
       <td className="max-w-44 px-2 py-2.5 font-medium text-ink"><span className="block font-mono text-[11px] font-normal text-slate-500">{t.trial_no}</span><span className="line-clamp-2">{t.mould || <span className="text-slate-300">–</span>}</span></td>
@@ -239,24 +275,28 @@ function TrialRow({ t, notes, docs, onOpen }: { t: Trial; notes: TrialNote[]; do
         <span className={cx("inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ring-1", STATUS_STYLE[t.status])}>{STATUS_LABEL[t.status]}</span>
         {t.result && <span className={cx("mt-1 flex w-fit rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1", TRIAL_RESULT_STYLE[t.result])}>{TRIAL_RESULT_LABEL[t.result]}</span>}
       </td>
-      <td className="px-2 py-2.5" onClick={(e) => e.stopPropagation()}><DocLinks t={t} docs={docs} /></td>
+      <td className="px-2 py-2.5" onClick={(e) => e.stopPropagation()}><FormCell t={t} sign={sign} onOpen={onForm} /></td>
       <td className="max-w-72 px-2 py-2.5 text-slate-600"><LatestFeedback t={t} notes={notes} /></td>
     </tr>
   );
 }
 
-function DocLinks({ t, docs }: { t: Trial; docs: TrialLink[] }) {
-  const all = [...(t.doc_url ? [{ url: t.doc_url, label: "" }] : []), ...docs];
-  if (!all.length) return <span className="text-slate-300">–</span>;
+/** The trial's form: which one, how far it is filled in, and its signatures. Opens the form. */
+function FormCell({ t, sign, onOpen }: { t: Trial; sign?: { asked: number; signed: number; failed: number }; onOpen: () => void }) {
+  const name = formTitle(t);
+  if (!name) return <span className="text-slate-300">–</span>;
+  const p = formProgress(t);
   return (
-    <div className="space-y-0.5">
-      {all.slice(0, 2).map((d, i) => (
-        <a key={i} href={d.url} target="_blank" rel="noopener noreferrer" className="flex max-w-40 items-center gap-1 text-brand-600 hover:underline">
-          <ExternalLink className="size-3.5 shrink-0" /><span className="truncate">{linkLabel(d.url, d.label)}</span>
-        </a>
-      ))}
-      {all.length > 2 && <span className="block text-xs text-slate-500">+{all.length - 2} more</span>}
-    </div>
+    <button type="button" onClick={onOpen} title="Open the trial form" className="group flex max-w-44 flex-col items-start text-left">
+      <span className="flex items-center gap-1 font-medium text-brand-600 group-hover:underline">
+        <ClipboardList className="size-3.5 shrink-0" /><span className="truncate">{t.is_mpt ? "MPT sheet" : name.replace(" (Trial Requisition)", "")}</span>
+      </span>
+      {sign?.asked
+        ? <span className={cx("mt-0.5 flex items-center gap-1 text-[11px]", sign.failed ? "font-semibold text-red-600" : sign.signed === sign.asked ? "font-semibold text-emerald-600" : "text-slate-500")}>
+            <PenLine className="size-3" />{sign.signed} of {sign.asked} signed{sign.failed ? ` · ${sign.failed} Failed` : ""}
+          </span>
+        : p && <span className="mt-0.5 text-[11px] text-slate-500">{p.filled ? `${p.filled} of ${p.total} filled in` : "Not filled in yet"}</span>}
+    </button>
   );
 }
 
@@ -274,5 +314,34 @@ function LatestFeedback({ t, notes }: { t: Trial; notes: TrialNote[] }) {
         {count > 1 && <> · {count} notes</>}
       </span>
     </>
+  );
+}
+
+/** Move a trial left over from an earlier month to a day in this month. */
+function MoveTrial({ t, onClose, onDone }: { t: Trial; onClose: () => void; onDone: () => void }) {
+  const toast = useToast();
+  const now = new Date();
+  const min = format(startOfMonth(now), "yyyy-MM-dd");
+  const max = format(endOfMonth(now), "yyyy-MM-dd");
+  const [date, setDate] = useState(format(now, "yyyy-MM-dd"));
+  const [busy, setBusy] = useState(false);
+  async function save() {
+    if (date < min || date > max) { toast.error(`Pick a day in ${format(now, "MMMM")}.`); return; }
+    setBusy(true);
+    const r = await supabase.from("trials").update({ planned_date: date, status: "planned" }).eq("id", t.id).select("id");
+    setBusy(false);
+    if (r.error) { toast.error(errorText(r.error)); return; }
+    if (!r.data?.length) { toast.error("You can't change this trial."); return; }
+    toast.success(`${t.trial_no} moved to ${format(parseISO(date), "d MMM")}`);
+    onDone();
+  }
+  return (
+    <Modal open onClose={onClose} title="Reschedule to this month"
+      footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button variant="primary" loading={busy} onClick={save}>Reschedule</Button></>}>
+      <p className="mb-3 text-sm text-slate-600">
+        <span className="font-mono">{t.trial_no}</span> {t.mould || t.purpose} was planned for {fmtDate(t.planned_date!, "d MMM yyyy")} and hasn't been done. Pick its new date in {format(now, "MMMM")}.
+      </p>
+      <Input type="date" aria-label="New planned date" value={date} min={min} max={max} onChange={(e) => setDate(e.target.value)} className="w-48" />
+    </Modal>
   );
 }

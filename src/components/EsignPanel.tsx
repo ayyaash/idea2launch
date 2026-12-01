@@ -110,6 +110,12 @@ function AskModal({ trial, signoffs, onClose, onDone }: { trial: Trial; signoffs
   const [busy, setBusy] = useState(false);
   const free = slots.filter((s) => !existing.get(s.slot)?.signed_at);
   const count = free.filter((s) => picked[s.slot]).length;
+  // departments with two signers (General, MPT) show as one row with a tick per signer
+  const groups: [string | undefined, typeof slots][] = [];
+  for (const s of slots) {
+    const last = groups[groups.length - 1];
+    if (s.group && last?.[0] === s.group) last[1].push(s); else groups.push([s.group, [s]]);
+  }
 
   async function submit() {
     const list = free.filter((s) => picked[s.slot]).map((s) => ({ slot: s.slot, label: s.label, final: s.final, name: (names[s.slot] ?? "").trim() }));
@@ -134,25 +140,30 @@ function AskModal({ trial, signoffs, onClose, onDone }: { trial: Trial; signoffs
         <button type="button" className="text-slate-500 hover:text-ink" onClick={() => setPicked({})}>Clear</button>
       </div>
       <ul className="divide-y divide-line-soft rounded-lg ring-1 ring-line-soft">
-        {slots.map((s) => {
-          const ex = existing.get(s.slot);
-          const signed = !!ex?.signed_at;
-          return (
-            <li key={s.slot} className={cx("flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2", signed && "opacity-60")}>
-              <label className="flex min-w-44 flex-1 items-center gap-2.5 text-sm">
-                <input type="checkbox" className="size-4 accent-[var(--color-cta)]" disabled={signed} checked={!!picked[s.slot]}
-                  onChange={(e) => setPicked((p) => ({ ...p, [s.slot]: e.target.checked }))} />
-                <span className="font-medium text-ink">{s.label}</span>
-                {s.final && <span className="text-xs text-slate-500">after the departments</span>}
-                {signed ? <span className="text-xs text-emerald-600">Signed</span> : ex ? <span className="text-xs text-slate-500">Link already sent</span> : null}
-              </label>
-              {!signed && (
-                <Input aria-label={`Who should sign for ${s.label}`} placeholder="Name (optional)" className="h-8 w-full text-sm sm:w-52"
-                  value={names[s.slot] ?? ""} onChange={(e) => { const v = e.target.value; setNames((n) => ({ ...n, [s.slot]: v })); setPicked((p) => ({ ...p, [s.slot]: true })); }} />
-              )}
-            </li>
-          );
-        })}
+        {groups.map(([group, items]) => (
+          <li key={group ?? items[0].slot} className="px-3 py-2">
+            {group && <p className="mb-1 text-sm font-semibold text-ink">{group}</p>}
+            <div className="space-y-1.5">{items.map((s) => {
+              const ex = existing.get(s.slot);
+              const signed = !!ex?.signed_at;
+              return (
+                <div key={s.slot} className={cx("flex flex-wrap items-center gap-x-3 gap-y-1.5", group && "pl-1", signed && "opacity-60")}>
+                  <label className="flex min-w-44 flex-1 items-center gap-2.5 text-sm">
+                    <input type="checkbox" className="size-4 accent-[var(--color-cta)]" disabled={signed} checked={!!picked[s.slot]}
+                      onChange={(e) => setPicked((p) => ({ ...p, [s.slot]: e.target.checked }))} />
+                    <span className={group ? "text-ink" : "font-medium text-ink"}>{s.role ?? s.label}</span>
+                    {s.final && <span className="text-xs text-slate-500">after the departments</span>}
+                    {signed ? <span className="text-xs text-emerald-600">Signed</span> : ex ? <span className="text-xs text-slate-500">Link already sent</span> : null}
+                  </label>
+                  {!signed && (
+                    <Input aria-label={`Who should sign for ${s.label}`} placeholder="Name (optional)" className="h-8 w-full text-sm sm:w-52"
+                      value={names[s.slot] ?? ""} onChange={(e) => { const v = e.target.value; setNames((n) => ({ ...n, [s.slot]: v })); setPicked((p) => ({ ...p, [s.slot]: true })); }} />
+                  )}
+                </div>
+              );
+            })}</div>
+          </li>
+        ))}
       </ul>
     </Modal>
   );
