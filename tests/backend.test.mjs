@@ -604,14 +604,19 @@ test("share link: completed trials for anyone with the link, only while on", asy
 });
 
 test("trial numbers: TR-YY-MM-NN by request month, kept for good", async () => {
+  // a year no earlier run used, so the monthly count starts at 01
+  const { data: used } = await service.from("trials").select("request_date").gte("request_date", "2031-01-01");
+  const years = new Set((used ?? []).map((r) => r.request_date.slice(0, 4)));
+  let y = 2031; while (years.has(String(y))) y++;
+  const yy = String(y).slice(2);
   const add = async (d) => ok(await people.mo.from("trials").insert({ mould: "N", purpose: "P", request_date: d }).select("id, trial_no").single());
-  const a = await add("2031-03-05");
-  const b = await add("2031-03-20");
-  const c = await add("2031-04-01");
-  assert.equal(a.trial_no, "TR-31-03-01");
-  assert.equal(b.trial_no, "TR-31-03-02");
-  assert.equal(c.trial_no, "TR-31-04-01");
+  const a = await add(`${y}-03-05`);
+  const b = await add(`${y}-03-20`);
+  const c = await add(`${y}-04-01`);
+  assert.equal(a.trial_no, `TR-${yy}-03-01`);
+  assert.equal(b.trial_no, `TR-${yy}-03-02`);
+  assert.equal(c.trial_no, `TR-${yy}-04-01`);
   // editing dates or the number itself doesn't change it
-  ok(await people.mo.from("trials").update({ request_date: "2031-05-01", trial_no: "X" }).eq("id", a.id));
-  assert.equal(ok(await people.mo.from("trials").select("trial_no").eq("id", a.id).single()).trial_no, "TR-31-03-01");
+  ok(await people.mo.from("trials").update({ request_date: `${y}-05-01`, trial_no: "X" }).eq("id", a.id));
+  assert.equal(ok(await people.mo.from("trials").select("trial_no").eq("id", a.id).single()).trial_no, `TR-${yy}-03-01`);
 });
