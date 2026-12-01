@@ -147,6 +147,7 @@ export function TrialDetail({ trialId, onClose, onChanged, month, moulds, intern
       <div className="flex-1 overflow-y-auto px-5 pt-4 pb-8 scroll-thin sm:px-6">
         <div className="mb-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
           <span className="inline-flex items-center gap-1 font-medium text-brand-600"><FlaskConical className="size-3.5" /> {trial.is_mpt ? "Main Plant Trial (MPT)" : "R&D trial"}</span>
+          {trial.trial_no && <><span aria-hidden>·</span><span className="font-mono font-medium text-ink">{trial.trial_no}</span></>}
           {project && <>
             <span aria-hidden>·</span>
             <Link to={`/projects/${project.id}`} onClick={onClose} className="font-medium hover:text-navy-700">

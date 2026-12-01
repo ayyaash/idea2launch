@@ -53,7 +53,7 @@ function SignView({ b, token, reload }: { b: SignBundle; token: string; reload: 
   return (
     <SheetFrame
       title={`Sign as ${b.me.slot_label}`}
-      subtitle={`Trial form · ${formTitle(b.trial)} · ${b.trial.mould || "Untitled trial"}`}
+      subtitle={`${b.trial.trial_no} · ${formTitle(b.trial)} · ${b.trial.mould || "Untitled trial"}`}
       actions={<PrintButton files={b.files} urls={urls} />}>
       <SheetCtx.Provider value={{ headers: b.headers, signoffs: b.signoffs }}>
         <div className="no-print mx-auto mb-4 max-w-4xl rounded-xl bg-white p-4 ring-1 ring-line sm:px-6">

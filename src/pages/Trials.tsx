@@ -68,7 +68,7 @@ export default function Trials() {
     if (q) {
       const s = q.toLowerCase();
       const p = t.project_id ? store.projectById.get(t.project_id) : undefined;
-      if (![t.mould, t.purpose, t.feedback, t.intern_name, p?.code ?? "", p?.name ?? "", ...(notes.get(t.id) ?? []).map((x) => x.body)].some((x) => x.toLowerCase().includes(s))) return false;
+      if (![t.trial_no ?? "", t.mould, t.purpose, t.feedback, t.intern_name, p?.code ?? "", p?.name ?? "", ...(notes.get(t.id) ?? []).map((x) => x.body)].some((x) => x.toLowerCase().includes(s))) return false;
     }
     return true;
   }), [rows, project, status, q, store.projectById, notes]);
@@ -90,12 +90,12 @@ export default function Trials() {
     const s = (v: string | null | undefined) => (v ? { value: v, type: String } : null);
     const d = (v: string | null) => (v ? { value: parseISO(v), type: Date, format: "yyyy-mm-dd" } : null);
     const data = [
-      ["Request date", "Planned date", "Actual date", "Product", "Purpose", "Project", "Responsible", "Status", "Result", "Late (days)", "Document links", "Feedback"].map(h),
+      ["Trial No", "Request date", "Planned date", "Actual date", "Product", "Purpose", "Project", "Responsible", "Status", "Result", "Late (days)", "Document links", "Feedback"].map(h),
       ...shown.map((t) => {
         const p = t.project_id ? store.projectById.get(t.project_id) : undefined;
         const late = isLate(t) ? lateDays(t) : 0;
         return [
-          d(t.request_date), d(t.planned_date), d(t.actual_date), s(t.mould), s(t.purpose), s(p ? `${p.code} · ${p.name}` : ""),
+          s(t.trial_no), d(t.request_date), d(t.planned_date), d(t.actual_date), s(t.mould), s(t.purpose), s(p ? `${p.code} · ${p.name}` : ""),
           s(t.owner_id ? (t.intern_name ? `${t.intern_name} (${store.profileById.get(t.owner_id)?.full_name ?? "Intern"})` : store.profileById.get(t.owner_id)?.full_name) : ""), s(STATUS_LABEL[t.status]),
           s(t.result ? TRIAL_RESULT_LABEL[t.result] : ""),
           late ? { value: late, type: Number } : null,
@@ -219,7 +219,7 @@ function TrialRow({ t, notes, docs, onOpen }: { t: Trial; notes: TrialNote[]; do
         {overdue && <span className="block text-[11px] font-semibold text-red-600">Not run yet</span>}</td>
       <td className="whitespace-nowrap px-2 py-2.5 text-slate-700">{t.actual_date ? fmtDate(t.actual_date, "d MMM") : <span className="text-slate-300">–</span>}
         {late && <span className="block text-[11px] font-semibold text-amber-700">{lateDays(t)} days late</span>}</td>
-      <td className="max-w-44 px-2 py-2.5 font-medium text-ink"><span className="line-clamp-2">{t.mould || <span className="text-slate-300">–</span>}</span></td>
+      <td className="max-w-44 px-2 py-2.5 font-medium text-ink"><span className="block font-mono text-[11px] font-normal text-slate-500">{t.trial_no}</span><span className="line-clamp-2">{t.mould || <span className="text-slate-300">–</span>}</span></td>
       <td className="max-w-64 px-2 py-2.5 text-slate-700"><span className="line-clamp-2">{t.purpose}</span>
         {links.map((l) => {
           const task = store.taskById.get(l.task_id);

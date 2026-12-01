@@ -10,7 +10,7 @@ import { FormFiles, PrintFiles, useSignedUrls } from "../components/FormFiles";
 import { IconButton, Input, Spinner, cx } from "../components/ui";
 
 interface Row {
-  id: string; mould: string; purpose: string; request_date: string; planned_date: string | null; actual_date: string | null;
+  id: string; trial_no: string; mould: string; purpose: string; request_date: string; planned_date: string | null; actual_date: string | null;
   result: TrialResult; is_mpt: boolean; form_type: Trial["form_type"]; owner_name: string;
   project: { code: string; name: string } | null; signed: number; files: number;
 }
@@ -40,7 +40,7 @@ export default function SharedTrials({ token }: { token: string }) {
   const list = useMemo(() => {
     if (!rows) return [];
     const s = q.trim().toLowerCase();
-    return s ? rows.filter((r) => [r.mould, r.purpose, r.owner_name, r.project?.code, r.project?.name, formTitle(r)].join(" ").toLowerCase().includes(s)) : rows;
+    return s ? rows.filter((r) => [r.trial_no, r.mould, r.purpose, r.owner_name, r.project?.code, r.project?.name, formTitle(r)].join(" ").toLowerCase().includes(s)) : rows;
   }, [rows, q]);
 
   if (rows === null) return <Spinner label="Loading trials" />;
@@ -81,7 +81,7 @@ export default function SharedTrials({ token }: { token: string }) {
                 <button type="button" onClick={() => show(r.id)} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-slate-50">
                   <span className="hidden w-24 shrink-0 text-xs text-slate-500 sm:block">{format(new Date(when(r)), "d MMM yyyy")}</span>
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium text-ink">{r.mould || r.purpose || "Untitled trial"}</p>
+                    <p className="truncate text-sm font-medium text-ink"><span className="mr-2 font-mono text-xs font-normal text-slate-500">{r.trial_no}</span>{r.mould || r.purpose || "Untitled trial"}</p>
                     <p className="truncate text-xs text-slate-500">
                       <span className="sm:hidden">{format(new Date(when(r)), "d MMM yyyy")} · </span>
                       {formTitle(r) || "No form"}{r.project ? ` · ${r.project.code} ${r.project.name}` : ""}{r.owner_name ? ` · ${r.owner_name}` : ""}
@@ -125,7 +125,7 @@ function SharedForm({ token, id, onClose }: { token: string; id: string; onClose
   if (b === false) return <SheetFrame title="Trial form" actions={close}><p className="mx-auto max-w-md rounded-xl bg-white p-6 text-center text-sm text-slate-600 ring-1 ring-line">This trial can't be shown.</p></SheetFrame>;
   const hasForm = b.trial.is_mpt || !!b.trial.form_type;
   return (
-    <SheetFrame title={hasForm ? `Trial form · ${formTitle(b.trial)}` : "Trial"} subtitle={b.trial.mould || "Untitled trial"}
+    <SheetFrame title={hasForm ? `Trial form · ${formTitle(b.trial)}` : "Trial"} subtitle={`${b.trial.trial_no} · ${b.trial.mould || "Untitled trial"}`}
       actions={<>{hasForm && <PrintButton files={b.files} urls={urls} />}{close}</>}>
       <SheetCtx.Provider value={{ headers: b.headers, signoffs: b.signoffs }}>
         {hasForm

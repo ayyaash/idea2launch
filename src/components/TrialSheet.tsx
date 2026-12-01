@@ -206,7 +206,7 @@ export function TrialSheet({ trial, onClose, onSaved }: { trial: Trial; onClose:
 
 /** The paper itself. Read only when `editable` is false (sign page, share page, signed forms). */
 export function TrialPaper({ trial, d, editable, change, photoProps }: {
-  trial: Pick<Trial, "is_mpt" | "form_type">; d: FormData; editable: boolean;
+  trial: Pick<Trial, "is_mpt" | "form_type" | "trial_no">; d: FormData; editable: boolean;
   change: (fn: (o: FormData) => FormData) => void; photoProps: PhotoProps;
 }) {
   const kind = trialFormKind(trial);
@@ -219,11 +219,11 @@ export function TrialPaper({ trial, d, editable, change, photoProps }: {
   return (
     <fieldset disabled={!editable} className="paper mx-auto block max-w-4xl min-w-0 rounded-xl bg-white p-4 text-[13px] text-ink shadow-sm ring-1 ring-line sm:p-8">
       {kind === "mpt" ? (
-        <MptSheet d={d} h={h} v={v} setHeader={setHeader} setCell={setCell} change={change} photoProps={{ ...photoProps, editable }} />
+        <MptSheet trialNo={trial.trial_no} d={d} h={h} v={v} setHeader={setHeader} setCell={setCell} change={change} photoProps={{ ...photoProps, editable }} />
       ) : kind === "general" ? (
         <GeneralSheet h={h} setHeader={setHeader} />
       ) : (
-        <ProcessSheet tpl={FORM_TEMPLATES[kind]} h={h} v={v} setHeader={setHeader} setCell={setCell} photoProps={{ ...photoProps, editable }} />
+        <ProcessSheet trialNo={trial.trial_no} tpl={FORM_TEMPLATES[kind]} h={h} v={v} setHeader={setHeader} setCell={setCell} photoProps={{ ...photoProps, editable }} />
       )}
     </fieldset>
   );
@@ -387,7 +387,8 @@ function Photos({ section, label, p }: { section: string; label: string; p: Phot
 
 /* ---------- Injection, Blow, Foiling, Screen Printing ---------- */
 
-function ProcessSheet({ tpl, h, v, setHeader, setCell, photoProps }: {
+function ProcessSheet({ trialNo, tpl, h, v, setHeader, setCell, photoProps }: {
+  trialNo: string;
   tpl: FormTemplate; h: Record<string, string>; v: Record<string, ValueCell>;
   setHeader: (k: string, v: string) => void; setCell: (id: string, k: keyof ValueCell, v: string) => void; photoProps: PhotoProps;
 }) {
@@ -397,7 +398,7 @@ function ProcessSheet({ tpl, h, v, setHeader, setCell, photoProps }: {
       <div className="grid grid-cols-1 sm:grid-cols-3 [&>*]:-mt-px [&>*]:-ml-px">
         <Box label="Date"><Text label="Date" type="date" value={h.date} onChange={(x) => setHeader("date", x)} /></Box>
         <Box label="Item"><Text label="Item" value={h.item} onChange={(x) => setHeader("item", x)} /></Box>
-        <Box label="Trial No"><Text label="Trial No" value={h.trial_no} onChange={(x) => setHeader("trial_no", x)} /></Box>
+        <Box label="Trial No"><p className="px-2 py-1.5 text-[13px] text-ink">{trialNo}</p></Box>
         <Box label="Start time"><Text label="Start time" type="time" value={h.start_time} onChange={(x) => setHeader("start_time", x)} /></Box>
         <Box label="Finish time" className="sm:col-span-2"><Text label="Finish time" type="time" value={h.finish_time} onChange={(x) => setHeader("finish_time", x)} /></Box>
         <Box label="Purpose" className="sm:col-span-3"><Area label="Purpose" value={h.purpose} onChange={(x) => setHeader("purpose", x)} rows={1} /></Box>
@@ -512,7 +513,8 @@ function GeneralSheet({ h, setHeader }: { h: Record<string, string>; setHeader: 
 
 /* ---------- MPT cover sheet ---------- */
 
-function MptSheet({ d, h, v, setHeader, setCell, change, photoProps }: {
+function MptSheet({ trialNo, d, h, v, setHeader, setCell, change, photoProps }: {
+  trialNo: string;
   d: FormData; h: Record<string, string>; v: Record<string, ValueCell>;
   setHeader: (k: string, v: string) => void; setCell: (id: string, k: keyof ValueCell, v: string) => void;
   change: (fn: (o: FormData) => FormData) => void; photoProps: PhotoProps;
@@ -539,7 +541,7 @@ function MptSheet({ d, h, v, setHeader, setCell, change, photoProps }: {
       <Title main="Main Plant Trial" form="mpt" />
       <div className="grid grid-cols-1 sm:grid-cols-2 [&>*]:-mt-px [&>*]:-ml-px">
         <Box label="Trial date"><Text label="Trial date" type="date" value={h.trial_date} onChange={(x) => setHeader("trial_date", x)} /></Box>
-        <Box label="Trial No"><Text label="Trial No" value={h.trial_no} onChange={(x) => setHeader("trial_no", x)} /></Box>
+        <Box label="Trial No"><p className="px-2 py-1.5 text-[13px] text-ink">{trialNo}</p></Box>
         <Box label="Project name" className="sm:col-span-2"><Text label="Project name" value={h.project_name} onChange={(x) => setHeader("project_name", x)} /></Box>
         <Box label="Plant" className="sm:col-span-2"><Text label="Plant" value={h.plant} onChange={(x) => setHeader("plant", x)} /></Box>
         <Box label="Trial objective" className="sm:col-span-2"><Area label="Trial objective" value={h.objective} onChange={(x) => setHeader("objective", x)} /></Box>

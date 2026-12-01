@@ -602,3 +602,16 @@ test("share link: completed trials for anyone with the link, only while on", asy
   ok(await people.admin.from("app_settings").upsert({ key: "public_trials", value: { token: "" } }));
   assert.equal(ok(await visitor.rpc("shared_trials", { p_token: token })), null);
 });
+
+test("trial numbers: TR-YY-MM-NN by request month, kept for good", async () => {
+  const add = async (d) => ok(await people.mo.from("trials").insert({ mould: "N", purpose: "P", request_date: d }).select("id, trial_no").single());
+  const a = await add("2031-03-05");
+  const b = await add("2031-03-20");
+  const c = await add("2031-04-01");
+  assert.equal(a.trial_no, "TR-31-03-01");
+  assert.equal(b.trial_no, "TR-31-03-02");
+  assert.equal(c.trial_no, "TR-31-04-01");
+  // editing dates or the number itself doesn't change it
+  ok(await people.mo.from("trials").update({ request_date: "2031-05-01", trial_no: "X" }).eq("id", a.id));
+  assert.equal(ok(await people.mo.from("trials").select("trial_no").eq("id", a.id).single()).trial_no, "TR-31-03-01");
+});

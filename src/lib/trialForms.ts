@@ -193,7 +193,7 @@ export function formProgress(t: Trial): { filled: number; total: number } | null
   const has = (s?: string) => !!s && !!s.trim();
   if (k === "mpt") {
     const h = d.header ?? {};
-    const keys = ["trial_date", "trial_no", "project_name", "plant", "objective"];
+    const keys = ["trial_date", "project_name", "plant", "objective"];
     return { filled: keys.filter((x) => has(h[x])).length + (d.processes?.some((p) => has(p.process)) ? 1 : 0) + (d.outcome ? 1 : 0), total: keys.length + 2 };
   }
   if (k === "general") {
