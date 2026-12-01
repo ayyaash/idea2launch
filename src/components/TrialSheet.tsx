@@ -7,7 +7,7 @@ import { useAuth } from "../lib/auth";
 import { supabase, errorText } from "../lib/supabase";
 import { canApprove } from "../lib/perms";
 import {
-  FORM_TEMPLATES, GENERAL_DEPARTMENTS, MPT_DEPARTMENTS, MPT_OUTCOMES, SIGNOFF_COLUMNS, deptSlot, formTitle, headerDefaults, trialFormKind,
+  FORM_TEMPLATES, MPT_OUTCOMES, SIGNOFF_COLUMNS, orderSignoffs, signoffName, formTitle, headerDefaults, trialFormKind,
   type FormData, type FormFile, type FormPhoto, type FormSection, type FormTemplate, type Signoff, type TrialBundle, type ValueCell,
 } from "../lib/trialForms";
 import type { Profile, Trial } from "../lib/types";
@@ -241,12 +241,12 @@ function ResultChip({ s }: { s: Signoff }) {
 }
 
 /** A signature box: the signature, name, date and OK / Failed once signed; who it waits for before. */
-function SigCell({ slot, withRemarks }: { slot: string; withRemarks?: boolean }) {
-  const s = useContext(SheetCtx).signoffs.find((x) => x.slot === slot);
-  if (!s?.signed_at) {
+function SigCell({ s }: { s: Signoff }) {
+  if (!s.signed_at) {
     return (
       <td className="h-12 border border-line bg-slate-50/50 px-2 align-middle">
-        {s && <span className="no-print text-[11px] text-slate-400">Waiting for {s.requested_name || "a signature"}</span>}
+        <span className="text-[11px] text-slate-500">{s.requested_name || ""}</span>
+        <span className="no-print block text-[11px] text-slate-400">Waiting for the signature</span>
       </td>
     );
   }
@@ -260,24 +260,44 @@ function SigCell({ slot, withRemarks }: { slot: string; withRemarks?: boolean })
           <ResultChip s={s} />
         </div>
       </div>
-      {withRemarks && s.remarks && <p className="mt-1 text-[12px] whitespace-pre-wrap text-slate-700">{s.remarks}</p>}
     </td>
   );
 }
 
-/** The remarks written when signing (for a department with two signers, both, each with the role). */
-function RemarksCell({ slots }: { slots: { slot: string; role?: string }[] }) {
+/**
+ * The sign-off table on every form: only the people asked for signatures (Ask for signatures),
+ * one row each, with the department's full name, their remarks and signature.
+ */
+function SignTable({ kind, title }: { kind: "mpt" | Trial["form_type"]; title: string }) {
   const all = useContext(SheetCtx).signoffs;
-  const rows = slots.map((x) => ({ ...x, s: all.find((o) => o.slot === x.slot) })).filter((x) => x.s?.signed_at && (x.s.remarks || x.s.result === "failed"));
+  const k = (kind || "mpt") as Parameters<typeof orderSignoffs>[0];
+  const list = orderSignoffs(k, all);
   return (
-    <td className="border border-line px-2 py-1.5 align-top text-[12px]">
-      {rows.map(({ slot, role, s }) => (
-        <p key={slot} className={cx("whitespace-pre-wrap", s!.result === "failed" ? "text-red-700" : "text-slate-700")}>
-          {role && <span className="font-semibold text-slate-500">{role}: </span>}
-          {s!.result === "failed" && <span className="font-semibold">Failed. </span>}{s!.remarks}
-        </p>
-      ))}
-    </td>
+    <div className="mt-8 break-inside-avoid">
+      <p className="mb-2 text-center text-sm font-semibold">{title}</p>
+      <table className="w-full border-collapse">
+        <colgroup><col className="w-[24%]" /><col className="w-[46%]" /><col className="w-[30%]" /></colgroup>
+        <thead><tr><th className={th}>Department</th><th className={th}>Remarks</th><th className={th}>Signature</th></tr></thead>
+        <tbody>
+          {list.map((s) => (
+            <tr key={s.id} className="break-inside-avoid">
+              <td className={cx("border border-line px-2 py-3", s.final ? "font-semibold" : "font-medium")}>{signoffName(k, s)}</td>
+              <td className="border border-line px-2 py-1.5 align-top text-[12px]">
+                {s.signed_at && (s.remarks || s.result === "failed") && (
+                  <p className={cx("whitespace-pre-wrap", s.result === "failed" ? "text-red-700" : "text-slate-700")}>
+                    {s.result === "failed" && <span className="font-semibold">Failed. </span>}{s.remarks}
+                  </p>
+                )}
+              </td>
+              <SigCell s={s} />
+            </tr>
+          ))}
+          {!list.length && (
+            <tr><td colSpan={3} className="border border-line px-2 py-4 text-center text-xs text-slate-400">No one has been asked to sign yet. Use Ask for signatures to add the departments that sign.</td></tr>
+          )}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
@@ -415,17 +435,7 @@ function ProcessSheet({ trialNo, tpl, h, v, setHeader, setCell, photoProps }: {
         </table>
       </div>
 
-      <div className="mt-8 break-inside-avoid">
-        <p className="mb-2 text-center text-sm font-semibold">Remarks</p>
-        <table className="w-full border-collapse">
-          <colgroup><col className="w-[22%]" /><col className="w-[48%]" /><col className="w-[30%]" /></colgroup>
-          <thead><tr><th className={th}>Department</th><th className={th}>Remarks</th><th className={th}>Signature</th></tr></thead>
-          <tbody>
-            {tpl.departments.map((dep) => <tr key={dep} className="break-inside-avoid"><td className="border border-line px-2 py-3 font-medium">{dep}</td><RemarksCell slots={[{ slot: deptSlot(dep) }]} /><SigCell slot={deptSlot(dep)} /></tr>)}
-            <tr className="break-inside-avoid"><td className="border border-line px-2 py-3 font-semibold">Approved by</td><RemarksCell slots={[{ slot: "approved" }]} /><SigCell slot="approved" /></tr>
-          </tbody>
-        </table>
-      </div>
+      <SignTable kind={tpl.type} title="Remarks" />
     </>
   );
 }
@@ -518,27 +528,7 @@ function GeneralSheet({ trialNo, d, h, setHeader, change, editable }: {
         </button>
       )}
 
-      <div className="mt-8 break-inside-avoid">
-        <p className="mb-2 text-center text-sm font-semibold">Results</p>
-        <table className="w-full border-collapse">
-          <colgroup><col className="w-[18%]" /><col className="w-[46%]" /><col className="w-[18%]" /><col className="w-[18%]" /></colgroup>
-          <thead><tr><th className={th}>Department</th><th className={th}>Remarks</th><th className={th}>QUA / QUE signature</th><th className={th}>D.H. signature</th></tr></thead>
-          <tbody>
-            {GENERAL_DEPARTMENTS.map((dep) => (
-              <tr key={dep.id}><td className="border border-line px-2 py-4 font-medium" title={dep.name}>{dep.label}{dep.name !== dep.label && <span className="block text-[11px] font-normal text-slate-500">{dep.name}</span>}</td>
-                <RemarksCell slots={[{ slot: `${dep.id}:que`, role: "QUA / QUE" }, { slot: `${dep.id}:dh`, role: "D.H." }]} /><SigCell slot={`${dep.id}:que`} /><SigCell slot={`${dep.id}:dh`} /></tr>
-            ))}
-          </tbody>
-        </table>
-        <table className="mt-4 w-full border-collapse">
-          <colgroup><col className="w-[18%]" /><col className="w-[52%]" /><col className="w-[30%]" /></colgroup>
-          <thead><tr><th className={th}></th><th className={th}>Remarks</th><th className={th}>Signature</th></tr></thead>
-          <tbody>
-            <tr><td className="border border-line px-2 py-4 font-semibold">Approved by</td><RemarksCell slots={[{ slot: "approved" }]} /><SigCell slot="approved" /></tr>
-            <tr><td className="border border-line px-2 py-4 font-semibold">Authorized by</td><RemarksCell slots={[{ slot: "authorized" }]} /><SigCell slot="authorized" /></tr>
-          </tbody>
-        </table>
-      </div>
+      <SignTable kind="general" title="Results" />
     </>
   );
 }
@@ -659,13 +649,7 @@ function MptSheet({ trialNo, d, h, v, setHeader, setCell, change, photoProps }: 
         </div>
       </div>
 
-      <div className="mt-8 break-inside-avoid">
-        <table className="w-full border-collapse">
-          <colgroup><col className="w-[24%]" /><col className="w-[38%]" /><col className="w-[38%]" /></colgroup>
-          <thead><tr><th className={th}></th><th className={th}>Representative (name and signature)</th><th className={th}>Manager (name and signature)</th></tr></thead>
-          <tbody>{MPT_DEPARTMENTS.map((dep) => <tr key={dep} className="break-inside-avoid"><td className="border border-line px-2 py-3 font-medium">{dep}</td><SigCell slot={`${deptSlot(dep)}:rep`} withRemarks /><SigCell slot={`${deptSlot(dep)}:manager`} withRemarks /></tr>)}</tbody>
-        </table>
-      </div>
+      <SignTable kind="mpt" title="Sign-off" />
     </>
   );
 }

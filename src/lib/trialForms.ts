@@ -132,16 +132,23 @@ export const FORM_TYPE_LABEL: Record<TrialFormType, string> = {
 };
 export const FORM_TYPES = Object.keys(FORM_TYPE_LABEL) as TrialFormType[];
 
-/** General form ("Trial Requisition"): departments with two signatures each. */
-export const GENERAL_DEPARTMENTS = [
-  { id: "inm", label: "INM", name: "Injection Moulding Plant" },
-  { id: "rnd", label: "R&D", name: "R&D" },
-  { id: "asm", label: "ASM", name: "Assembly Plant" },
-  { id: "qua", label: "QUA", name: "Quality" },
+/** A department that can be asked to sign a form. The id starts each of its sign slots. */
+export interface SignDept { id: string; name: string }
+/** General form ("Trial Requisition"). */
+export const GENERAL_DEPARTMENTS: SignDept[] = [
+  { id: "inm", name: "Injection Moulding Plant" },
+  { id: "rnd", name: "R&D" },
+  { id: "asm", name: "Assembly Plant" },
+  { id: "qua", name: "Quality" },
 ];
-
 /** MPT cover sheet. */
-export const MPT_DEPARTMENTS = ["Production", "R&D", "Engineering", "QA", "Assembly"];
+export const MPT_DEPARTMENTS: SignDept[] = [
+  { id: "production", name: "Production" },
+  { id: "rnd", name: "R&D" },
+  { id: "engineering", name: "Engineering" },
+  { id: "qa", name: "Quality Assurance" },
+  { id: "assembly", name: "Assembly Plant" },
+];
 export const MPT_OUTCOMES = [
   { id: "launch", label: "Trial successful: no further trials are needed, and the product can proceed to launch" },
   { id: "refine", label: "Trial successful: but some further refinement is desirable as the product proceeds to launch" },
@@ -219,35 +226,46 @@ export function formProgress(t: Trial): { filled: number; total: number } | null
 
 /* ---------- e-sign ---------- */
 
-/** One place on a form that someone signs: a department, a department role, or Approved / Authorized by. */
-export interface SignSlot { slot: string; label: string; final: boolean; /** department, when it has two signers */ group?: string; role?: string }
+/** One place on a form that someone signs: one person of a department, or Approved / Authorized by. */
+export interface SignSlot { slot: string; label: string; final: boolean }
 
 const slug = (s: string) => s.toLowerCase().replace(/&/g, "n").replace(/[^a-z0-9]+/g, "");
 
-/** The places to sign on each form, in the order they appear on paper. */
-export function signSlots(kind: "mpt" | TrialFormType): SignSlot[] {
-  if (kind === "mpt") {
-    return MPT_DEPARTMENTS.flatMap((dep) => [
-      { slot: `${slug(dep)}:rep`, label: `${dep} · Representative`, final: false, group: dep, role: "Representative" },
-      { slot: `${slug(dep)}:manager`, label: `${dep} · Manager`, final: false, group: dep, role: "Manager" },
-    ]);
-  }
-  if (kind === "general") {
-    return [
-      ...GENERAL_DEPARTMENTS.flatMap((dep) => [
-        { slot: `${dep.id}:que`, label: `${dep.label} · QUA / QUE`, final: false, group: dep.label === dep.name ? dep.label : `${dep.label} (${dep.name})`, role: "QUA / QUE" },
-        { slot: `${dep.id}:dh`, label: `${dep.label} · D.H.`, final: false, group: dep.label === dep.name ? dep.label : `${dep.label} (${dep.name})`, role: "D.H." },
-      ]),
-      { slot: "approved", label: "Approved by", final: true },
-      { slot: "authorized", label: "Authorized by", final: true },
-    ];
-  }
+/** The departments that can sign each form, in the order they're listed on paper. */
+export function signDepartments(kind: "mpt" | TrialFormType): SignDept[] {
+  if (kind === "mpt") return MPT_DEPARTMENTS;
+  if (kind === "general") return GENERAL_DEPARTMENTS;
+  return FORM_TEMPLATES[kind].departments.map((name) => ({ id: slug(name), name }));
+}
+/** Who signs after all the departments. */
+export function finalSlots(kind: "mpt" | TrialFormType): SignSlot[] {
+  if (kind === "mpt") return [];
   return [
-    ...FORM_TEMPLATES[kind].departments.map((dep) => ({ slot: slug(dep), label: dep, final: false })),
     { slot: "approved", label: "Approved by", final: true },
+    ...(kind === "general" ? [{ slot: "authorized", label: "Authorized by", final: true }] : []),
   ];
 }
-export const deptSlot = (dep: string) => slug(dep);
+/**
+ * A department's sign slot: one person each. Another person of the same department gets
+ * "<id>:2", "<id>:3"… (older slots such as "inm:que" still belong to their department).
+ */
+export function deptSlotFor(dep: SignDept, taken: string[]): SignSlot {
+  let n = 1;
+  const slot = () => (n === 1 ? dep.id : `${dep.id}:${n}`);
+  while (taken.includes(slot())) n++;
+  return { slot: slot(), label: dep.name, final: false };
+}
+/** The department a sign-off belongs to, if any. */
+export const slotDept = (kind: "mpt" | TrialFormType, slot: string) => signDepartments(kind).find((d) => d.id === slot.split(":")[0]);
+/** Sign-offs in paper order: departments in their order (people in the order asked), then Approved / Authorized by. */
+export function orderSignoffs<T extends { slot: string; final: boolean; created_at: string }>(kind: "mpt" | TrialFormType, list: T[]): T[] {
+  const deps = signDepartments(kind);
+  const finals = finalSlots(kind).map((x) => x.slot);
+  const rank = (x: T) => (x.final ? 100 + finals.indexOf(x.slot) : deps.findIndex((d) => d.id === x.slot.split(":")[0]));
+  return [...list].sort((a, b) => rank(a) - rank(b) || a.created_at.localeCompare(b.created_at));
+}
+/** How a sign-off is named on screen: its department (or Approved by), and who was asked. */
+export const signoffName = (kind: "mpt" | TrialFormType, s: { slot: string; slot_label: string }) => slotDept(kind, s.slot)?.name ?? s.slot_label;
 
 /** A request for one department's signature, and the signature once given. */
 export interface Signoff {
