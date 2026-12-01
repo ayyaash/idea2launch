@@ -350,7 +350,8 @@ export default function Workload() {
         </div>
       </Card>
 
-      {selected && selPerson && (
+      {/* the trial panel sits below modals, so hide the list while a trial is open; closing it brings the list back */}
+      {selected && selPerson && !openTrial && (
         <Modal open wide title={`${selPerson.full_name} · ${selWhen} (${selTasks.length})`} onClose={() => setSelected(null)}>
           <WorkList items={selTasks} person={selected.person} onOpenTrial={setOpenTrial} />
         </Modal>
