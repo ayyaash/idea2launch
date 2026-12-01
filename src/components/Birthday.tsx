@@ -32,7 +32,7 @@ export function BirthdayPrompt() {
     setBusy(false);
     if (error) return toast.error(errorText(error));
     setHidden(true);
-    if (!skip && bm) toast.success("Thanks! It's on the Birthdays calendar.");
+    if (!skip && bm) toast.success("Thanks! It's on the R&D Events calendar.");
     reloadMe(); store.refresh();
   }
   return (
@@ -44,7 +44,7 @@ export function BirthdayPrompt() {
       <div className="flex items-start gap-3">
         <span className="grid size-10 shrink-0 place-items-center rounded-full bg-brand-50 text-brand-600"><Cake className="size-5" /></span>
         <div className="flex-1 space-y-3">
-          <p className="text-sm text-slate-600">We've added a team Birthdays calendar. Add your day and month so we can celebrate. No year needed, and you can change it later in My account.</p>
+          <p className="text-sm text-slate-600">Birthdays show on the team's R&D Events calendar. Add your day and month so we can celebrate. No year needed, and you can change it later in My account.</p>
           <BirthdayField month={bm} day={bd} onChange={(m, d) => { setBm(m); setBd(d); }} />
         </div>
       </div>

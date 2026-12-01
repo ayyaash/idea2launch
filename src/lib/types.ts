@@ -123,6 +123,7 @@ export interface Notification {
   title: string;
   project_id: string | null;
   task_id: string | null;
+  event_id?: string | null;
   read_at: string | null;
   created_at: string;
 }

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { LayoutDashboard, FolderKanban, ListChecks, Users, Settings, LogOut, Menu, X, UserCircle, ChevronDown, Tags, Sun, Moon, Monitor, FlaskConical, Cake, ListTodo } from "lucide-react";
+import { LayoutDashboard, FolderKanban, ListChecks, Users, Settings, LogOut, Menu, X, UserCircle, ChevronDown, Tags, Sun, Moon, Monitor, FlaskConical, CalendarDays, ListTodo } from "lucide-react";
 import { useTheme, type ThemePref } from "../lib/theme";
 import { useAuth } from "../lib/auth";
 import { useStore } from "../lib/store";
@@ -11,6 +11,7 @@ import { TaskPanelHost } from "./TaskPanel";
 import { SearchBox } from "./SearchBox";
 import { InstallApp } from "./InstallApp";
 import { BirthdayOverlay, BirthdayPrompt } from "./Birthday";
+import { EventPopups } from "./Events";
 
 export function Layout() {
   const { me, signOut } = useAuth();
@@ -38,7 +39,7 @@ export function Layout() {
     { to: "/projects", label: "Projects", icon: FolderKanban },
     { to: "/workload", label: "Workload", icon: Users },
     { to: "/trials", label: "R&D Trials", icon: FlaskConical },
-    { to: "/birthdays", label: "Birthdays", icon: Cake },
+    { to: "/events", label: "R&D Events", icon: CalendarDays },
     ...(me?.role === "admin" ? [{ to: "/admin", label: "Admin panel", icon: Settings }]
       : me?.role === "manager" ? [{ to: "/admin", label: "Categories", icon: Tags }] : []),
   ];
@@ -119,6 +120,7 @@ export function Layout() {
         </main>
         <BirthdayPrompt />
         <BirthdayOverlay />
+        <EventPopups />
       </div>
       {/* phone bottom bar */}
       <nav className="no-print fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-line bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden" aria-label="Main">

@@ -29,11 +29,12 @@ export function NotificationsBell() {
     refreshNotifications();
   }
 
-  async function openOne(id: string, projectId: string | null, taskId: string | null) {
+  async function openOne(id: string, projectId: string | null, taskId: string | null, eventId?: string | null, kind?: string) {
     await supabase.from("notifications").update({ read_at: new Date().toISOString() }).eq("id", id);
     refreshNotifications();
     setOpen(false);
-    if (projectId) nav(`/projects/${projectId}${taskId ? `?task=${taskId}` : ""}`);
+    if (eventId || kind?.startsWith("event_")) nav(eventId ? `/events?event=${eventId}` : "/events");
+    else if (projectId) nav(`/projects/${projectId}${taskId ? `?task=${taskId}` : ""}`);
   }
 
   return (
@@ -61,7 +62,7 @@ export function NotificationsBell() {
             {notifications.map((n) => {
               const actor = n.actor_id ? profileById.get(n.actor_id) : undefined;
               return (
-                <button key={n.id} onClick={() => openOne(n.id, n.project_id, n.task_id)}
+                <button key={n.id} onClick={() => openOne(n.id, n.project_id, n.task_id, n.event_id, n.kind)}
                   className={cx("flex w-full items-start gap-3 px-4 py-3 text-left hover:bg-slate-50", !n.read_at && "bg-brand-50/60")}>
                   <Avatar person={actor} size={28} />
                   <span className="min-w-0 flex-1">
