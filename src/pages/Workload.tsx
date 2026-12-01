@@ -11,7 +11,7 @@ import { trialName } from "../lib/trials";
 import type { Priority, Role, Task, TaskStatus, Trial } from "../lib/types";
 import { Avatar, Button, Card, Input, PageHeader, Select, Spinner, cx } from "../components/ui";
 import { DueBadge } from "../components/TaskPanel";
-import { TrialForm } from "../components/TrialForm";
+import { TrialDetail } from "../components/TrialDetail";
 
 type Unit = "week" | "month";
 type CountAs = "both" | "owner" | "collab";
@@ -357,7 +357,7 @@ export default function Workload() {
         </Card>
       )}
       {openTrial && (
-        <TrialForm trial={openTrial} onClose={() => setOpenTrial(null)} onSaved={() => { setOpenTrial(null); loadTrials(); }} />
+        <TrialDetail trialId={openTrial.id} onClose={() => setOpenTrial(null)} onChanged={() => { loadTrials(); store.refresh(); }} />
       )}
     </div>
   );

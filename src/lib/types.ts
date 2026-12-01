@@ -157,7 +157,29 @@ export interface Trial {
   status: TrialStatus;
   doc_url: string;
   feedback: string;
+  /** What came out of the trial ('' until someone sets it). */
+  result: TrialResult;
   created_by: string | null;
+  created_at: string;
+}
+export type TrialResult = "" | "pass" | "fail" | "retrial";
+
+/** A feedback note on a trial. */
+export interface TrialNote {
+  id: string;
+  trial_id: string;
+  author_id: string | null;
+  body: string;
+  created_at: string;
+}
+
+/** A document link on a trial. */
+export interface TrialLink {
+  id: string;
+  trial_id: string;
+  url: string;
+  label: string;
+  added_by: string | null;
   created_at: string;
 }
 

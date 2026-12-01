@@ -4,7 +4,7 @@ import { useStore } from "../lib/store";
 import { PRIORITIES, PRIORITY_LABEL, PRIORITY_MARK, PRIORITY_STYLE, TASK_STATUSES, TASK_STATUS_LABEL, TASK_STATUS_STYLE, dueLabel, fmtDate, fmtRange, fmtShort } from "../lib/format";
 import type { Task, Trial } from "../lib/types";
 import { TRIAL_STATUS_LABEL, TRIAL_STATUS_STYLE, trialName, trialWhen } from "../lib/trials";
-import { TrialForm } from "./TrialForm";
+import { TrialDetail } from "./TrialDetail";
 import { Input, Pill, cx, useWeekendCheck } from "./ui";
 import { DueBadge, useOpenTask, useStatusChange } from "./TaskPanel";
 import { OwnerQuickPick, QuickOption, QuickPopover } from "./pickers";
@@ -183,8 +183,7 @@ export function TrialSubtaskRow({ trial, projectId, depth = 1, gripSpace }: {
         </button>
       </div>
       {editing && (
-        <TrialForm trial={trial} projectId={projectId} onClose={() => setEditing(false)}
-          onSaved={async () => { setEditing(false); await store.refresh(); }} />
+        <TrialDetail trialId={trial.id} onClose={() => setEditing(false)} onChanged={() => store.refresh()} />
       )}
     </div>
   );

@@ -7,10 +7,11 @@ import { useAuth } from "../lib/auth";
 import { supabase } from "../lib/supabase";
 import { canContribute } from "../lib/perms";
 import { fmtDate } from "../lib/format";
-import { TRIAL_STATUS_LABEL, TRIAL_STATUS_STYLE } from "../lib/trials";
-import type { Trial, TrialStatus } from "../lib/types";
+import { TRIAL_RESULT_LABEL, TRIAL_RESULT_STYLE, TRIAL_STATUS_LABEL, TRIAL_STATUS_STYLE, linkLabel } from "../lib/trials";
+import type { Trial, TrialLink, TrialNote, TrialStatus } from "../lib/types";
 import { Avatar, Button, Card, EmptyState, Input, PageHeader, Select, Spinner, cx } from "../components/ui";
 import { TrialForm } from "../components/TrialForm";
+import { TrialDetail } from "../components/TrialDetail";
 
 export type { Trial, TrialStatus } from "../lib/types";
 
@@ -30,7 +31,11 @@ export default function Trials() {
   const [q, setQ] = useState("");
   const [project, setProject] = useState("");
   const [status, setStatus] = useState<"" | TrialStatus>("");
-  const [editing, setEditing] = useState<Trial | "new" | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(null);
+  /** Feedback notes and document links of the trials on screen, by trial. */
+  const [notes, setNotes] = useState<Map<string, TrialNote[]>>(new Map());
+  const [docs, setDocs] = useState<Map<string, TrialLink[]>>(new Map());
 
   const load = useCallback(async () => {
     const from = format(startOfMonth(month), "yyyy-MM-dd");
@@ -39,7 +44,20 @@ export default function Trials() {
       supabase.from("trials").select("*").gte("list_date", from).lte("list_date", to).order("list_date").order("created_at"),
       supabase.from("trials").select("mould").neq("mould", "").limit(1000),
     ]);
-    setRows((data ?? []) as Trial[]);
+    const list = (data ?? []) as Trial[];
+    const ids = list.map((t) => t.id);
+    const [{ data: n }, { data: l }] = ids.length ? await Promise.all([
+      supabase.from("trial_notes").select("*").in("trial_id", ids).order("created_at"),
+      supabase.from("trial_links").select("*").in("trial_id", ids).order("created_at"),
+    ]) : [{ data: [] }, { data: [] }];
+    const group = <T extends { trial_id: string }>(xs: T[]) => {
+      const m = new Map<string, T[]>();
+      for (const x of xs) m.set(x.trial_id, [...(m.get(x.trial_id) ?? []), x]);
+      return m;
+    };
+    setNotes(group((n ?? []) as TrialNote[]));
+    setDocs(group((l ?? []) as TrialLink[]));
+    setRows(list);
     setMoulds([...new Set((m ?? []).map((r) => r.mould as string))].sort((a, b) => a.localeCompare(b)));
   }, [month]);
   useEffect(() => { setRows(null); load(); }, [load]);
@@ -50,10 +68,10 @@ export default function Trials() {
     if (q) {
       const s = q.toLowerCase();
       const p = t.project_id ? store.projectById.get(t.project_id) : undefined;
-      if (![t.mould, t.purpose, t.feedback, t.intern_name, p?.code ?? "", p?.name ?? ""].some((x) => x.toLowerCase().includes(s))) return false;
+      if (![t.mould, t.purpose, t.feedback, t.intern_name, p?.code ?? "", p?.name ?? "", ...(notes.get(t.id) ?? []).map((x) => x.body)].some((x) => x.toLowerCase().includes(s))) return false;
     }
     return true;
-  }), [rows, project, status, q, store.projectById]);
+  }), [rows, project, status, q, store.projectById, notes]);
 
   const counts = useMemo(() => {
     const r = rows ?? [];
@@ -72,19 +90,21 @@ export default function Trials() {
     const s = (v: string | null | undefined) => (v ? { value: v, type: String } : null);
     const d = (v: string | null) => (v ? { value: parseISO(v), type: Date, format: "yyyy-mm-dd" } : null);
     const data = [
-      ["Request date", "Planned date", "Actual date", "Product", "Purpose", "Project", "Responsible", "Status", "Late (days)", "Document link", "Feedback"].map(h),
+      ["Request date", "Planned date", "Actual date", "Product", "Purpose", "Project", "Responsible", "Status", "Result", "Late (days)", "Document links", "Feedback"].map(h),
       ...shown.map((t) => {
         const p = t.project_id ? store.projectById.get(t.project_id) : undefined;
         const late = isLate(t) ? lateDays(t) : 0;
         return [
           d(t.request_date), d(t.planned_date), d(t.actual_date), s(t.mould), s(t.purpose), s(p ? `${p.code} · ${p.name}` : ""),
           s(t.owner_id ? (t.intern_name ? `${t.intern_name} (${store.profileById.get(t.owner_id)?.full_name ?? "Intern"})` : store.profileById.get(t.owner_id)?.full_name) : ""), s(STATUS_LABEL[t.status]),
+          s(t.result ? TRIAL_RESULT_LABEL[t.result] : ""),
           late ? { value: late, type: Number } : null,
-          s(t.doc_url), s(t.feedback),
+          s([t.doc_url, ...(docs.get(t.id) ?? []).map((l) => (l.label ? `${l.label}: ${l.url}` : l.url))].filter(Boolean).join("\n")),
+          s([t.feedback, ...(notes.get(t.id) ?? []).map((x) => `${store.profileById.get(x.author_id ?? "")?.full_name ?? "Someone"} (${format(parseISO(x.created_at), "d MMM yyyy")}): ${x.body}`)].filter(Boolean).join("\n\n")),
         ];
       }),
     ];
-    await writeExcelFile([{ data, sheet: format(month, "MMM yyyy"), columns: [12, 12, 12, 20, 36, 30, 20, 11, 10, 40, 50].map((width) => ({ width })) }] as never)
+    await writeExcelFile([{ data, sheet: format(month, "MMM yyyy"), columns: [12, 12, 12, 20, 36, 30, 20, 11, 16, 10, 40, 60].map((width) => ({ width })) }] as never)
       .toFile(`R&D trials ${format(month, "yyyy-MM")}.xlsx`);
   }
 
@@ -103,7 +123,7 @@ export default function Trials() {
             <button aria-label="Next month" className="p-2 text-slate-500 hover:text-ink" onClick={() => setMonth(addMonths(month, 1))}><ChevronRight className="size-4" /></button>
           </div>
           <Button icon={<Download className="size-4" />} onClick={exportMonth} disabled={!shown.length}>Excel</Button>
-          {canContribute(me) && <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setEditing("new")}>New trial</Button>}
+          {canContribute(me) && <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setAdding(true)}>New trial</Button>}
         </>} />
 
       <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -136,7 +156,7 @@ export default function Trials() {
             <EmptyState icon={<FlaskConical className="size-8" />}
               title={rows.length ? "No trials match these filters" : `No trials for ${format(month, "MMMM yyyy")}`}
               text={rows.length ? undefined : "Log a trial when it's requested. Add the planned date when you know it, and the actual date, document and feedback after it runs."}
-              action={!rows.length && canContribute(me) ? <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setEditing("new")}>New trial</Button> : undefined} />
+              action={!rows.length && canContribute(me) ? <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setAdding(true)}>New trial</Button> : undefined} />
           </div>
         ) : (
           <div className="overflow-x-auto scroll-thin">
@@ -156,16 +176,20 @@ export default function Trials() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-line-soft">
-                {shown.map((t) => <TrialRow key={t.id} t={t} onOpen={() => setEditing(t)} />)}
+                {shown.map((t) => <TrialRow key={t.id} t={t} notes={notes.get(t.id) ?? []} docs={docs.get(t.id) ?? []} onOpen={() => setOpenId(t.id)} />)}
               </tbody>
             </table>
           </div>
         )}
       </Card>
 
-      {editing && (
-        <TrialForm trial={editing === "new" ? null : editing} month={month} moulds={moulds} internNames={(rows ?? []).map((t) => t.intern_name)}
-          onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); store.refresh(); }} />
+      {adding && (
+        <TrialForm trial={null} month={month} moulds={moulds} internNames={(rows ?? []).map((t) => t.intern_name)}
+          onClose={() => setAdding(false)} onSaved={() => { setAdding(false); load(); store.refresh(); }} />
+      )}
+      {openId && (
+        <TrialDetail key={openId} trialId={openId} month={month} moulds={moulds} internNames={(rows ?? []).map((t) => t.intern_name)}
+          onClose={() => setOpenId(null)} onChanged={() => { load(); store.refresh(); }} />
       )}
     </div>
   );
@@ -181,7 +205,7 @@ function Stat({ icon, tint, label, value, tone, onClick, active }: { icon: React
   );
 }
 
-function TrialRow({ t, onOpen }: { t: Trial; onOpen: () => void }) {
+function TrialRow({ t, notes, docs, onOpen }: { t: Trial; notes: TrialNote[]; docs: TrialLink[]; onOpen: () => void }) {
   const store = useStore();
   const p = t.project_id ? store.projectById.get(t.project_id) : undefined;
   const owner = t.owner_id ? store.profileById.get(t.owner_id) : undefined;
@@ -213,22 +237,42 @@ function TrialRow({ t, onOpen }: { t: Trial; onOpen: () => void }) {
         {owner.role === "intern" && <span className="rounded-full bg-sky-500/10 px-1.5 text-[10px] font-semibold text-sky-600 ring-1 ring-sky-500/30">Intern</span>}</span> : <span className="text-slate-300">–</span>}</td>
       <td className="whitespace-nowrap px-2 py-2.5">
         <span className={cx("inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ring-1", STATUS_STYLE[t.status])}>{STATUS_LABEL[t.status]}</span>
+        {t.result && <span className={cx("mt-1 flex w-fit rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1", TRIAL_RESULT_STYLE[t.result])}>{TRIAL_RESULT_LABEL[t.result]}</span>}
       </td>
-      <td className="px-2 py-2.5" onClick={(e) => e.stopPropagation()}><DocLinks t={t} /></td>
-      <td className="max-w-72 px-2 py-2.5 text-slate-600"><span className="line-clamp-2 whitespace-pre-wrap">{t.feedback}</span></td>
+      <td className="px-2 py-2.5" onClick={(e) => e.stopPropagation()}><DocLinks t={t} docs={docs} /></td>
+      <td className="max-w-72 px-2 py-2.5 text-slate-600"><LatestFeedback t={t} notes={notes} /></td>
     </tr>
   );
 }
 
-function DocLinks({ t }: { t: Trial }) {
-  if (!t.doc_url) return <span className="text-slate-300">–</span>;
+function DocLinks({ t, docs }: { t: Trial; docs: TrialLink[] }) {
+  const all = [...(t.doc_url ? [{ url: t.doc_url, label: "" }] : []), ...docs];
+  if (!all.length) return <span className="text-slate-300">–</span>;
   return (
-    <a href={t.doc_url} target="_blank" rel="noopener noreferrer" className="inline-flex max-w-40 items-center gap-1 text-brand-600 hover:underline">
-      <ExternalLink className="size-3.5 shrink-0" /><span className="truncate">{linkLabel(t.doc_url)}</span>
-    </a>
+    <div className="space-y-0.5">
+      {all.slice(0, 2).map((d, i) => (
+        <a key={i} href={d.url} target="_blank" rel="noopener noreferrer" className="flex max-w-40 items-center gap-1 text-brand-600 hover:underline">
+          <ExternalLink className="size-3.5 shrink-0" /><span className="truncate">{linkLabel(d.url, d.label)}</span>
+        </a>
+      ))}
+      {all.length > 2 && <span className="block text-xs text-slate-500">+{all.length - 2} more</span>}
+    </div>
   );
 }
 
-function linkLabel(url: string) {
-  try { const u = new URL(url); return u.hostname.replace(/^www\./, ""); } catch { return url; }
+/** The newest feedback note (or the one typed in the form, for older trials). */
+function LatestFeedback({ t, notes }: { t: Trial; notes: TrialNote[] }) {
+  const store = useStore();
+  const last = notes[notes.length - 1];
+  const count = notes.length + (t.feedback ? 1 : 0);
+  if (!count) return null;
+  return (
+    <>
+      <span className="line-clamp-2 whitespace-pre-wrap">{last ? last.body : t.feedback}</span>
+      <span className="mt-0.5 flex items-center gap-1 text-[11px] text-slate-400">
+        {last && <>{store.profileById.get(last.author_id ?? "")?.full_name.split(" ")[0] ?? "Someone"} · {fmtDate(last.created_at, "d MMM")}</>}
+        {count > 1 && <> · {count} notes</>}
+      </span>
+    </>
+  );
 }

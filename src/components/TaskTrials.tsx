@@ -7,6 +7,7 @@ import { TRIAL_STATUS_LABEL, TRIAL_STATUS_STYLE, trialName, trialWhen } from "..
 import type { Task, TaskTrial, Trial } from "../lib/types";
 import { cx } from "./ui";
 import { TrialForm } from "./TrialForm";
+import { TrialDetail } from "./TrialDetail";
 
 type Kind = TaskTrial["kind"];
 
@@ -38,14 +39,13 @@ export function TaskTrialRows({ task, kind, canEdit, adding, onAddingChange }: {
           <TrialPicker task={task} kind={kind} onClose={() => onAddingChange(false)} onPick={link} onNew={() => { onAddingChange(false); setOpen("new"); }} />
         </li>
       )}
-      {open && (
-        <TrialForm trial={open === "new" ? null : open} projectId={task.project_id}
+      {open && open !== "new" && (
+        <TrialDetail trialId={open.id} onClose={() => setOpen(null)} onChanged={() => store.refresh()} />
+      )}
+      {open === "new" && (
+        <TrialForm trial={null} projectId={task.project_id}
           onClose={() => setOpen(null)}
-          onSaved={async (id) => {
-            const wasNew = open === "new";
-            setOpen(null);
-            if (wasNew) await link(id); else await store.refresh();
-          }} />
+          onSaved={async (id) => { setOpen(null); await link(id); }} />
       )}
     </>
   );

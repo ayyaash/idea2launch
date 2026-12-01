@@ -43,8 +43,6 @@ export function TrialForm({ trial, month, moulds, internNames = [], projectId, o
     owner_id: trial?.owner_id ?? (me && canContribute(me) ? me.id : ""),
     intern_name: trial?.intern_name ?? "",
     status: trial?.status ?? ("planned" as TrialStatus),
-    doc_url: trial?.doc_url ?? "",
-    feedback: trial?.feedback ?? "",
   });
   const [busy, setBusy] = useState(false);
   const [loadedMoulds, setLoadedMoulds] = useState<string[]>([]);
@@ -75,14 +73,12 @@ export function TrialForm({ trial, month, moulds, internNames = [], projectId, o
     if (!d.mould.trim()) { setErr("The product is required."); return; }
     if (!d.purpose.trim()) { setErr("The trial purpose is required."); return; }
     if (ownerIsIntern && !d.intern_name.trim()) { setErr("Which intern is this for? Type the intern's name."); return; }
-    if (d.doc_url && !/^https?:\/\//i.test(d.doc_url.trim())) { setErr("The document link should start with http:// or https://"); return; }
     if (d.status === "done" && !d.actual_date) { setErr("A done trial needs its actual date."); return; }
     setBusy(true);
     try {
       const row = {
         request_date: d.request_date, planned_date: d.planned_date || null, actual_date: d.actual_date || null, mould: d.mould.trim(), purpose: d.purpose.trim(),
         project_id: d.project_id || null, owner_id: d.owner_id || null, intern_name: ownerIsIntern ? d.intern_name.trim().replace(/\s+/g, " ") : "", status: d.status,
-        doc_url: d.doc_url.trim(), feedback: d.feedback.trim(),
       };
       const r = trial
         ? await supabase.from("trials").update(row).eq("id", trial.id).select("id")
@@ -148,12 +144,8 @@ export function TrialForm({ trial, month, moulds, internNames = [], projectId, o
             <Input list="trial-interns" required autoFocus={!trial} value={d.intern_name} maxLength={60} onChange={(e) => set("intern_name", e.target.value)} placeholder="Intern's name" />
             <datalist id="trial-interns">{pastInterns.map((n) => <option key={n} value={n} />)}</datalist>
           </Field>}
-          {trial && <Field label="Trial document link">
-            <Input type="url" value={d.doc_url} onChange={(e) => set("doc_url", e.target.value)} placeholder="Paste a SharePoint, OneDrive or Drive link" />
-          </Field>}
         </div>
-        {trial ? <Field label="Trial feedback"><Textarea value={d.feedback} onChange={(e) => set("feedback", e.target.value)} placeholder="What happened, issues found, next steps…" className="min-h-24" /></Field>
-          : <p className="text-xs text-slate-500">The actual trial date, document link and feedback are added after the trial runs. Open the trial to fill them in.</p>}
+        {!trial && <p className="text-xs text-slate-500">After the trial runs, open it to mark it complete and add documents and feedback.</p>}
       </fieldset>
       {!editable && trial && <p className="mt-3 text-xs text-slate-500">Only the person who added this trial, the person responsible, and Project Coordinators, Managers and Admins can change it.</p>}
       {err && <p className="mt-3 text-sm text-red-600">{err}</p>}
