@@ -58,13 +58,17 @@ export default function Account() {
             <p className="text-xs text-slate-400">{ROLE_HELP[me.role]}</p>
           </div>
         </div>
-        <div className="space-y-4">
+        {me.role === "intern" ? (
+          <p className="rounded-xl bg-slate-50 p-3 text-sm text-slate-600 ring-1 ring-line-soft">
+            This is a shared Intern login, so its name stays "{me.full_name}". Each intern picks their own name from the list when they sign in, and the app shows that name. An admin can rename the login in the Admin panel.
+          </p>
+        ) : <div className="space-y-4">
           <Field label="Full name"><Input value={name} onChange={(e) => setName(e.target.value)} /></Field>
           <Field label="Job title"><Input value={title} onChange={(e) => setTitle(e.target.value)} /></Field>
-          {me?.role !== "intern" && <div><span className="mb-1 block text-[13px] font-semibold text-slate-600">Birthday</span>
-            <BirthdayField className="max-w-sm" month={bm} day={bd} onChange={(m, d) => { setBm(m); setBd(d); }} /></div>}
+          <div><span className="mb-1 block text-[13px] font-semibold text-slate-600">Birthday</span>
+            <BirthdayField className="max-w-sm" month={bm} day={bd} onChange={(m, d) => { setBm(m); setBd(d); }} /></div>
           <Button variant="primary" loading={busy === "profile"} disabled={!name.trim()} onClick={saveProfile}>Save profile</Button>
-        </div>
+        </div>}
       </Card>
       <MyInterns />
       <Card className="p-5">
