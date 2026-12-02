@@ -160,8 +160,11 @@ export interface Settings {
 export type TrialStatus = "planned" | "done" | "postponed" | "cancelled";
 export interface Trial {
   id: string;
-  /** TR-YY-MM-NN, given when the trial is added (never changes). */
+  /** CC-YY-MM-NN (category letters, year and month of the request date, number in that category and month).
+   *  Given when the trial is added; changes only if the trial's category is changed. */
   trial_no: string;
+  /** The trial's category (its letters start the trial number). */
+  category_id: string | null;
   request_date: string;
   planned_date: string | null;
   actual_date: string | null;

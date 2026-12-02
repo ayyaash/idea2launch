@@ -16,6 +16,7 @@ import { TrialForm, canEditTrial } from "../components/TrialForm";
 import { TrialDetail } from "../components/TrialDetail";
 import { TrialSheet } from "../components/TrialSheet";
 import { formProgress, formTitle } from "../lib/trialForms";
+import { categoryCode } from "../lib/projectCode";
 
 export type { Trial, TrialStatus } from "../lib/types";
 
@@ -34,6 +35,7 @@ export default function Trials() {
   const [moulds, setMoulds] = useState<string[]>([]);
   const [q, setQ] = useState("");
   const [project, setProject] = useState("");
+  const [category, setCategory] = useState("");
   const [status, setStatus] = useState<"" | TrialStatus>("");
   const [adding, setAdding] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -106,6 +108,7 @@ export default function Trials() {
 
   const match = useCallback((t: Trial) => {
     if (project && (project === "none" ? t.project_id : t.project_id !== project)) return false;
+    if (category && t.category_id !== category) return false;
     if (status && t.status !== status) return false;
     if (q) {
       const s = q.toLowerCase();
@@ -113,13 +116,13 @@ export default function Trials() {
       if (![t.trial_no ?? "", t.mould, t.purpose, t.feedback, t.intern_name, p?.code ?? "", p?.name ?? "", ...(notes.get(t.id) ?? []).map((x) => x.body)].some((x) => x.toLowerCase().includes(s))) return false;
     }
     return true;
-  }, [project, status, q, store.projectById, notes]);
+  }, [project, category, status, q, store.projectById, notes]);
   /** Top-level rows: trials inside an MPT on screen are listed under it. An MPT shows when it or one of its trials matches. */
   const shown = useMemo(() => {
     const ids = new Set((rows ?? []).map((t) => t.id));
     return (rows ?? []).filter((t) => !(t.parent_id && ids.has(t.parent_id)) && (match(t) || (kidsOf.get(t.id) ?? []).some(match)));
   }, [rows, kidsOf, match]);
-  const filtering = !!(q || project || status);
+  const filtering = !!(q || project || category || status);
   const toggle = (id: string) => setExpanded((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
   const counts = useMemo(() => {
@@ -140,12 +143,14 @@ export default function Trials() {
     const s = (v: string | null | undefined) => (v ? { value: v, type: String } : null);
     const d = (v: string | null) => (v ? { value: parseISO(v), type: Date, format: "yyyy-mm-dd" } : null);
     const data = [
-      ["Trial No", "In MPT", "Request date", "Planned date", "Actual date", "Product", "Purpose", "Project", "Responsible", "Status", "Result", "Late (days)", "Document links", "Feedback"].map(h),
-      ...[...new Map(shown.flatMap((t) => [t, ...(kidsOf.get(t.id) ?? [])]).map((t) => [t.id, t])).values()].map((t) => {
+      ["Trial No", "Category", "In MPT", "Request date", "Planned date", "Actual date", "Product", "Purpose", "Project", "Responsible", "Status", "Result", "Late (days)", "Document links", "Feedback"].map(h),
+      // only the trials that match the filters on screen (all of them when nothing is filtered)
+      ...[...new Map(shown.flatMap((t) => [t, ...(kidsOf.get(t.id) ?? [])]).filter(match).map((t) => [t.id, t])).values()].map((t) => {
+        const c = t.category_id ? store.categoryById.get(t.category_id) : undefined;
         const p = t.project_id ? store.projectById.get(t.project_id) : undefined;
         const late = isLate(t) ? lateDays(t) : 0;
         return [
-          s(t.trial_no), s(t.parent_id ? (rows?.find((x) => x.id === t.parent_id) ?? parents.get(t.parent_id))?.trial_no : ""), d(t.request_date), d(t.planned_date), d(t.actual_date), s(t.mould), s(t.purpose), s(p ? `${p.code} · ${p.name}` : ""),
+          s(t.trial_no), s(c ? `${categoryCode(c)} · ${c.name}` : ""), s(t.parent_id ? (rows?.find((x) => x.id === t.parent_id) ?? parents.get(t.parent_id))?.trial_no : ""), d(t.request_date), d(t.planned_date), d(t.actual_date), s(t.mould), s(t.purpose), s(p ? `${p.code} · ${p.name}` : ""),
           s(t.owner_id ? (t.intern_name ? `${t.intern_name} (${store.profileById.get(t.owner_id)?.full_name ?? "Intern"})` : store.profileById.get(t.owner_id)?.full_name) : ""), s(STATUS_LABEL[t.status]),
           s(t.result ? TRIAL_RESULT_LABEL[t.result] : ""),
           late ? { value: late, type: Number } : null,
@@ -154,8 +159,8 @@ export default function Trials() {
         ];
       }),
     ];
-    await writeExcelFile([{ data, sheet: format(month, "MMM yyyy"), columns: [13, 13, 12, 12, 12, 20, 36, 30, 20, 11, 16, 10, 40, 60].map((width) => ({ width })) }] as never)
-      .toFile(`R&D trials ${format(month, "yyyy-MM")}.xlsx`);
+    await writeExcelFile([{ data, sheet: format(month, "MMM yyyy"), columns: [13, 22, 13, 12, 12, 12, 20, 36, 30, 20, 11, 16, 10, 40, 60].map((width) => ({ width })) }] as never)
+      .toFile(`R&D trials ${format(month, "yyyy-MM")}${filtering ? " (filtered)" : ""}.xlsx`);
   }
 
   const allTrials = new Map([...(rows ?? []), ...[...kidsOf.values()].flat()].map((t) => [t.id, t]));
@@ -173,7 +178,8 @@ export default function Trials() {
               className="w-[8.5rem] bg-transparent text-center text-sm font-semibold text-ink outline-none" />
             <button aria-label="Next month" className="p-2 text-slate-500 hover:text-ink" onClick={() => setMonth(addMonths(month, 1))}><ChevronRight className="size-4" /></button>
           </div>
-          <Button icon={<Download className="size-4" />} onClick={exportMonth} disabled={!shown.length}>Excel</Button>
+          <Button icon={<Download className="size-4" />} onClick={exportMonth} disabled={!shown.length}
+            title={filtering ? "Exports only the trials that match the filters" : "Exports all trials in this month"}>Excel</Button>
           {canContribute(me) && <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setAdding(true)}>New trial</Button>}
         </>} />
 
@@ -190,6 +196,10 @@ export default function Trials() {
             <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-slate-400" />
             <Input aria-label="Search trials" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search product, purpose, feedback…" className="pl-8" />
           </div>
+          <Select aria-label="Category" value={category} onChange={(e) => setCategory(e.target.value)} className="w-auto">
+            <option value="">All categories</option>
+            {store.categories.map((c) => <option key={c.id} value={c.id}>{categoryCode(c)} · {c.name}</option>)}
+          </Select>
           <Select aria-label="Project" value={project} onChange={(e) => setProject(e.target.value)} className="w-auto">
             <option value="">All projects</option>
             <option value="none">No project</option>
@@ -199,7 +209,7 @@ export default function Trials() {
             <option value="">Any status</option>
             {(Object.keys(STATUS_LABEL) as TrialStatus[]).map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
           </Select>
-          {(q || project || status) && <Button size="sm" variant="ghost" icon={<X className="size-4" />} onClick={() => { setQ(""); setProject(""); setStatus(""); }}>Clear</Button>}
+          {filtering && <Button size="sm" variant="ghost" icon={<X className="size-4" />} onClick={() => { setQ(""); setProject(""); setCategory(""); setStatus(""); }}>Clear</Button>}
         </div>
 
         {rows === null ? <Spinner /> : shown.length === 0 ? (

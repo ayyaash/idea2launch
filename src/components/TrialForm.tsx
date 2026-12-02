@@ -9,6 +9,7 @@ import { TRIAL_STATUS_LABEL as STATUS_LABEL } from "../lib/trials";
 import type { Profile, Trial, TrialFormType, TrialStatus } from "../lib/types";
 import { FORM_TYPES, FORM_TYPE_LABEL } from "../lib/trialForms";
 import { internsOnLogin } from "../lib/interns";
+import { categoryCode } from "../lib/projectCode";
 import { Button, Field, Input, Modal, Select, Textarea, cx, useConfirm, useWeekendCheck } from "./ui";
 import { PersonSelect, ProjectSearchSelect } from "./pickers";
 import { useToast } from "./Toast";
@@ -48,6 +49,7 @@ export function TrialForm({ trial, addTrial, month, moulds, internNames = [], pr
     mould: trial?.mould ?? "",
     purpose: trial?.purpose ?? "",
     project_id: trial?.project_id ?? projectId ?? "",
+    category_id: trial?.category_id ?? (projectId ? store.projectById.get(projectId)?.category_id ?? "" : ""),
     owner_id: trial?.owner_id ?? (me && canContribute(me) ? me.id : ""),
     intern_name: trial?.intern_name ?? "",
     status: trial?.status ?? ("planned" as TrialStatus),
@@ -80,6 +82,12 @@ export function TrialForm({ trial, addTrial, month, moulds, internNames = [], pr
   const [err, setErr] = useState("");
   const set = <K extends keyof typeof d>(k: K, v: (typeof d)[K]) => setD((o) => {
     const n = { ...o, [k]: v };
+    // picking a project fills in its category, unless a different one was chosen by hand
+    if (k === "project_id") {
+      const was = o.project_id ? store.projectById.get(o.project_id)?.category_id ?? "" : "";
+      const cat = v ? store.projectById.get(v as string)?.category_id ?? "" : "";
+      if (cat && (!o.category_id || o.category_id === was)) n.category_id = cat;
+    }
     // the status follows the actual date
     if (k === "actual_date") n.status = v ? (o.status === "planned" ? "done" : o.status) : (o.status === "done" ? "planned" : o.status);
     return n;
@@ -90,6 +98,7 @@ export function TrialForm({ trial, addTrial, month, moulds, internNames = [], pr
     if (!d.request_date) { setErr("The request date is required."); return; }
     if (d.planned_date && d.planned_date < d.request_date) { setErr("The planned date can't be before the request date."); return; }
     if (d.actual_date && !d.planned_date) { setErr("Add the planned date before the actual date."); return; }
+    if (!d.category_id) { setErr("Choose the category. Its letters start the trial number."); return; }
     if (!d.mould.trim()) { setErr("The product is required."); return; }
     if (!d.purpose.trim()) { setErr("The trial purpose is required."); return; }
     if (ownerIsIntern && !d.intern_name.trim()) { setErr("Which intern is this for? Pick the intern."); return; }
@@ -105,7 +114,7 @@ export function TrialForm({ trial, addTrial, month, moulds, internNames = [], pr
     try {
       const row = {
         request_date: d.request_date, planned_date: d.planned_date || null, actual_date: d.actual_date || null, mould: d.mould.trim(), purpose: d.purpose.trim(),
-        project_id: d.project_id || null, owner_id: d.owner_id || null, intern_name: ownerIsIntern ? d.intern_name.trim().replace(/\s+/g, " ") : "", status: d.status,
+        project_id: d.project_id || null, category_id: d.category_id || null, owner_id: d.owner_id || null, intern_name: ownerIsIntern ? d.intern_name.trim().replace(/\s+/g, " ") : "", status: d.status,
         is_mpt: d.is_mpt, form_type: d.is_mpt ? "" : d.form_type,
       };
       const r = trial
@@ -115,15 +124,15 @@ export function TrialForm({ trial, addTrial, month, moulds, internNames = [], pr
       if (!r.data?.length) throw new Error("You don't have permission to change this trial.");
       const id = r.data[0].id as string;
       // the trials inside an MPT share its project, person responsible and request date
-      if (trial?.is_mpt && savedKids.length && trial.project_id !== row.project_id) {
-        await supabase.from("trials").update({ project_id: row.project_id }).eq("parent_id", id);
+      if (trial?.is_mpt && savedKids.length && (trial.project_id !== row.project_id || trial.category_id !== row.category_id)) {
+        await supabase.from("trials").update({ project_id: row.project_id, category_id: row.category_id }).eq("parent_id", id);
       }
       if (added.length) {
         const k = await supabase.from("trials").insert(added.map((k) => ({
           parent_id: id, is_mpt: false, form_type: k.form_type, status: "planned" as TrialStatus,
           mould: k.mould.trim() || row.mould, purpose: k.purpose.trim() || row.purpose,
           request_date: row.request_date, planned_date: k.planned_date || row.planned_date, actual_date: null,
-          project_id: row.project_id, owner_id: row.owner_id, intern_name: row.intern_name,
+          project_id: row.project_id, category_id: row.category_id, owner_id: row.owner_id, intern_name: row.intern_name,
         })));
         if (k.error) {
           // the MPT itself is saved: keep the form open on it so the trials can be added again
@@ -180,6 +189,18 @@ export function TrialForm({ trial, addTrial, month, moulds, internNames = [], pr
           </>}
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Category" hint={trial && d.category_id !== (trial.category_id ?? "") ? `Saving gives ${trial.is_mpt && savedKids.length ? "this MPT and its trials" : "this trial"} a new number in this category.` : trial ? undefined : "Its letters start the trial number, e.g. PN-26-12-01"}>
+            <Select required value={d.category_id} onChange={(e) => set("category_id", e.target.value)} disabled={!!trial?.parent_id}
+              title={trial?.parent_id ? "A trial inside an MPT has the MPT's category" : undefined}>
+              <option value="" disabled>Choose the category…</option>
+              {store.categories.map((c) => <option key={c.id} value={c.id}>{categoryCode(c)} · {c.name}</option>)}
+            </Select>
+          </Field>
+          <Field label="Project (optional)">
+            <ProjectSearchSelect value={d.project_id} onChange={(v) => set("project_id", v)} disabled={!editable} />
+          </Field>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
           <div>
             <span className="mb-1.5 block text-[13px] font-medium text-slate-600">Is this a Main Plant Trial (MPT)?</span>
             <div role="radiogroup" aria-label="Is this a Main Plant Trial (MPT)?" className="inline-flex rounded-lg bg-slate-100 p-0.5 ring-1 ring-line">
@@ -207,7 +228,7 @@ export function TrialForm({ trial, addTrial, month, moulds, internNames = [], pr
             <div className="flex items-center gap-2">
               <span className="flex-1 text-[13px] font-medium text-slate-600">Trials in this MPT{kids.length ? ` · ${kids.length}` : ""}</span>
             </div>
-            <p className="mt-0.5 text-xs text-slate-500">Each one is a full trial with its own number, form and signatures. They take this MPT's project, person responsible and request date.</p>
+            <p className="mt-0.5 text-xs text-slate-500">Each one is a full trial with its own number, form and signatures. They take this MPT's category, project, person responsible and request date.</p>
             {kids.length > 0 && (
               <ul className="mt-2 space-y-2">
                 {kids.map((k, i) => k.id ? (
@@ -244,13 +265,10 @@ export function TrialForm({ trial, addTrial, month, moulds, internNames = [], pr
             )}
           </div>
         )}
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div>
           <Field label="Product">
             <Input list="trial-moulds" required value={d.mould} onChange={(e) => set("mould", e.target.value)} placeholder="Which product is being trialled?" />
             <datalist id="trial-moulds">{productList.map((m) => <option key={m} value={m} />)}</datalist>
-          </Field>
-          <Field label="Project (optional)">
-            <ProjectSearchSelect value={d.project_id} onChange={(v) => set("project_id", v)} disabled={!editable} />
           </Field>
         </div>
         <Field label="Trial purpose"><Textarea required value={d.purpose} onChange={(e) => set("purpose", e.target.value)} placeholder="What is this trial checking?" className="min-h-16" /></Field>
