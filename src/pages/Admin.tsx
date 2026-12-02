@@ -338,7 +338,7 @@ function CategoriesAdmin() {
           <div key={c.id} data-cat-id={c.id} onPointerDown={(e) => startDrag(e, c.id)} title="Drag up or down to change the order"
             className={cx("group/cat relative flex items-center gap-3 border-b border-line-soft px-4 py-2.5 transition-colors duration-150 ease-out last:border-0 [&_button]:cursor-pointer",
               drag ? "cursor-grabbing" : "cursor-grab hover:bg-slate-50",
-              drag?.id === c.id && "z-10 bg-white opacity-90 shadow-pop ring-1 ring-brand-300",
+              drag?.id === c.id && "cat-emboss z-10 rounded-lg bg-white ring-1 ring-brand-300",
             drag && drag.overId === c.id && drag.id !== c.id && (drag.before
               ? "before:absolute before:inset-x-0 before:-top-px before:z-10 before:h-0.5 before:bg-brand-500"
               : "after:absolute after:inset-x-0 after:-bottom-px after:z-10 after:h-0.5 after:bg-brand-500"))}>
