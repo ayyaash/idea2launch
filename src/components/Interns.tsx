@@ -1,0 +1,171 @@
+import { useMemo, useState, type ReactNode } from "react";
+import { GraduationCap, LogOut, Pencil, Plus, RotateCcw, Search, UserCheck } from "lucide-react";
+import { useAuth } from "../lib/auth";
+import { useStore } from "../lib/store";
+import { supabase } from "../lib/supabase";
+import { canContribute } from "../lib/perms";
+import { cleanName, internPerson, seesAllInterns, setCurrentInternId, useCurrentIntern } from "../lib/interns";
+import type { Intern } from "../lib/types";
+import { Avatar, Button, Card, Input, Spinner, cx } from "./ui";
+import { useToast } from "./Toast";
+
+/** On an Intern login, nothing opens until the intern says who they are. */
+export function InternGate({ children }: { children: ReactNode }) {
+  const { me } = useAuth();
+  const store = useStore();
+  const current = useCurrentIntern();
+  if (me?.role !== "intern" || current) return <>{children}</>;
+  if (!store.ready) return <Spinner label="Starting" />;
+  return <WhichIntern />;
+}
+
+function WhichIntern() {
+  const { me, signOut } = useAuth();
+  const { interns, profileById } = useStore();
+  const [q, setQ] = useState("");
+  const active = interns.filter((i) => i.active);
+  const shown = active.filter((i) => i.name.toLowerCase().includes(q.trim().toLowerCase()));
+
+  return (
+    <div className="grid min-h-full place-items-center bg-canvas px-4 py-10">
+      <Card className="w-full max-w-md p-6">
+        <div className="mb-5 flex items-center gap-3">
+          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-sky-500/10 text-sky-600"><GraduationCap className="size-5" /></span>
+          <div className="min-w-0">
+            <h1 className="text-lg font-semibold text-ink">Which intern are you?</h1>
+            <p className="text-sm text-slate-500">This login is shared. Pick your name to see your own to-dos and tasks.</p>
+          </div>
+        </div>
+        {active.length > 6 && (
+          <div className="relative mb-3">
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-slate-400" />
+            <Input autoFocus aria-label="Find your name" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find your name" className="pl-8" />
+          </div>
+        )}
+        {active.length === 0 ? (
+          <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-600 ring-1 ring-line-soft">
+            No interns have been added yet. Ask the person you report to to add you under <b>My account → My interns</b>, then sign in again.
+          </p>
+        ) : (
+          <div className="-mx-1 max-h-[50vh] space-y-1.5 overflow-y-auto p-1">
+            {shown.map((i) => {
+              const sup = i.supervisor_id ? profileById.get(i.supervisor_id) : undefined;
+              return (
+                <button key={i.id} onClick={() => me && setCurrentInternId(me.id, i.id)}
+                  className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left ring-1 ring-line hover:bg-brand-50 hover:ring-brand-500">
+                  <Avatar person={internPerson(i)} size={34} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-medium text-ink">{i.name}</span>
+                    {sup && <span className="block truncate text-xs text-slate-500">Reports to {sup.full_name}</span>}
+                  </span>
+                </button>
+              );
+            })}
+            {shown.length === 0 && <p className="px-2 py-3 text-center text-sm text-slate-500">No intern matches.</p>}
+          </div>
+        )}
+        <div className="mt-5 flex justify-end">
+          <Button variant="ghost" icon={<LogOut className="size-4" />} onClick={signOut}>Sign out</Button>
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+/** Account page: the interns you supervise (all interns for Admin / Manager / Project Coordinator). */
+export function MyInterns() {
+  const { me } = useAuth();
+  const store = useStore();
+  const toast = useToast();
+  const [name, setName] = useState("");
+  const [editing, setEditing] = useState<{ id: string; name: string } | null>(null);
+  const [showFinished, setShowFinished] = useState(false);
+  const all = seesAllInterns(me);
+
+  const list = useMemo(() => store.interns
+    .filter((i) => all || i.supervisor_id === me?.id)
+    .sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name)), [store.interns, all, me?.id]);
+  if (!me || !canContribute(me)) return null;
+  const finishedCount = list.filter((i) => !i.active).length;
+  const shown = list.filter((i) => i.active || showFinished);
+  const taken = (n: string, except?: string) => store.interns.find((i) => i.id !== except && i.name.toLowerCase() === n.toLowerCase());
+
+  async function add() {
+    const n = cleanName(name);
+    if (!n) return;
+    const dup = taken(n);
+    if (dup) {
+      const sup = dup.supervisor_id ? store.profileById.get(dup.supervisor_id)?.full_name : undefined;
+      return toast.error(`There is already an intern called ${dup.name}${sup ? ` (reports to ${sup})` : ""}. Add a surname to tell them apart.`);
+    }
+    const ok = await store.mutate(() => supabase.from("interns").insert({ name: n, supervisor_id: me!.id }).select("id"), { success: `${n} added. They can now pick their name when they sign in.` });
+    if (ok) setName("");
+  }
+  async function rename() {
+    if (!editing) return;
+    const n = cleanName(editing.name);
+    const before = store.internById.get(editing.id);
+    if (!n || !before || n === before.name) return setEditing(null);
+    if (taken(n, editing.id)) return toast.error(`There is already an intern called ${n}.`);
+    // the database moves the intern's tasks and trials to the new name too
+    const ok = await store.mutate(() => supabase.from("interns").update({ name: n }).eq("id", editing.id).select("id"), { success: "Name changed" });
+    if (ok) setEditing(null);
+  }
+  const setActive = (i: Intern, active: boolean) =>
+    store.mutate(() => supabase.from("interns").update({ active }).eq("id", i.id).select("id"),
+      { success: active ? `${i.name} is back on the list` : `${i.name} is marked as finished. Their to-dos and history are kept.` });
+
+  return (
+    <Card className="mb-5 p-5">
+      <div className="mb-1 flex items-center gap-2">
+        <GraduationCap className="size-5 text-sky-600" />
+        <h2 className="font-semibold">{all ? "Interns" : "My interns"}</h2>
+      </div>
+      <p className="mb-4 text-sm text-slate-500">
+        Interns share an Intern login and pick their name when they sign in. Interns you add report to you, and you can see and add to their to-dos.
+        {all && " As " + (me.role === "coordinator" ? "a Project Coordinator" : me.role === "manager" ? "a Manager" : "an Admin") + " you can see every intern."}
+      </p>
+      <form className="mb-4 flex gap-2" onSubmit={(e) => { e.preventDefault(); add(); }}>
+        <Input aria-label="New intern's name" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} placeholder="New intern's full name" />
+        <Button type="submit" variant="primary" icon={<Plus className="size-4" />} disabled={!cleanName(name)}>Add</Button>
+      </form>
+      {shown.length === 0 ? (
+        <p className="text-sm text-slate-500">{list.length ? "No current interns." : "No interns yet."}</p>
+      ) : (
+        <ul className="divide-y divide-line-soft">
+          {shown.map((i) => {
+            const sup = i.supervisor_id ? store.profileById.get(i.supervisor_id) : undefined;
+            const canEdit = all || i.supervisor_id === me.id;
+            return (
+              <li key={i.id} className="flex items-center gap-3 py-2.5">
+                <Avatar person={internPerson(i)} size={30} />
+                {editing?.id === i.id ? (
+                  <form className="flex min-w-0 flex-1 gap-2" onSubmit={(e) => { e.preventDefault(); rename(); }}>
+                    <Input autoFocus aria-label="Intern's name" value={editing.name} maxLength={60} className="h-8 py-1"
+                      onChange={(e) => setEditing({ id: i.id, name: e.target.value })} onKeyDown={(e) => { if (e.key === "Escape") setEditing(null); }} />
+                    <Button size="sm" type="submit" variant="primary">Save</Button>
+                    <Button size="sm" type="button" onClick={() => setEditing(null)}>Cancel</Button>
+                  </form>
+                ) : (<>
+                  <span className="min-w-0 flex-1">
+                    <span className={cx("block truncate text-sm font-medium", i.active ? "text-ink" : "text-slate-400")}>{i.name}{!i.active && " · finished"}</span>
+                    {all && <span className="block truncate text-xs text-slate-500">{sup ? `Reports to ${sup.id === me.id ? "you" : sup.full_name}` : "No supervisor"}</span>}
+                  </span>
+                  {canEdit && i.active && <Button size="sm" variant="ghost" icon={<Pencil className="size-3.5" />} onClick={() => setEditing({ id: i.id, name: i.name })}>Rename</Button>}
+                  {canEdit && (i.active
+                    ? <Button size="sm" variant="ghost" icon={<UserCheck className="size-3.5" />} onClick={() => setActive(i, false)}>Finished</Button>
+                    : <Button size="sm" variant="ghost" icon={<RotateCcw className="size-3.5" />} onClick={() => setActive(i, true)}>Bring back</Button>)}
+                </>)}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {finishedCount > 0 && (
+        <button className="mt-3 text-sm font-medium text-slate-500 hover:text-ink" onClick={() => setShowFinished((s) => !s)}>
+          {showFinished ? "Hide finished interns" : `Show finished interns (${finishedCount})`}
+        </button>
+      )}
+    </Card>
+  );
+}

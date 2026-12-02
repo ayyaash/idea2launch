@@ -18,6 +18,17 @@ export interface Profile {
   created_at: string;
 }
 
+/** An intern. Interns share Intern logins; this row is the person. */
+export interface Intern {
+  id: string;
+  name: string;
+  /** The member who added them and whom they report to. */
+  supervisor_id: string | null;
+  /** false once their internship is finished (hidden from pickers, history kept). */
+  active: boolean;
+  created_at: string;
+}
+
 export interface Category {
   id: string;
   name: string;

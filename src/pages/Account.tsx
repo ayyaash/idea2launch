@@ -7,6 +7,7 @@ import { supabase, errorText } from "../lib/supabase";
 import { ROLE_HELP, ROLE_LABEL } from "../lib/format";
 import { Avatar, Button, Card, Field, Input, PageHeader } from "../components/ui";
 import { useToast } from "../components/Toast";
+import { MyInterns } from "../components/Interns";
 
 export default function Account() {
   const { me, reloadMe } = useAuth();
@@ -65,6 +66,7 @@ export default function Account() {
           <Button variant="primary" loading={busy === "profile"} disabled={!name.trim()} onClick={saveProfile}>Save profile</Button>
         </div>
       </Card>
+      <MyInterns />
       <Card className="p-5">
         <h2 className="mb-4 font-semibold">Change password</h2>
         <div className="space-y-4">

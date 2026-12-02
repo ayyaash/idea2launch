@@ -96,7 +96,7 @@ export function OwnerQuickPick({ value, internName = "", projectId, onChange, di
   /** Show as a bordered field with a chevron (task panel). */
   field?: boolean;
 }) {
-  const { profiles, profileById, membersOf, tasks } = useStore();
+  const { profiles, profileById, membersOf, interns } = useStore();
   const [open, setOpen] = useState(false);
   // second step when an intern account is picked: which intern is it for?
   const [askFor, setAskFor] = useState<Profile | null>(null);
@@ -132,18 +132,18 @@ export function OwnerQuickPick({ value, internName = "", projectId, onChange, di
   const options: (Profile | null)[] = [...(value && !q ? [null] : []), ...people];
   const pick = (id: string | null) => {
     const p = id ? profileById.get(id) : undefined;
-    if (p?.role === "intern") { setAskFor(p); setName(id === value ? internName : ""); return; }
+    if (p?.role === "intern") { setAskFor(p); setName(""); return; }
     setOpen(false); setQ(""); if (id !== value || internName) onChange(id, "");
   };
-  const assignIntern = () => {
-    const n = name.trim().replace(/\s+/g, " ");
+  const assignIntern = (picked?: string) => {
+    const n = picked ?? (internChoices.length === 1 ? internChoices[0] : "");
     if (!askFor || !n) return;
     setOpen(false); setQ(""); setAskFor(null);
     if (askFor.id !== value || n !== internName) onChange(askFor.id, n);
   };
-  const pastNames = askFor
-    ? [...new Set(tasks.filter((t) => t.owner_id === askFor.id && t.intern_name).map((t) => t.intern_name))].sort()
-    : [];
+  // current interns (plus the name already on this task, if that intern has since finished)
+  const internChoices = [...new Set([...interns.filter((i) => i.active).map((i) => i.name), ...(internName ? [internName] : [])])]
+    .filter((n) => n.toLowerCase().includes(name.trim().toLowerCase())).sort((a, b) => a.localeCompare(b));
   const ownerLabel = owner ? (owner.role === "intern" && internName ? internName : owner.full_name) : "Unassigned";
 
   const face = (
@@ -173,23 +173,26 @@ export function OwnerQuickPick({ value, internName = "", projectId, onChange, di
                 <span className="flex-1 truncate text-sm font-medium text-ink">{askFor.full_name}</span>
                 <InternTag />
               </div>
-              <label className="block text-[13px] font-medium text-slate-600" htmlFor="intern-name">Which intern is this for?</label>
-              <input id="intern-name" autoFocus list="intern-names" value={name} placeholder="Intern's name" maxLength={60}
-                onChange={(e) => setName(e.target.value)}
-                onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); setAskFor(null); } }}
-                className="h-8 w-full rounded-md bg-white px-2 text-sm text-ink ring-1 ring-slate-300 focus:ring-2 focus:ring-brand-500 focus:outline-none" />
-              <datalist id="intern-names">{pastNames.map((n) => <option key={n} value={n} />)}</datalist>
-              {pastNames.length > 0 && (
-                <div className="flex flex-wrap gap-1">
-                  {pastNames.slice(0, 6).map((n) => (
-                    <button key={n} type="button" onClick={() => setName(n)}
-                      className={cx("rounded-full px-2 py-0.5 text-xs ring-1", n === name ? "bg-sky-500/10 text-sky-600 ring-sky-500/30" : "text-slate-600 ring-slate-300 hover:bg-slate-100")}>{n}</button>
-                  ))}
-                </div>
+              <p className="text-[13px] font-medium text-slate-600">Which intern is this for?</p>
+              {interns.some((i) => i.active) && (
+                <input autoFocus aria-label="Find an intern" value={name} placeholder="Find an intern"
+                  onChange={(e) => setName(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); setAskFor(null); } }}
+                  className="h-8 w-full rounded-md bg-slate-100 px-2 text-sm text-ink focus:outline-none" />
               )}
+              <div className="max-h-48 overflow-y-auto">
+                {internChoices.map((n) => (
+                  <button key={n} type="button" onClick={() => assignIntern(n)}
+                    className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-slate-100">
+                    <span className="flex-1 truncate text-ink">{n}</span>
+                    {n === internName && askFor.id === value && <Check className="size-4 text-brand-600" />}
+                  </button>
+                ))}
+                {!interns.some((i) => i.active) && <p className="px-1 py-2 text-xs text-slate-500">No interns yet. Add them under My account → My interns.</p>}
+                {interns.some((i) => i.active) && !internChoices.length && <p className="px-1 py-2 text-xs text-slate-500">No intern matches.</p>}
+              </div>
               <div className="flex justify-end gap-2 pt-1">
                 <button type="button" onClick={() => setAskFor(null)} className="rounded-md px-2.5 py-1 text-sm text-slate-600 hover:bg-slate-100">Back</button>
-                <button type="submit" disabled={!name.trim()} className="rounded-md bg-cta px-3 py-1 text-sm font-medium text-on-accent disabled:opacity-50">Assign</button>
               </div>
             </form>
           ) : (<>

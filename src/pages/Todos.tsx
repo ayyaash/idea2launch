@@ -1,17 +1,31 @@
 import { useMemo, useState } from "react";
 import { format, subDays } from "date-fns";
-import { AlertTriangle, CheckCircle2, CircleDot, KanbanSquare, List, ListTodo, Lock, Plus, Search } from "lucide-react";
+import { AlertTriangle, CheckCircle2, CircleDot, GraduationCap, KanbanSquare, List, ListTodo, Lock, Plus, Search } from "lucide-react";
+import { Link } from "react-router-dom";
+import { useAuth } from "../lib/auth";
+import { internPerson, useCurrentIntern, useVisibleInterns } from "../lib/interns";
 import { useStore } from "../lib/store";
 import type { TodoItem } from "../lib/todos";
-import { Button, Input, PageHeader, Select, Spinner, cx } from "../components/ui";
+import { Avatar, Button, Input, PageHeader, Select, Spinner, cx } from "../components/ui";
 import { TodoBoardView, TodoEditor, TodoListView, useTodos } from "../components/Todos";
 
 type View = "list" | "board";
 const VIEW_KEY = "i2l.todosView";
+const WHOSE_KEY = "i2l.todosWhose";
 
 export default function Todos() {
   const store = useStore();
-  const api = useTodos();
+  const { me } = useAuth();
+  // On an Intern login the list is the signed-in intern's. Supervisors (and Admin / Manager /
+  // Project Coordinator) can switch to one of their interns' lists.
+  const current = useCurrentIntern();
+  const myInterns = useVisibleInterns();
+  const [whoseState, setWhoseState] = useState<string>(() => { try { return localStorage.getItem(WHOSE_KEY) ?? ""; } catch { return ""; } });
+  const setWhose = (id: string) => { setWhoseState(id); try { localStorage.setItem(WHOSE_KEY, id); } catch { /* ignore */ } };
+  const whose = myInterns.some((i) => i.id === whoseState) ? whoseState : "";
+  const internId = current?.id ?? (whose || null);
+  const viewing = internId ? store.internById.get(internId) : undefined;
+  const api = useTodos(internId);
   const [view, setViewState] = useState<View>(() => { try { return localStorage.getItem(VIEW_KEY) === "board" ? "board" : "list"; } catch { return "list"; } });
   const setView = (v: View) => { setViewState(v); try { localStorage.setItem(VIEW_KEY, v); } catch { /* ignore */ } };
   const [editing, setEditing] = useState<TodoItem | "new" | null>(null);
@@ -42,7 +56,21 @@ export default function Todos() {
     return true;
   }), [all, link, overdueOnly, q, store.projectById, store.taskById]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!store.ready || !api.items) return <Spinner />;
+  const supName = (id: string | null) => (id ? (id === me?.id ? "You" : store.profileById.get(id)?.full_name) : undefined);
+  const whoseBar = !current && myInterns.length > 0 && (
+    <div className="mb-4 flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label="Whose to-dos">
+      <WhoseChip active={!internId} onClick={() => setWhose("")}><Avatar person={me} size={20} />Mine</WhoseChip>
+      <span className="mx-1 inline-flex items-center gap-1 text-xs font-medium text-slate-500"><GraduationCap className="size-3.5" />Interns</span>
+      {myInterns.map((i) => (
+        <WhoseChip key={i.id} active={internId === i.id} onClick={() => setWhose(i.id)} title={supName(i.supervisor_id) ? `Reports to ${supName(i.supervisor_id)}` : undefined}>
+          <Avatar person={internPerson(i)} size={20} />{i.name}
+        </WhoseChip>
+      ))}
+      <Link to="/account" className="ml-1 text-xs font-medium text-slate-500 hover:text-ink">Manage interns</Link>
+    </div>
+  );
+
+  if (!store.ready || !api.items) return <div className="mx-auto max-w-[1400px]">{whoseBar}<Spinner /></div>;
 
   const counts = {
     todo: all.filter((t) => t.status === "todo").length,
@@ -55,8 +83,11 @@ export default function Todos() {
 
   return (
     <div className="mx-auto max-w-[1400px]">
-      <PageHeader icon={<ListTodo />} title="My to-dos"
-        subtitle={<span className="inline-flex items-center gap-1.5"><Lock className="size-3.5 shrink-0" />Only you can see this list. Link a to-do to a project and it becomes a real task or subtask there.</span>}
+      <PageHeader icon={<ListTodo />} title={current ? `${current.name}'s to-dos` : viewing ? `${viewing.name}'s to-dos` : "My to-dos"}
+        subtitle={<span className="inline-flex items-center gap-1.5"><Lock className="size-3.5 shrink-0" />{current
+          ? `Your own list. ${supName(current.supervisor_id) ? `${supName(current.supervisor_id)}, who you report to,` : "The person you report to"} can see it and add to it.`
+          : viewing ? `Intern's list. ${viewing.name} sees it when they sign in, and anything you add here shows up for them.`
+          : "Only you can see this list. Link a to-do to a project and it becomes a real task or subtask there."}</span>}
         actions={<>
           <div className="inline-flex rounded-lg bg-slate-100 p-0.5" role="radiogroup" aria-label="View">
             {([["list", "List", List], ["board", "Board", KanbanSquare]] as const).map(([v, l, Icon]) => (
@@ -69,6 +100,7 @@ export default function Todos() {
           <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setEditing("new")}>New to-do</Button>
         </>} />
 
+      {whoseBar}
       <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Stat icon={<ListTodo />} tint="bg-brand-50 text-brand-600" label="To do" value={counts.todo} />
         <Stat icon={<CircleDot />} tint="bg-blue-50 text-blue-600" label="In progress" value={counts.doing} />
@@ -82,12 +114,12 @@ export default function Todos() {
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-slate-400" />
           <Input aria-label="Search to-dos" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search to-dos" className="h-8 py-1 pl-8 text-[13px]" />
         </div>
-        <Select aria-label="Filter by link" value={link} onChange={(e) => setLink(e.target.value)} className="h-8 py-1 text-[13px] max-sm:flex-1 sm:w-auto sm:max-w-full">
+        {!internId && <Select aria-label="Filter by link" value={link} onChange={(e) => setLink(e.target.value)} className="h-8 py-1 text-[13px] max-sm:flex-1 sm:w-auto sm:max-w-full">
           <option value="">All to-dos</option>
           <option value="none">Private only</option>
           <option value="linked">Tasks and subtasks</option>
           {linkedProjects.map((p) => <option key={p!.id} value={p!.id}>{p!.code} · {p!.name}</option>)}
-        </Select>
+        </Select>}
         {overdueOnly && <Button size="sm" variant="ghost" onClick={() => setOverdueOnly(false)}>Show all, not just overdue</Button>}
       </div>
 
@@ -99,6 +131,16 @@ export default function Todos() {
 
       <TodoEditor item={editing} api={api} onClose={() => setEditing(null)} defaultProjectId={projectFilter} />
     </div>
+  );
+}
+
+function WhoseChip({ active, onClick, title, children }: { active: boolean; onClick: () => void; title?: string; children: React.ReactNode }) {
+  return (
+    <button role="radio" aria-checked={active} onClick={onClick} title={title}
+      className={cx("inline-flex h-8 items-center gap-1.5 rounded-full py-1 pr-3 pl-1 text-[13px] font-medium ring-1",
+        active ? "bg-brand-50 text-ink ring-brand-500" : "bg-white text-slate-600 ring-line hover:text-ink hover:ring-slate-300")}>
+      {children}
+    </button>
   );
 }
 

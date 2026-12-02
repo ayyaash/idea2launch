@@ -692,6 +692,48 @@ test("interns change only the status of their own tasks, and comment only there"
   assert.ok((await people.ivy.from("tasks").insert({ project_id: pr.id, title: "New" })).error, "interns can't add tasks");
 });
 
+test("interns: members add them; each intern's to-dos are seen by Intern logins, the supervisor and coordinators up", async () => {
+  const moId = ids.nia; // a plain member supervises
+  const made = await fn(people.admin, { action: "create", username: u("oli"), password: PW, role: "member" });
+  assert.equal(made.ok, true, JSON.stringify(made));
+  const oli = await signIn(u("oli")); // another plain member
+  // members add interns and become their supervisor; viewers and intern logins can't
+  const kas = ok(await people.nia.from("interns").insert({ name: "Kasun " + run, supervisor_id: moId }).select().single());
+  assert.equal(kas.supervisor_id, moId);
+  assert.ok((await people.nia.from("interns").insert({ name: "kasun " + run })).error, "names are unique ignoring capitals");
+  assert.ok((await people.val.from("interns").insert({ name: "V " + run })).error, "viewers can't add interns");
+  assert.ok((await people.ivy.from("interns").insert({ name: "I " + run })).error, "intern logins can't add interns");
+  assert.ok((await oli.from("interns").insert({ name: "Not mine " + run, supervisor_id: moId })).error, "a member can't add an intern for someone else");
+  const nim = ok(await oli.from("interns").insert({ name: "Nimal " + run }).select().single());
+  assert.equal(ok(await people.val.from("interns").select("id").eq("id", kas.id)).length, 1, "everyone sees the list");
+
+  // the intern adds a to-do; the supervisor sees and edits it, and can add more
+  const ivyId = ids.ivy;
+  const t = ok(await people.ivy.from("todos").insert({ owner_id: ivyId, intern_id: kas.id, title: "Read the SOP" }).select().single());
+  assert.equal(ok(await people.nia.from("todos").select("id").eq("id", t.id)).length, 1);
+  assert.equal(ok(await people.nia.from("todos").update({ status: "doing" }).eq("id", t.id).select()).length, 1);
+  ok(await people.nia.from("todos").insert({ owner_id: moId, intern_id: kas.id, title: "Measure 10 caps" }));
+  assert.equal(ok(await people.ivy.from("todos").select("id").eq("intern_id", kas.id)).length, 2);
+  // another member doesn't see Kasun's, and can't add to them
+  assert.equal(ok(await oli.from("todos").select("id").eq("intern_id", kas.id)).length, 0);
+  assert.ok((await oli.from("todos").insert({ owner_id: made.id, intern_id: kas.id, title: "x" })).error);
+  // Admin, Manager and Project Coordinator see every intern's to-dos
+  for (const who of ["admin", "mia", "cora"]) assert.equal(ok(await people[who].from("todos").select("id").eq("intern_id", kas.id)).length, 2, who);
+  // the intern login's to-dos for Nimal are separate
+  ok(await people.ivy.from("todos").insert({ owner_id: ivyId, intern_id: nim.id, title: "Nimal's job" }));
+  assert.equal(ok(await people.nia.from("todos").select("id").eq("intern_id", nim.id)).length, 0);
+  // an intern's to-do can't become a project task
+  const pr = ok(await people.mia.from("projects").insert({ code: "IT-" + run, name: "Intern todo" }).select().single());
+  const task = ok(await people.mia.from("tasks").insert({ project_id: pr.id, title: "Real" }).select().single());
+  assert.match((await people.nia.from("todos").update({ task_id: task.id }).eq("id", t.id)).error?.message ?? "", /intern/);
+  // renaming follows on tasks; another member can't rename or finish someone else's intern
+  ok(await people.mia.from("tasks").update({ owner_id: ivyId, intern_name: kas.name }).eq("id", task.id));
+  ok(await people.nia.from("interns").update({ name: "Kasun P " + run }).eq("id", kas.id));
+  assert.equal(ok(await people.mia.from("tasks").select("intern_name").eq("id", task.id).single()).intern_name, "Kasun P " + run);
+  assert.equal(ok(await oli.from("interns").update({ active: false }).eq("id", kas.id).select()).length, 0);
+  assert.equal(ok(await people.nia.from("interns").update({ active: false }).eq("id", kas.id).select()).length, 1);
+});
+
 test("trials: the creator, owner and coordinators edit; others can't", async () => {
   const t = ok(await people.max.from("trials").insert({ mould: "Cap", purpose: "Fit" }).select().single());
   assert.equal(ok(await people.nia.from("trials").update({ purpose: "Changed" }).eq("id", t.id).select()).length, 0);

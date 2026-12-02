@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { LayoutDashboard, FolderKanban, ListChecks, Users, Settings, LogOut, Menu, X, UserCircle, ChevronDown, Tags, Sun, Moon, Monitor, FlaskConical, CalendarDays, ListTodo } from "lucide-react";
+import { LayoutDashboard, FolderKanban, ListChecks, Users, Settings, LogOut, Menu, X, UserCircle, ChevronDown, Tags, Repeat, Sun, Moon, Monitor, FlaskConical, CalendarDays, ListTodo } from "lucide-react";
 import { useTheme, type ThemePref } from "../lib/theme";
 import { useAuth } from "../lib/auth";
 import { useStore } from "../lib/store";
@@ -12,10 +12,12 @@ import { SearchBox } from "./SearchBox";
 import { InstallApp } from "./InstallApp";
 import { BirthdayOverlay, BirthdayPrompt } from "./Birthday";
 import { EventPopups } from "./Events";
+import { internPerson, setCurrentInternId, useCurrentIntern } from "../lib/interns";
 
 export function Layout() {
   const { me, signOut } = useAuth();
   const { settings } = useStore();
+  const intern = useCurrentIntern();
   const [navOpen, setNavOpen] = useState(false);
   const [menu, setMenu] = useState(false);
   const [theme, setTheme] = useTheme();
@@ -85,10 +87,10 @@ export function Layout() {
           <NotificationsBell />
           <div className="relative" ref={menuRef}>
             <button onClick={() => setMenu((m) => !m)} className="flex items-center gap-2 rounded-lg py-1 pr-1 pl-1 hover:bg-slate-100" aria-label="Account menu">
-              <Avatar person={me} size={30} />
+              <Avatar person={intern ? internPerson(intern) : me} size={30} />
               <span className="hidden text-left sm:block">
-                <span className="block text-sm leading-tight font-medium text-slate-800">{me?.full_name}</span>
-                <span className="block text-[11px] leading-tight text-slate-500">{me ? ROLE_LABEL[me.role] : ""}</span>
+                <span className="block text-sm leading-tight font-medium text-slate-800">{intern ? intern.name : me?.full_name}</span>
+                <span className="block text-[11px] leading-tight text-slate-500">{intern ? `Intern · ${me?.full_name}` : me ? ROLE_LABEL[me.role] : ""}</span>
               </span>
               <ChevronDown className="hidden size-4 text-slate-400 sm:block" />
             </button>
@@ -97,6 +99,11 @@ export function Layout() {
                 <button className="flex w-full items-center gap-2 px-4 py-2 text-sm hover:bg-slate-50" onClick={() => { setMenu(false); nav("/account"); }}>
                   <UserCircle className="size-4" /> My account
                 </button>
+                {intern && me && (
+                  <button className="flex w-full items-center gap-2 px-4 py-2 text-sm hover:bg-slate-50" onClick={() => { setMenu(false); setCurrentInternId(me.id, null); }}>
+                    <Repeat className="size-4" /> <span className="min-w-0 flex-1 truncate text-left">Switch intern <span className="text-slate-500">(now {intern.name})</span></span>
+                  </button>
+                )}
                 <div className="border-y border-line-soft px-4 py-2.5">
                   <p className="mb-1.5 text-xs font-medium text-slate-500">Appearance</p>
                   <div className="grid grid-cols-3 gap-1 rounded-lg bg-slate-100 p-0.5" role="radiogroup" aria-label="Appearance">

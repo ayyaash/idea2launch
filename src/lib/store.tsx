@@ -4,7 +4,7 @@ import { useAuth } from "./auth";
 import { setAvatarOrder } from "./format";
 import { useToast } from "../components/Toast";
 import type {
-  Category, Collaborator, Dependency, Notification, Profile, Project, ProjectMember, Settings, Task, TaskTrial, Trial,
+  Category, Collaborator, Dependency, Intern, Notification, Profile, Project, ProjectMember, Settings, Task, TaskTrial, Trial,
 } from "./types";
 
 const DEFAULT_SETTINGS: Settings = { overload_threshold: 25, max_upload_mb: 10, company_name: "Idea2Launch", week_starts_on: 1, default_phases: [], trial_form_headers: {} };
@@ -24,6 +24,8 @@ interface Data {
   taskTrials: TaskTrial[];
   notifications: Notification[];
   settings: Settings;
+  /** Every intern, finished ones included (they share Intern logins). */
+  interns: Intern[];
 }
 
 interface Store extends Data {
@@ -31,6 +33,7 @@ interface Store extends Data {
   projectById: Map<string, Project>;
   categoryById: Map<string, Category>;
   taskById: Map<string, Task>;
+  internById: Map<string, Intern>;
   membersOf: (projectId: string) => Set<string>;
   /** Predecessors of a task that aren't Done yet: tasks and linked trials. */
   blockersOf: (taskId: string) => { tasks: Task[]; trials: Trial[] };
@@ -48,7 +51,7 @@ const StoreContext = createContext<Store | null>(null);
 
 const EMPTY: Data = {
   ready: false, profiles: [], categories: [], projects: [], projectCodes: [], members: [], tasks: [], collaborators: [],
-  dependencies: [], taskTrials: [], notifications: [], settings: DEFAULT_SETTINGS,
+  dependencies: [], taskTrials: [], notifications: [], settings: DEFAULT_SETTINGS, interns: [],
 };
 
 export function StoreProvider({ children }: { children: ReactNode }) {
@@ -73,7 +76,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     let finish!: () => void;
     loading.current = new Promise<void>((r) => { finish = r; });
     try {
-      const [profiles, categories, projects, members, tasks, collaborators, dependencies, settingsRows, taskTrials, codes] = await Promise.all([
+      const [profiles, categories, projects, members, tasks, collaborators, dependencies, settingsRows, taskTrials, codes, interns] = await Promise.all([
         fetchAll<Profile>((a, b) => supabase.from("profiles").select("*").order("full_name").range(a, b)),
         fetchAll<Category>((a, b) => supabase.from("categories").select("*").order("sort_order").order("name").range(a, b)),
         fetchAll<Project>((a, b) => supabase.from("projects").select("*").order("start_date", { nullsFirst: false }).range(a, b)),
@@ -87,12 +90,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           .then((rows) => rows.filter((r) => r.trial), () => [] as TaskTrial[]),
         // older database without project_codes(): fall back to the projects this person can see
         supabase.rpc("project_codes").then(({ data: rows, error }) => (error ? null : (rows as string[]))),
+        // older database without the interns table: no interns
+        fetchAll<Intern>((a, b) => supabase.from("interns").select("*").order("name").range(a, b)).catch(() => [] as Intern[]),
       ]);
       setAvatarOrder(profiles);
       const settings = { ...DEFAULT_SETTINGS } as Record<string, unknown>;
       for (const r of settingsRows) settings[r.key] = r.value;
       setData((d) => ({
-        ...d, ready: true, profiles, categories, projects, projectCodes: codes ?? projects.map((p) => p.code), members, tasks, collaborators, dependencies, taskTrials,
+        ...d, ready: true, profiles, categories, projects, projectCodes: codes ?? projects.map((p) => p.code), members, tasks, collaborators, dependencies, taskTrials, interns,
         settings: settings as unknown as Settings,
       }));
     } catch (e) {
@@ -174,6 +179,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const projectById = new Map(data.projects.map((p) => [p.id, p]));
     const categoryById = new Map(data.categories.map((c) => [c.id, c]));
     const taskById = new Map(data.tasks.map((t) => [t.id, t]));
+    const internById = new Map(data.interns.map((i) => [i.id, i]));
     const memberMap = new Map<string, Set<string>>();
     for (const m of data.members) {
       if (!memberMap.has(m.project_id)) memberMap.set(m.project_id, new Set());
@@ -186,7 +192,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       trials: data.taskTrials.filter((l) => l.task_id === id && l.kind === "predecessor" && l.trial.status !== "done").map((l) => l.trial),
     });
     return {
-      ...data, profileById, projectById, categoryById, taskById, blockersOf,
+      ...data, profileById, projectById, categoryById, taskById, internById, blockersOf,
       membersOf: (id: string) => memberMap.get(id) ?? empty,
       refresh, refreshNotifications, mutate, patchTask, patchProject, reorderTasks,
     };

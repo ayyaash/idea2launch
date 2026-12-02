@@ -6,6 +6,7 @@ import { useAuth } from "../lib/auth";
 import { isoDay } from "../lib/format";
 import { isoToday, today } from "../lib/metrics";
 import { canEditProject } from "../lib/perms";
+import { useCurrentIntern } from "../lib/interns";
 import type { Task } from "../lib/types";
 import { Card, EmptyState, PageHeader, Select, Spinner, Tabs } from "../components/ui";
 import { TaskWithSubtasks, TaskTableHeader } from "../components/TaskRow";
@@ -14,11 +15,12 @@ export default function MyTasks() {
   const store = useStore();
   const { me } = useAuth();
   const [scope, setScope] = useState<"owner" | "collab">("owner");
-  // shared intern accounts: pick which intern's tasks to show
-  const [intern, setIntern] = useState("");
+  // shared intern logins: start on the signed-in intern's tasks; the others stay a pick away
+  const current = useCurrentIntern();
+  const [intern, setIntern] = useState(current?.name ?? "");
   const internNames = useMemo(() => me?.role === "intern"
-    ? [...new Set(store.tasks.filter((t) => t.owner_id === me.id && t.intern_name).map((t) => t.intern_name))].sort()
-    : [], [store.tasks, me]);
+    ? [...new Set([...(current ? [current.name] : []), ...store.tasks.filter((t) => t.owner_id === me.id && t.intern_name).map((t) => t.intern_name)])].sort()
+    : [], [store.tasks, me, current]);
 
   const groups = useMemo(() => {
     if (!me) return [];
@@ -43,7 +45,7 @@ export default function MyTasks() {
 
   return (
     <div className="mx-auto max-w-[1400px]">
-      <PageHeader icon={<ListChecks />} title="My tasks" subtitle={`${total} open`} />
+      <PageHeader icon={<ListChecks />} title={intern ? `${intern}'s tasks` : "My tasks"} subtitle={`${total} open`} />
       <div className="flex flex-wrap items-end justify-between gap-3">
         <Tabs value={scope} onChange={setScope} tabs={[{ id: "owner", label: "I own" }, { id: "collab", label: "I'm collaborating on" }]} />
         {internNames.length > 0 && (

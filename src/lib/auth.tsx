@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import type { Session } from "@supabase/supabase-js";
 import { supabase, usernameToLogin, errorText } from "./supabase";
 import type { Profile } from "./types";
+import { forgetCurrentIntern } from "./interns";
 
 interface AuthState {
   session: Session | null;
@@ -60,12 +61,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (/banned/i.test(error.message)) return "This account has been turned off. Ask your admin.";
       return errorText(error);
     }
+    forgetCurrentIntern(); // a fresh sign-in on an Intern login asks "Which intern are you?" again
     await loadProfile(data.session);
     return null;
   }, [loadProfile]);
 
   const signOut = useCallback(async () => {
     await supabase.auth.signOut();
+    forgetCurrentIntern();
     setMe(null);
   }, []);
 

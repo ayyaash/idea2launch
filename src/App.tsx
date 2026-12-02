@@ -5,6 +5,7 @@ import { StoreProvider } from "./lib/store";
 import { ToastProvider } from "./components/Toast";
 import { ConfirmProvider, Spinner } from "./components/ui";
 import { Layout } from "./components/Layout";
+import { InternGate } from "./components/Interns";
 import Login from "./pages/Login";
 import SetPassword from "./pages/SetPassword";
 
@@ -36,6 +37,7 @@ function Gate() {
   if (me.must_change_password) return <SetPassword />;
   return (
     <StoreProvider>
+      <InternGate>
       <Suspense fallback={<Spinner />}>
         <Routes>
           <Route element={<Layout />}>
@@ -54,6 +56,7 @@ function Gate() {
           </Route>
         </Routes>
       </Suspense>
+      </InternGate>
     </StoreProvider>
   );
 }

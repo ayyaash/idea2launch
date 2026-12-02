@@ -73,8 +73,9 @@ export function TrialForm({ trial, addTrial, month, moulds, internNames = [], pr
   const weekendOk = useWeekendCheck();
   const setDay = async (k: "request_date" | "planned_date" | "actual_date", v: string, what: string) => { if (await weekendOk(v, what)) set(k, v); };
   const ownerIsIntern = !!d.owner_id && store.profileById.get(d.owner_id)?.role === "intern";
-  // names used before on tasks and trials, as suggestions
-  const pastInterns = [...new Set([...store.tasks.map((t) => t.intern_name), ...internNames].filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  // current interns (plus the name already on this trial, if that intern has since finished)
+  const internChoices = [...new Set([...store.interns.filter((i) => i.active).map((i) => i.name), ...(d.intern_name ? [d.intern_name] : [])])].sort((a, b) => a.localeCompare(b));
+  void internNames;
   const [err, setErr] = useState("");
   const set = <K extends keyof typeof d>(k: K, v: (typeof d)[K]) => setD((o) => {
     const n = { ...o, [k]: v };
@@ -90,7 +91,7 @@ export function TrialForm({ trial, addTrial, month, moulds, internNames = [], pr
     if (d.actual_date && !d.planned_date) { setErr("Add the planned date before the actual date."); return; }
     if (!d.mould.trim()) { setErr("The product is required."); return; }
     if (!d.purpose.trim()) { setErr("The trial purpose is required."); return; }
-    if (ownerIsIntern && !d.intern_name.trim()) { setErr("Which intern is this for? Type the intern's name."); return; }
+    if (ownerIsIntern && !d.intern_name.trim()) { setErr("Which intern is this for? Pick the intern."); return; }
     if (d.status === "done" && !d.actual_date) { setErr("A done trial needs its actual date."); return; }
     if (!trial && !d.is_mpt && !d.form_type) { setErr("Choose the trial form: Injection Moulding, Blow Moulding, Foiling, Screen Printing or General."); return; }
     const added = d.is_mpt ? kids.filter((k) => !k.id) : [];
@@ -255,8 +256,10 @@ export function TrialForm({ trial, addTrial, month, moulds, internNames = [], pr
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Responsible"><PersonSelect value={d.owner_id || null} onChange={(v) => set("owner_id", v ?? "")} placeholder="No one yet" /></Field>
           {ownerIsIntern && <Field label="Which intern is this for?">
-            <Input list="trial-interns" required autoFocus={!trial} value={d.intern_name} maxLength={60} onChange={(e) => set("intern_name", e.target.value)} placeholder="Intern's name" />
-            <datalist id="trial-interns">{pastInterns.map((n) => <option key={n} value={n} />)}</datalist>
+            <Select required value={d.intern_name} onChange={(e) => set("intern_name", e.target.value)}>
+              <option value="">{internChoices.length ? "Pick the intern" : "No interns yet. Add them under My account."}</option>
+              {internChoices.map((n) => <option key={n} value={n}>{n}</option>)}
+            </Select>
           </Field>}
         </div>
         {!trial && <p className="text-xs text-slate-500">Open the trial after adding it to fill in its form. After it runs, mark it complete and add documents and feedback.</p>}

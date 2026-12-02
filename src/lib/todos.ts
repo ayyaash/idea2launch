@@ -15,6 +15,8 @@ export interface Todo {
   priority: Priority;
   due_date: string | null;
   task_id: string | null;
+  /** Set when this is an intern's to-do (interns share Intern logins). */
+  intern_id: string | null;
   sort_order: number;
   completed_at: string | null;
   created_at: string;
@@ -32,20 +34,27 @@ export const todoToTaskStatus = (s: TodoStatus): TaskStatus => (s === "doing" ? 
 const EVENT = "i2l:todos-changed";
 const announce = () => window.dispatchEvent(new Event(EVENT));
 
-/** The signed-in person's own to-do rows. The database (RLS) keeps them private. */
-export function useTodoRows() {
+/**
+ * The signed-in person's own to-do rows, or one intern's (internId). The database (RLS) keeps
+ * private to-dos private, and shows an intern's to-dos only to Intern logins, the intern's
+ * supervisor, and Admins / Managers / Project Coordinators.
+ */
+export function useTodoRows(internId: string | null = null) {
   const { me } = useAuth();
   const toast = useToast();
   const [rows, setRows] = useState<Todo[] | null>(null);
 
   const load = useCallback(async () => {
     if (!me) return;
-    const { data, error } = await supabase.from("todos").select("*").eq("owner_id", me.id).order("sort_order").order("created_at").limit(2000);
+    const base = supabase.from("todos").select("*");
+    const scoped = internId ? base.eq("intern_id", internId) : base.eq("owner_id", me.id).is("intern_id", null);
+    const { data, error } = await scoped.order("sort_order").order("created_at").limit(2000);
     if (error) { toast.error(`Couldn't load your to-dos: ${errorText(error)}`); setRows([]); return; }
     setRows((data ?? []) as Todo[]);
-  }, [me, toast]);
+  }, [me, toast, internId]);
 
   useEffect(() => {
+    setRows(null);
     load();
     window.addEventListener(EVENT, load);
     window.addEventListener("focus", load);
@@ -55,12 +64,12 @@ export function useTodoRows() {
   const insert = useCallback(async (t: Partial<Todo> & { title: string }) => {
     if (!me) return null;
     const top = Math.min(0, ...(rows ?? []).map((r) => r.sort_order)) - 1;
-    const { data, error } = await supabase.from("todos").insert({ sort_order: top, ...t, owner_id: me.id }).select().single();
+    const { data, error } = await supabase.from("todos").insert({ sort_order: top, ...t, owner_id: me.id, intern_id: internId }).select().single();
     if (error) { toast.error(errorText(error)); return null; }
     setRows((r) => (r ? [...r, data as Todo] : r));
     announce();
     return data as Todo;
-  }, [me, rows, toast]);
+  }, [me, rows, toast, internId]);
 
   const update = useCallback(async (id: string, patch: Partial<Todo>) => {
     setRows((r) => r && r.map((x) => (x.id === id ? { ...x, ...patch } : x)));

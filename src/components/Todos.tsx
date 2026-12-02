@@ -20,14 +20,14 @@ import { useToast } from "./Toast";
 export type LinkChoice = { kind: "private" } | { kind: "task"; projectId: string } | { kind: "subtask"; projectId: string; parentId: string };
 export interface TodoFields { title: string; notes: string; status: TodoStatus; priority: Priority; due_date: string | null }
 
-/** My to-dos, each private or backed by the real task / subtask it became. */
-export function useTodos() {
+/** My to-dos (or one intern's), each private or backed by the real task / subtask it became. */
+export function useTodos(internId: string | null = null) {
   const store = useStore();
   const { me } = useAuth();
   const toast = useToast();
   const confirm = useConfirm();
   const changeStatus = useStatusChange();
-  const rows = useTodoRows();
+  const rows = useTodoRows(internId);
 
   const items = useMemo<TodoItem[] | null>(() => rows.rows && rows.rows.map((todo) => {
     const task = todo.task_id ? store.taskById.get(todo.task_id) : undefined;
@@ -103,7 +103,7 @@ export function useTodos() {
 
   const quickAdd = (title: string, status: TodoStatus = "todo", due_date: string = todayIso()) => rows.insert({ title, status, due_date });
 
-  return { items, setStatus, save, remove, quickAdd };
+  return { items, setStatus, save, remove, quickAdd, internId };
 }
 export type TodoApi = ReturnType<typeof useTodos>;
 
@@ -196,6 +196,7 @@ export function TodoEditor({ item, api, onClose, defaultProjectId }: {
   const { me } = useAuth();
   const openTask = useOpenTask();
   const isNew = item === "new";
+  const internName = api.internId ? store.internById.get(api.internId)?.name : undefined;
   const existing = item && item !== "new" ? item : null;
   const [f, setF] = useState<TodoFields>({ title: "", notes: "", status: "todo", priority: "medium", due_date: null });
   const [kind, setKind] = useState<LinkChoice["kind"]>("private");
@@ -281,6 +282,12 @@ export function TodoEditor({ item, api, onClose, defaultProjectId }: {
             </div>
             <Button size="sm" icon={<ExternalLink className="size-3.5" />} onClick={() => { onClose(); openTask(existing.task!.id); }}>Open</Button>
           </div>
+        ) : api.internId ? (
+          <p className="flex items-start gap-1.5 rounded-xl bg-slate-50 p-3 text-xs text-slate-500 ring-1 ring-line-soft">
+            <Lock className="mt-0.5 size-3 shrink-0" />
+            {internName ? `${internName}, the person they report to, and Admins, Managers and Project Coordinators can see this to-do.` : "This intern's to-do list."}
+            {" "}To give an intern project work, assign them a task in the project.
+          </p>
         ) : (
           <div className="rounded-xl bg-slate-50 p-3 ring-1 ring-line-soft">
             <p className="mb-2 text-[13px] font-medium text-slate-600">Link to a project</p>
