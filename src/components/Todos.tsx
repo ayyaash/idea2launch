@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { format } from "date-fns";
-import { CheckCircle2, ChevronRight, Circle, CircleDot, ExternalLink, FolderKanban, ListTree, Lock, StickyNote, Trash2 } from "lucide-react";
+import { addDays, format, parseISO, subDays } from "date-fns";
+import { CalendarDays, CheckCircle2, ChevronRight, Circle, CircleDot, ExternalLink, FolderKanban, ListTree, Lock, StickyNote, Trash2 } from "lucide-react";
 import { useStore } from "../lib/store";
 import { useAuth } from "../lib/auth";
 import { supabase, errorText } from "../lib/supabase";
@@ -32,7 +32,9 @@ export function useTodos() {
   const items = useMemo<TodoItem[] | null>(() => rows.rows && rows.rows.map((todo) => {
     const task = todo.task_id ? store.taskById.get(todo.task_id) : undefined;
     if (!task) {
-      return { todo, kind: "private", title: todo.title, notes: todo.notes, status: todo.status, priority: todo.priority, due_date: todo.due_date, review: false };
+      // A private to-do is due on the day it was added unless you pick another date.
+      const due = todo.due_date ?? format(new Date(todo.created_at), "yyyy-MM-dd");
+      return { todo, kind: "private", title: todo.title, notes: todo.notes, status: todo.status, priority: todo.priority, due_date: due, review: false };
     }
     return {
       todo, task, kind: task.parent_id ? "subtask" : "task", title: task.title, notes: task.description, status: taskToTodoStatus(task.status),
@@ -99,7 +101,7 @@ export function useTodos() {
     return ok && rows.remove(item.todo.id);
   }
 
-  const quickAdd = (title: string, status: TodoStatus = "todo") => rows.insert({ title, status });
+  const quickAdd = (title: string, status: TodoStatus = "todo", due_date: string = todayIso()) => rows.insert({ title, status, due_date });
 
   return { items, setStatus, save, remove, quickAdd };
 }
@@ -203,7 +205,7 @@ export function TodoEditor({ item, api, onClose, defaultProjectId }: {
 
   useEffect(() => {
     if (!item) return;
-    if (item === "new") setF({ title: "", notes: "", status: "todo", priority: "medium", due_date: null });
+    if (item === "new") setF({ title: "", notes: "", status: "todo", priority: "medium", due_date: todayIso() });
     else setF({ title: item.title, notes: item.notes, status: item.status, priority: item.priority, due_date: item.due_date });
     setKind(defaultProjectId && item === "new" ? "task" : "private");
     setProjectId(defaultProjectId ?? "");
@@ -379,6 +381,34 @@ export function TodoListView({ list, api, onOpen, onQuickAdd, emptyText }: {
 
 /* ------------------------------- board ------------------------------ */
 
+/** Board cards grouped by day: open cards by due date, done cards by the day they were finished. */
+type DayGroup = { key: string; label: string; sub?: string; tone?: string; items: TodoItem[] };
+
+function dayKey(t: TodoItem) {
+  if (t.status === "done") {
+    const c = t.task ? t.task.completed_at : t.todo.completed_at;
+    return c ? format(new Date(c), "yyyy-MM-dd") : t.due_date ?? "";
+  }
+  return t.due_date ?? "";
+}
+
+function dayGroups(col: TodoItem[], done: boolean): DayGroup[] {
+  const t0 = todayIso();
+  const tomorrow = format(addDays(new Date(), 1), "yyyy-MM-dd");
+  const yesterday = format(subDays(new Date(), 1), "yyyy-MM-dd");
+  const map = new Map<string, TodoItem[]>();
+  for (const t of col) { const k = dayKey(t); map.set(k, [...(map.get(k) ?? []), t]); }
+  const keys = [...map.keys()].sort((a, b) => (!a ? 1 : !b ? -1 : done ? b.localeCompare(a) : a.localeCompare(b)));
+  return keys.map((k) => {
+    if (!k) return { key: "none", label: "No date", items: map.get(k)! };
+    const d = parseISO(k);
+    const name = k === t0 ? "Today" : k === tomorrow ? "Tomorrow" : k === yesterday ? "Yesterday" : format(d, "EEE d MMM");
+    const sub = name === format(d, "EEE d MMM") ? (d.getFullYear() !== new Date().getFullYear() ? format(d, "yyyy") : undefined) : format(d, "EEE d MMM");
+    const tone = done ? undefined : k < t0 ? "text-red-600" : k === t0 ? "text-cta" : undefined;
+    return { key: k, label: name, sub, tone, items: map.get(k)! };
+  });
+}
+
 export function TodoBoardView({ list, api, onOpen }: { list: TodoItem[]; api: TodoApi; onOpen: (t: TodoItem) => void }) {
   const [dragId, setDragId] = useState<string | null>(null);
   const [over, setOver] = useState<TodoStatus | null>(null);
@@ -387,6 +417,7 @@ export function TodoBoardView({ list, api, onOpen }: { list: TodoItem[]; api: To
       <div className="grid min-w-[780px] grid-cols-3 gap-3">
         {TODO_STATUSES.map((status) => {
           const col = sortItems(list.filter((t) => t.status === status));
+          const groups = dayGroups(col, status === "done");
           return (
             <div key={status}
               onDragOver={(e) => { if (dragId) { e.preventDefault(); setOver(status); } }}
@@ -403,26 +434,36 @@ export function TodoBoardView({ list, api, onOpen }: { list: TodoItem[]; api: To
                 <span className="font-normal text-slate-400">{col.length}</span>
               </div>
               <div className="flex flex-col gap-2">
-                {col.map((t) => (
-                  <article key={t.todo.id} draggable onDragStart={() => setDragId(t.todo.id)} onDragEnd={() => { setDragId(null); setOver(null); }}
-                    onClick={() => onOpen(t)} aria-label={t.title}
-                    className={cx("cursor-pointer rounded-xl bg-white p-3 shadow-card ring-1 ring-line hover:shadow-md hover:ring-slate-300", dragId === t.todo.id && "opacity-50")}>
-                    <div className="flex items-start gap-2">
-                      <span className="pt-px"><CheckButton item={t} api={api} /></span>
-                      <p className={cx("min-w-0 flex-1 text-sm font-medium", t.status === "done" && "text-slate-400 line-through")}>{t.title}</p>
-                    </div>
-                    {t.task && <div className="mt-2 flex min-w-0"><TodoLink item={t} /></div>}
-                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                      <span className="flex items-center gap-1.5">
-                        <Pill className={PRIORITY_STYLE[t.priority]}><span className="mr-1 font-semibold tracking-tight">{PRIORITY_MARK[t.priority]}</span>{PRIORITY_LABEL[t.priority]}</Pill>
-                        {t.review && <Pill className="bg-violet-100/70 text-violet-700 ring-transparent">Review</Pill>}
-                      </span>
-                      <span className="flex items-center gap-1.5">
-                        {t.notes.trim() && <StickyNote className="size-3.5 text-slate-400" aria-label="Has notes" />}
-                        <DueText item={t} />
-                      </span>
-                    </div>
-                  </article>
+                {groups.map((g) => (
+                  <section key={g.key} aria-label={g.sub ? `${g.label}, ${g.sub}` : g.label} className="flex flex-col gap-2">
+                    <h3 className="flex items-center gap-1.5 px-1.5 pt-1 text-xs font-semibold text-slate-600">
+                      <CalendarDays className={cx("size-3.5 shrink-0 text-slate-400", g.tone)} />
+                      <span className={g.tone}>{status === "done" && g.key !== "none" ? `Done ${g.label === "Today" || g.label === "Yesterday" ? g.label.toLowerCase() : g.label}` : g.label}</span>
+                      {g.sub && <span className="font-normal text-slate-400">{g.sub}</span>}
+                      <span className="ml-auto font-normal text-slate-400 tabular-nums">{g.items.length}</span>
+                    </h3>
+                    {g.items.map((t) => (
+                      <article key={t.todo.id} draggable onDragStart={() => setDragId(t.todo.id)} onDragEnd={() => { setDragId(null); setOver(null); }}
+                        onClick={() => onOpen(t)} aria-label={t.title}
+                        className={cx("cursor-pointer rounded-xl bg-white p-3 shadow-card ring-1 ring-line hover:shadow-md hover:ring-slate-300", dragId === t.todo.id && "opacity-50")}>
+                        <div className="flex items-start gap-2">
+                          <span className="pt-px"><CheckButton item={t} api={api} /></span>
+                          <p className={cx("min-w-0 flex-1 text-sm font-medium", t.status === "done" && "text-slate-400 line-through")}>{t.title}</p>
+                        </div>
+                        {t.task && <div className="mt-2 flex min-w-0"><TodoLink item={t} /></div>}
+                        <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                          <span className="flex items-center gap-1.5">
+                            <Pill className={PRIORITY_STYLE[t.priority]}><span className="mr-1 font-semibold tracking-tight">{PRIORITY_MARK[t.priority]}</span>{PRIORITY_LABEL[t.priority]}</Pill>
+                            {t.review && <Pill className="bg-violet-100/70 text-violet-700 ring-transparent">Review</Pill>}
+                          </span>
+                          <span className="flex items-center gap-1.5">
+                            {t.notes.trim() && <StickyNote className="size-3.5 text-slate-400" aria-label="Has notes" />}
+                            <DueText item={t} />
+                          </span>
+                        </div>
+                      </article>
+                    ))}
+                  </section>
                 ))}
                 <div className="pt-1"><QuickAdd placeholder="Add to-do" onAdd={(title) => api.quickAdd(title, status)} /></div>
               </div>
