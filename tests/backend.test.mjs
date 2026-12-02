@@ -722,6 +722,14 @@ test("interns: members add them; each intern's to-dos are seen by Intern logins,
   // the intern login's to-dos for Nimal are separate
   ok(await people.ivy.from("todos").insert({ owner_id: ivyId, intern_id: nim.id, title: "Nimal's job" }));
   assert.equal(ok(await people.nia.from("todos").select("id").eq("intern_id", nim.id)).length, 0);
+  // interns are bound to one Intern login: another Intern login doesn't see them
+  assert.match((await people.nia.from("interns").update({ login_id: moId }).eq("id", kas.id)).error?.message ?? "", /Intern login/);
+  ok(await people.nia.from("interns").update({ login_id: ivyId }).eq("id", kas.id));
+  const ivo = await fn(people.admin, { action: "create", username: u("ivo"), password: PW, role: "intern" });
+  const ivoC = await signIn(u("ivo"));
+  assert.equal(ok(await ivoC.from("todos").select("id").eq("intern_id", kas.id)).length, 0, "other Intern login");
+  assert.equal(ok(await people.ivy.from("todos").select("id").eq("intern_id", kas.id)).length, 2, "its own Intern login");
+  assert.ok((await ivoC.from("todos").insert({ owner_id: ivo.id, intern_id: kas.id, title: "x" })).error);
   // an intern's to-do can't become a project task
   const pr = ok(await people.mia.from("projects").insert({ code: "IT-" + run, name: "Intern todo" }).select().single());
   const task = ok(await people.mia.from("tasks").insert({ project_id: pr.id, title: "Real" }).select().single());

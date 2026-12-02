@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Check, ChevronDown, Plus, Search } from "lucide-react";
+import { internsOnLogin } from "../lib/interns";
 import { useStore } from "../lib/store";
 import { Avatar, Select, cx } from "./ui";
 import type { Profile } from "../lib/types";
@@ -142,7 +143,7 @@ export function OwnerQuickPick({ value, internName = "", projectId, onChange, di
     if (askFor.id !== value || n !== internName) onChange(askFor.id, n);
   };
   // current interns (plus the name already on this task, if that intern has since finished)
-  const internChoices = [...new Set([...interns.filter((i) => i.active).map((i) => i.name), ...(internName ? [internName] : [])])]
+  const internChoices = [...new Set([...(askFor ? internsOnLogin(interns, askFor.id) : []).map((i) => i.name), ...(internName ? [internName] : [])])]
     .filter((n) => n.toLowerCase().includes(name.trim().toLowerCase())).sort((a, b) => a.localeCompare(b));
   const ownerLabel = owner ? (owner.role === "intern" && internName ? internName : owner.full_name) : "Unassigned";
 

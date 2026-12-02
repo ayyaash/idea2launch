@@ -4,9 +4,9 @@ import { useAuth } from "../lib/auth";
 import { useStore } from "../lib/store";
 import { supabase } from "../lib/supabase";
 import { canContribute } from "../lib/perms";
-import { cleanName, internPerson, seesAllInterns, setCurrentInternId, useCurrentIntern } from "../lib/interns";
+import { cleanName, internPerson, internsOnLogin, seesAllInterns, setCurrentInternId, useCurrentIntern } from "../lib/interns";
 import type { Intern } from "../lib/types";
-import { Avatar, Button, Card, Input, Spinner, cx } from "./ui";
+import { Avatar, Button, Card, Input, Select, Spinner, cx } from "./ui";
 import { useToast } from "./Toast";
 
 /** On an Intern login, nothing opens until the intern says who they are. */
@@ -23,7 +23,8 @@ function WhichIntern() {
   const { me, signOut } = useAuth();
   const { interns, profileById } = useStore();
   const [q, setQ] = useState("");
-  const active = interns.filter((i) => i.active);
+  // only the interns bound to this login (plus any not bound to a login yet)
+  const active = me ? internsOnLogin(interns, me.id) : [];
   const shown = active.filter((i) => i.name.toLowerCase().includes(q.trim().toLowerCase()));
 
   return (
@@ -78,6 +79,7 @@ export function MyInterns() {
   const store = useStore();
   const toast = useToast();
   const [name, setName] = useState("");
+  const [login, setLogin] = useState("");
   const [editing, setEditing] = useState<{ id: string; name: string } | null>(null);
   const [showFinished, setShowFinished] = useState(false);
   const all = seesAllInterns(me);
@@ -85,6 +87,9 @@ export function MyInterns() {
   const list = useMemo(() => store.interns
     .filter((i) => all || i.supervisor_id === me?.id)
     .sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name)), [store.interns, all, me?.id]);
+  // the shared Intern logins an intern can be bound to
+  const logins = store.profiles.filter((p) => p.role === "intern" && p.is_active).sort((a, b) => a.full_name.localeCompare(b.full_name));
+  const loginPick = login || (logins.length === 1 ? logins[0].id : "");
   if (!me || !canContribute(me)) return null;
   const finishedCount = list.filter((i) => !i.active).length;
   const shown = list.filter((i) => i.active || showFinished);
@@ -93,12 +98,13 @@ export function MyInterns() {
   async function add() {
     const n = cleanName(name);
     if (!n) return;
+    if (!loginPick) return toast.error("Pick which Intern login this intern signs in with.");
     const dup = taken(n);
     if (dup) {
       const sup = dup.supervisor_id ? store.profileById.get(dup.supervisor_id)?.full_name : undefined;
       return toast.error(`There is already an intern called ${dup.name}${sup ? ` (reports to ${sup})` : ""}. Add a surname to tell them apart.`);
     }
-    const ok = await store.mutate(() => supabase.from("interns").insert({ name: n, supervisor_id: me!.id }).select("id"), { success: `${n} added. They can now pick their name when they sign in.` });
+    const ok = await store.mutate(() => supabase.from("interns").insert({ name: n, supervisor_id: me!.id, login_id: loginPick }).select("id"), { success: `${n} added. They can now pick their name when they sign in.` });
     if (ok) setName("");
   }
   async function rename() {
@@ -111,6 +117,9 @@ export function MyInterns() {
     const ok = await store.mutate(() => supabase.from("interns").update({ name: n }).eq("id", editing.id).select("id"), { success: "Name changed" });
     if (ok) setEditing(null);
   }
+  const setLoginOf = (i: Intern, login_id: string) =>
+    store.mutate(() => supabase.from("interns").update({ login_id: login_id || null }).eq("id", i.id).select("id"),
+      { success: `${i.name} now signs in with ${store.profileById.get(login_id)?.full_name ?? "any Intern login"}` });
   const setActive = (i: Intern, active: boolean) =>
     store.mutate(() => supabase.from("interns").update({ active }).eq("id", i.id).select("id"),
       { success: active ? `${i.name} is back on the list` : `${i.name} is marked as finished. Their to-dos and history are kept.` });
@@ -122,12 +131,16 @@ export function MyInterns() {
         <h2 className="font-semibold">{all ? "Interns" : "My interns"}</h2>
       </div>
       <p className="mb-4 text-sm text-slate-500">
-        Interns share an Intern login and pick their name when they sign in. Interns you add report to you, and you can see and add to their to-dos.
+        Each intern signs in with one of the shared Intern logins and picks their name. Interns you add report to you, and you can see and add to their to-dos.
         {all && " As " + (me.role === "coordinator" ? "a Project Coordinator" : me.role === "manager" ? "a Manager" : "an Admin") + " you can see every intern."}
       </p>
-      <form className="mb-4 flex gap-2" onSubmit={(e) => { e.preventDefault(); add(); }}>
-        <Input aria-label="New intern's name" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} placeholder="New intern's full name" />
-        <Button type="submit" variant="primary" icon={<Plus className="size-4" />} disabled={!cleanName(name)}>Add</Button>
+      <form className="mb-4 flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); add(); }}>
+        <Input aria-label="New intern's name" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} placeholder="New intern's full name" className="min-w-0 flex-1 basis-48" />
+        <Select aria-label="Intern login they sign in with" value={loginPick} onChange={(e) => setLogin(e.target.value)} className="w-auto max-sm:flex-1">
+          <option value="">{logins.length ? "Which Intern login?" : "No Intern logins yet"}</option>
+          {logins.map((l) => <option key={l.id} value={l.id}>Signs in with {l.full_name}</option>)}
+        </Select>
+        <Button type="submit" variant="primary" icon={<Plus className="size-4" />} disabled={!cleanName(name) || !loginPick}>Add</Button>
       </form>
       {shown.length === 0 ? (
         <p className="text-sm text-slate-500">{list.length ? "No current interns." : "No interns yet."}</p>
@@ -137,7 +150,7 @@ export function MyInterns() {
             const sup = i.supervisor_id ? store.profileById.get(i.supervisor_id) : undefined;
             const canEdit = all || i.supervisor_id === me.id;
             return (
-              <li key={i.id} className="flex items-center gap-3 py-2.5">
+              <li key={i.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-2.5">
                 <Avatar person={internPerson(i)} size={30} />
                 {editing?.id === i.id ? (
                   <form className="flex min-w-0 flex-1 gap-2" onSubmit={(e) => { e.preventDefault(); rename(); }}>
@@ -151,6 +164,13 @@ export function MyInterns() {
                     <span className={cx("block truncate text-sm font-medium", i.active ? "text-ink" : "text-slate-400")}>{i.name}{!i.active && " · finished"}</span>
                     {all && <span className="block truncate text-xs text-slate-500">{sup ? `Reports to ${sup.id === me.id ? "you" : sup.full_name}` : "No supervisor"}</span>}
                   </span>
+                  {canEdit && i.active ? (
+                    <Select aria-label={`Intern login for ${i.name}`} value={i.login_id ?? ""} onChange={(e) => setLoginOf(i, e.target.value)}
+                      className={cx("h-8 w-auto max-w-44 py-1 text-[13px]", !i.login_id && "ring-2 ring-amber-400")}>
+                      {!i.login_id && <option value="">Pick their login</option>}
+                      {logins.map((l) => <option key={l.id} value={l.id}>{l.full_name}</option>)}
+                    </Select>
+                  ) : i.login_id && <span className="text-xs text-slate-500">{store.profileById.get(i.login_id)?.full_name}</span>}
                   {canEdit && i.active && <Button size="sm" variant="ghost" icon={<Pencil className="size-3.5" />} onClick={() => setEditing({ id: i.id, name: i.name })}>Rename</Button>}
                   {canEdit && (i.active
                     ? <Button size="sm" variant="ghost" icon={<UserCheck className="size-3.5" />} onClick={() => setActive(i, false)}>Finished</Button>

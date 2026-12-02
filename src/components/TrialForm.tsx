@@ -8,6 +8,7 @@ import { canApprove, canContribute } from "../lib/perms";
 import { TRIAL_STATUS_LABEL as STATUS_LABEL } from "../lib/trials";
 import type { Profile, Trial, TrialFormType, TrialStatus } from "../lib/types";
 import { FORM_TYPES, FORM_TYPE_LABEL } from "../lib/trialForms";
+import { internsOnLogin } from "../lib/interns";
 import { Button, Field, Input, Modal, Select, Textarea, cx, useConfirm, useWeekendCheck } from "./ui";
 import { PersonSelect, ProjectSearchSelect } from "./pickers";
 import { useToast } from "./Toast";
@@ -74,7 +75,7 @@ export function TrialForm({ trial, addTrial, month, moulds, internNames = [], pr
   const setDay = async (k: "request_date" | "planned_date" | "actual_date", v: string, what: string) => { if (await weekendOk(v, what)) set(k, v); };
   const ownerIsIntern = !!d.owner_id && store.profileById.get(d.owner_id)?.role === "intern";
   // current interns (plus the name already on this trial, if that intern has since finished)
-  const internChoices = [...new Set([...store.interns.filter((i) => i.active).map((i) => i.name), ...(d.intern_name ? [d.intern_name] : [])])].sort((a, b) => a.localeCompare(b));
+  const internChoices = [...new Set([...(d.owner_id ? internsOnLogin(store.interns, d.owner_id) : []).map((i) => i.name), ...(d.intern_name ? [d.intern_name] : [])])].sort((a, b) => a.localeCompare(b));
   void internNames;
   const [err, setErr] = useState("");
   const set = <K extends keyof typeof d>(k: K, v: (typeof d)[K]) => setD((o) => {

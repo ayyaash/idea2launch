@@ -26,6 +26,8 @@ export interface Intern {
   name: string;
   /** The member who added them and whom they report to. */
   supervisor_id: string | null;
+  /** The Intern login this intern signs in with (null: not picked yet, shows on every Intern login). */
+  login_id: string | null;
   /** false once their internship is finished (hidden from pickers, history kept). */
   active: boolean;
   created_at: string;

@@ -66,5 +66,8 @@ export function useVisibleInterns(): Intern[] {
 /** Lets an intern use <Avatar>, which expects a person. */
 export const internPerson = (i: Intern) => ({ id: i.id, full_name: i.name, username: i.name }) as Profile;
 
+/** Interns who sign in with this Intern login (and any not bound to a login yet). */
+export const internsOnLogin = (interns: Intern[], loginId: string) => interns.filter((i) => i.active && (i.login_id === loginId || !i.login_id));
+
 /** Tidy a typed name: trim and single spaces. */
 export const cleanName = (s: string) => s.trim().replace(/\s+/g, " ");
