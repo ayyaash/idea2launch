@@ -2476,7 +2476,7 @@ create trigger events_cancel_notify before delete on public.events
 revoke execute on function public.event_invite_notify(), public.event_change_notify(), public.event_cancel_notify()
   from public, anon, authenticated;
 
--- ===== 20261202000032_interns.sql =====
+-- ===== 20261202000041_interns.sql =====
 -- Interns as people. Interns share Intern logins, so each intern is a named row here, added by a
 -- member (or anyone who adds work). The member who adds an intern is their supervisor.
 -- After an Intern login signs in, the app asks "Which intern are you?" and from then on that
