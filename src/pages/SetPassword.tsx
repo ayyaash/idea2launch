@@ -15,11 +15,13 @@ export default function SetPassword() {
   const [pw2, setPw2] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  // a shared Intern login has no person's name: each intern picks theirs from the list after this
+  const intern = me?.role === "intern";
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setErr("");
-    if (!name.trim()) return setErr("Please enter your name.");
+    if (!intern && !name.trim()) return setErr("Please enter your name.");
     const be = birthdayError(bm, bd);
     if (be) return setErr(be);
     if (pw.length < 8) return setErr("Use at least 8 characters.");
@@ -32,7 +34,9 @@ export default function SetPassword() {
         ? "Choose a password that's different from the one your admin gave you."
         : errorText(error));
     }
-    const { error: e1 } = await supabase.from("profiles").update({ full_name: name.trim(), job_title: title.trim(), birth_month: bm, birth_day: bd, birthday_asked: true }).eq("id", me!.id);
+    const { error: e1 } = await supabase.from("profiles").update(intern
+      ? { birthday_asked: true }
+      : { full_name: name.trim(), job_title: title.trim(), birth_month: bm, birth_day: bd, birthday_asked: true }).eq("id", me!.id);
     if (e1) {
       setBusy(false);
       return setErr(errorText(e1));
@@ -51,9 +55,12 @@ export default function SetPassword() {
         <img src="/logo.png" alt="Idea2Launch" className="mx-auto mb-5 h-16 w-auto dark:rounded-2xl dark:bg-[#fff] dark:px-3 dark:py-1.5 dark:h-20" />
         <h1 className="text-lg font-semibold text-ink">Set up your account</h1>
         <p className="mt-1 mb-5 text-sm text-slate-600">
-          Welcome, {me?.username}. Tell us your name and choose your own password. Your admin won't know it.
+          {intern
+            ? <>Welcome. This is a shared Intern login. Choose its password. After this, each intern picks their own name from a list.</>
+            : <>Welcome, {me?.username}. Tell us your name and choose your own password. Your admin won't know it.</>}
         </p>
         <form onSubmit={submit} className="space-y-4">
+          {!intern && <>
           <label className="block">
             <span className="mb-1 block text-sm font-medium text-slate-700">Your name</span>
             <input autoFocus autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} required
@@ -64,6 +71,7 @@ export default function SetPassword() {
             <input autoComplete="organization-title" value={title} onChange={(e) => setTitle(e.target.value)}
               placeholder="e.g. R&D Engineer" className={field} />
           </label>
+          </>}
           {me?.role !== "intern" && <div>
             <span className="mb-1 block text-sm font-medium text-slate-700">Your birthday <span className="font-normal text-slate-400">(optional)</span></span>
             <BirthdayField plain={field} month={bm} day={bd} onChange={(m, d) => { setBm(m); setBd(d); }} />
@@ -71,7 +79,7 @@ export default function SetPassword() {
           </div>}
           <label className="block">
             <span className="mb-1 block text-sm font-medium text-slate-700">New password</span>
-            <input type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} required className={field} />
+            <input type="password" autoFocus={intern} autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} required className={field} />
             <span className="mt-1 block text-xs text-slate-500">At least 8 characters.</span>
           </label>
           <label className="block">

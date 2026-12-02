@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { ArrowRightLeft, GraduationCap, LogOut, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { ArrowRightLeft, GraduationCap, LogOut, Pencil, Plus, Trash2 } from "lucide-react";
 import { useAuth } from "../lib/auth";
 import { useStore } from "../lib/store";
 import { errorText, supabase } from "../lib/supabase";
@@ -22,10 +22,11 @@ export function InternGate({ children }: { children: ReactNode }) {
 function WhichIntern() {
   const { me, signOut } = useAuth();
   const { interns, profileById } = useStore();
-  const [q, setQ] = useState("");
   // only the interns bound to this login (plus any not bound to a login yet)
-  const active = me ? internsOnLogin(interns, me.id) : [];
-  const shown = active.filter((i) => i.name.toLowerCase().includes(q.trim().toLowerCase()));
+  const active = me ? internsOnLogin(interns, me.id).sort((x, y) => x.name.localeCompare(y.name)) : [];
+  const [pick, setPick] = useState("");
+  const chosen = active.find((i) => i.id === pick);
+  const sup = chosen?.supervisor_id ? profileById.get(chosen.supervisor_id) : undefined;
 
   return (
     <div className="grid min-h-full place-items-center bg-canvas px-4 py-10">
@@ -37,33 +38,23 @@ function WhichIntern() {
             <p className="text-sm text-slate-500">This login is shared. Pick your name to see your own to-dos and tasks.</p>
           </div>
         </div>
-        {active.length > 6 && (
-          <div className="relative mb-3">
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-slate-400" />
-            <Input autoFocus aria-label="Find your name" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find your name" className="pl-8" />
-          </div>
-        )}
         {active.length === 0 ? (
           <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-600 ring-1 ring-line-soft">
-            No interns have been added yet. Ask the person you report to to add you under <b>My account → My interns</b>, then sign in again.
+            No interns have been added to this login yet. Ask the person you report to to add you under <b>My account → My interns</b>, then sign in again.
           </p>
         ) : (
-          <div className="-mx-1 max-h-[50vh] space-y-1.5 overflow-y-auto p-1">
-            {shown.map((i) => {
-              const sup = i.supervisor_id ? profileById.get(i.supervisor_id) : undefined;
-              return (
-                <button key={i.id} onClick={() => me && setCurrentInternId(me.id, i.id)}
-                  className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left ring-1 ring-line hover:bg-brand-50 hover:ring-brand-500">
-                  <Avatar person={internPerson(i)} size={34} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate font-medium text-ink">{i.name}</span>
-                    {sup && <span className="block truncate text-xs text-slate-500">Reports to {sup.full_name}</span>}
-                  </span>
-                </button>
-              );
-            })}
-            {shown.length === 0 && <p className="px-2 py-3 text-center text-sm text-slate-500">No intern matches.</p>}
-          </div>
+          <form onSubmit={(e) => { e.preventDefault(); if (me && chosen) setCurrentInternId(me.id, chosen.id); }} className="space-y-3">
+            <Select autoFocus aria-label="Your name" value={pick} onChange={(e) => setPick(e.target.value)}>
+              <option value="">Select your name</option>
+              {active.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
+            </Select>
+            {chosen && (
+              <p className="flex items-center gap-2 text-sm text-slate-600">
+                <Avatar person={internPerson(chosen)} size={24} />{sup ? `Reports to ${sup.full_name}` : chosen.name}
+              </p>
+            )}
+            <Button type="submit" variant="primary" className="w-full justify-center" disabled={!chosen}>Continue</Button>
+          </form>
         )}
         <div className="mt-5 flex justify-end">
           <Button variant="ghost" icon={<LogOut className="size-4" />} onClick={signOut}>Sign out</Button>
