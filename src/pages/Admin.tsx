@@ -294,7 +294,12 @@ function CategoriesAdmin() {
   const [order, setOrder] = useState<string[] | null>(null);
   const shown = order ? order.map((id) => cats.find((c) => c.id === id)).filter((c): c is Category => !!c) : cats;
   function startDrag(e: React.PointerEvent, id: string) {
+    // the whole row is the handle, except its buttons
+    if (e.button !== 0 || (e.target as HTMLElement).closest("button")) return;
+    // on a phone only the grip drags, so the list still scrolls
+    if (e.pointerType !== "mouse" && !(e.target as HTMLElement).closest("[data-grip]")) return;
     e.preventDefault();
+    document.body.classList.add("cursor-grabbing", "select-none");
     let cur: { id: string; overId: string | null; before: boolean } = { id, overId: null, before: true };
     setDrag(cur);
     const onMove = (ev: PointerEvent) => {
@@ -307,6 +312,7 @@ function CategoriesAdmin() {
     const onUp = async () => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
+      document.body.classList.remove("cursor-grabbing", "select-none");
       setDrag(null);
       if (!cur.overId || cur.overId === id) return;
       const ids = cats.map((c) => c.id).filter((x) => x !== id);
@@ -329,16 +335,18 @@ function CategoriesAdmin() {
       <Card className="overflow-hidden">
         {cats.length === 0 && <p className="px-4 py-8 text-center text-sm text-slate-500">No categories yet. Add your first one.</p>}
         {shown.map((c) => (
-          <div key={c.id} data-cat-id={c.id} className={cx("relative flex items-center gap-3 border-b border-line-soft px-4 py-2.5 last:border-0", drag?.id === c.id && "opacity-50",
+          <div key={c.id} data-cat-id={c.id} onPointerDown={(e) => startDrag(e, c.id)} title="Drag up or down to change the order"
+            className={cx("group/cat relative flex items-center gap-3 border-b border-line-soft px-4 py-2.5 transition-colors duration-150 ease-out last:border-0 [&_button]:cursor-pointer",
+              drag ? "cursor-grabbing" : "cursor-grab hover:bg-slate-50",
+              drag?.id === c.id && "z-10 bg-white opacity-90 shadow-pop ring-1 ring-brand-300",
             drag && drag.overId === c.id && drag.id !== c.id && (drag.before
               ? "before:absolute before:inset-x-0 before:-top-px before:z-10 before:h-0.5 before:bg-brand-500"
               : "after:absolute after:inset-x-0 after:-bottom-px after:z-10 after:h-0.5 after:bg-brand-500"))}>
-            <span role="button" tabIndex={-1} aria-label={`Drag to move ${c.name}`} title="Drag up or down to change the order"
-              onPointerDown={(e) => startDrag(e, c.id)}
-              className="-ml-1 flex shrink-0 cursor-grab touch-none items-center text-slate-400 hover:text-slate-600 active:cursor-grabbing">
+            <span aria-hidden data-grip className={cx("-ml-1 flex shrink-0 touch-none items-center transition-[color,transform] duration-150 ease-out motion-reduce:transition-colors",
+              drag?.id === c.id ? "scale-110 text-brand-600" : "text-slate-300 group-hover/cat:scale-110 group-hover/cat:text-brand-500")}>
               <GripVertical className="size-4" />
             </span>
-            <span className="size-4 shrink-0 rounded-full" style={{ background: c.color }} />
+            <span className={cx("size-4 shrink-0 rounded-full transition-transform duration-150 ease-out motion-reduce:transition-none", drag?.id === c.id ? "scale-125" : "group-hover/cat:scale-110")} style={{ background: c.color }} />
             <span className="w-9 shrink-0 font-mono text-xs text-slate-500" title="Short code used in project codes">{categoryCode(c)}</span>
             <span className="flex-1 text-sm font-medium">{c.name}</span>
             <span className="text-xs text-slate-500">{count(c.id)} project{count(c.id) === 1 ? "" : "s"}</span>
