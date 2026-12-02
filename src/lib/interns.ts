@@ -60,8 +60,14 @@ export function useVisibleInterns(): Intern[] {
   const { me } = useAuth();
   const { interns } = useStore();
   if (!me || me.role === "intern" || me.role === "viewer") return [];
-  return interns.filter((i) => i.active && (seesAllInterns(me) || i.supervisor_id === me.id));
+  return interns.filter((i) => i.active && (seesAllInterns(me) || supervises(me, i)));
 }
+
+/** Is this person one of the intern's supervisors (the one who added them, or shared with)? */
+export const supervises = (me: Profile | null, i: Intern) => !!me && (i.supervisor_id === me.id || i.shared_with.includes(me.id));
+
+/** Everyone the intern reports to: main supervisor first, then the people they're shared with. */
+export const supervisorIds = (i: Intern) => [...(i.supervisor_id ? [i.supervisor_id] : []), ...i.shared_with];
 
 /** Lets an intern use <Avatar>, which expects a person. */
 export const internPerson = (i: Intern) => ({ id: i.id, full_name: i.name, username: i.name }) as Profile;
@@ -71,3 +77,9 @@ export const internsOnLogin = (interns: Intern[], loginId: string) => interns.fi
 
 /** Tidy a typed name: trim and single spaces. */
 export const cleanName = (s: string) => s.trim().replace(/\s+/g, " ");
+
+/** "Ruwan", "Ruwan and Dilani", "Ruwan, Dilani and Sam" (you = "you"). */
+export function namesList(ids: string[], nameOf: (id: string) => string | undefined, meId?: string) {
+  const names = ids.map((id) => (id === meId ? "you" : nameOf(id))).filter(Boolean) as string[];
+  return names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}

@@ -3,7 +3,8 @@ import { format, subDays } from "date-fns";
 import { AlertTriangle, CheckCircle2, CircleDot, GraduationCap, KanbanSquare, List, ListTodo, Lock, Plus, Search } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../lib/auth";
-import { internPerson, useCurrentIntern, useVisibleInterns } from "../lib/interns";
+import { internPerson, namesList, supervisorIds, useCurrentIntern, useVisibleInterns } from "../lib/interns";
+import type { Intern } from "../lib/types";
 import { useStore } from "../lib/store";
 import type { TodoItem } from "../lib/todos";
 import { Avatar, Button, Input, PageHeader, Select, Spinner, cx } from "../components/ui";
@@ -56,13 +57,14 @@ export default function Todos() {
     return true;
   }), [all, link, overdueOnly, q, store.projectById, store.taskById]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const supName = (id: string | null) => (id ? (id === me?.id ? "You" : store.profileById.get(id)?.full_name) : undefined);
+  const nameOf = (id: string) => store.profileById.get(id)?.full_name;
+  const reportsTo = (i: Intern, meId?: string) => namesList(supervisorIds(i), nameOf, meId);
   const whoseBar = !current && myInterns.length > 0 && (
     <div className="mb-4 flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label="Whose to-dos">
       <WhoseChip active={!internId} onClick={() => setWhose("")}><Avatar person={me} size={20} />Mine</WhoseChip>
       <span className="mx-1 inline-flex items-center gap-1 text-xs font-medium text-slate-500"><GraduationCap className="size-3.5" />Interns</span>
       {myInterns.map((i) => (
-        <WhoseChip key={i.id} active={internId === i.id} onClick={() => setWhose(i.id)} title={supName(i.supervisor_id) ? `Reports to ${supName(i.supervisor_id)}` : undefined}>
+        <WhoseChip key={i.id} active={internId === i.id} onClick={() => setWhose(i.id)} title={reportsTo(i, me?.id) ? `Reports to ${reportsTo(i, me?.id)}` : undefined}>
           <Avatar person={internPerson(i)} size={20} />{i.name}
         </WhoseChip>
       ))}
@@ -85,7 +87,7 @@ export default function Todos() {
     <div className="mx-auto max-w-[1400px]">
       <PageHeader icon={<ListTodo />} title={current ? `${current.name}'s to-dos` : viewing ? `${viewing.name}'s to-dos` : "My to-dos"}
         subtitle={<span className="inline-flex items-center gap-1.5"><Lock className="size-3.5 shrink-0" />{current
-          ? `Your own list. ${supName(current.supervisor_id) ? `${supName(current.supervisor_id)}, who you report to,` : "The person you report to"} can see it and add to it.`
+          ? `Your own list. ${reportsTo(current) ? `${reportsTo(current)}, who you report to,` : "The people you report to"} can see it and add to it.`
           : viewing ? `Intern's list. ${viewing.name} sees it when they sign in, and anything you add here shows up for them.`
           : "Only you can see this list. Link a to-do to a project and it becomes a real task or subtask there."}</span>}
         actions={<>

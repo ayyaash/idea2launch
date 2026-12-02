@@ -1,10 +1,10 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { ArrowRightLeft, GraduationCap, LogOut, Pencil, Plus, Trash2 } from "lucide-react";
+import { ArrowRightLeft, Check, GraduationCap, Users, LogOut, Pencil, Plus, Trash2 } from "lucide-react";
 import { useAuth } from "../lib/auth";
 import { useStore } from "../lib/store";
 import { errorText, supabase } from "../lib/supabase";
 import { canContribute } from "../lib/perms";
-import { cleanName, internPerson, internsOnLogin, seesAllInterns, setCurrentInternId, useCurrentIntern } from "../lib/interns";
+import { cleanName, internPerson, internsOnLogin, namesList, supervises, supervisorIds, seesAllInterns, setCurrentInternId, useCurrentIntern } from "../lib/interns";
 import type { Intern } from "../lib/types";
 import { Avatar, Button, Card, Field, Input, Modal, Select, Spinner, cx } from "./ui";
 import { useToast } from "./Toast";
@@ -26,7 +26,7 @@ function WhichIntern() {
   const active = me ? internsOnLogin(interns, me.id).sort((x, y) => x.name.localeCompare(y.name)) : [];
   const [pick, setPick] = useState("");
   const chosen = active.find((i) => i.id === pick);
-  const sup = chosen?.supervisor_id ? profileById.get(chosen.supervisor_id) : undefined;
+  const sup = chosen ? namesList(supervisorIds(chosen), (id) => profileById.get(id)?.full_name) : "";
 
   return (
     <div className="grid min-h-full place-items-center bg-canvas px-4 py-10">
@@ -50,7 +50,7 @@ function WhichIntern() {
             </Select>
             {chosen && (
               <p className="flex items-center gap-2 text-sm text-slate-600">
-                <Avatar person={internPerson(chosen)} size={24} />{sup ? `Reports to ${sup.full_name}` : chosen.name}
+                <Avatar person={internPerson(chosen)} size={24} />{sup ? `Reports to ${sup}` : chosen.name}
               </p>
             )}
             <Button type="submit" variant="primary" className="w-full justify-center" disabled={!chosen}>Continue</Button>
@@ -73,13 +73,13 @@ export function MyInterns() {
   const [login, setLogin] = useState("");
   const [editing, setEditing] = useState<{ id: string; name: string } | null>(null);
   // Transfer (move their unfinished work) or Remove (optionally moving it first)
-  const [action, setAction] = useState<{ kind: "transfer" | "remove"; intern: Intern } | null>(null);
+  const [action, setAction] = useState<{ kind: "transfer" | "remove" | "share"; intern: Intern } | null>(null);
   const [target, setTarget] = useState("");
   const [busy, setBusy] = useState(false);
   const all = seesAllInterns(me);
 
   const list = useMemo(() => store.interns
-    .filter((i) => all || i.supervisor_id === me?.id)
+    .filter((i) => all || supervises(me, i))
     .sort((a, b) => a.name.localeCompare(b.name)), [store.interns, all, me?.id]);
   // the shared Intern logins an intern can be bound to
   const logins = store.profiles.filter((p) => p.role === "intern" && p.is_active).sort((a, b) => a.full_name.localeCompare(b.full_name));
@@ -94,7 +94,7 @@ export function MyInterns() {
     if (!loginPick) return toast.error("Pick which Intern login this intern signs in with.");
     const dup = taken(n);
     if (dup) {
-      const sup = dup.supervisor_id ? store.profileById.get(dup.supervisor_id)?.full_name : undefined;
+      const sup = namesList(supervisorIds(dup), (id) => store.profileById.get(id)?.full_name);
       return toast.error(`There is already an intern called ${dup.name}${sup ? ` (reports to ${sup})` : ""}. Add a surname to tell them apart.`);
     }
     const ok = await store.mutate(() => supabase.from("interns").insert({ name: n, supervisor_id: me!.id, login_id: loginPick }).select("id"), { success: `${n} added. They can now pick their name when they sign in.` });
@@ -162,8 +162,8 @@ export function MyInterns() {
       ) : (
         <ul className="divide-y divide-line-soft">
           {list.map((i) => {
-            const sup = i.supervisor_id ? store.profileById.get(i.supervisor_id) : undefined;
-            const canEdit = all || i.supervisor_id === me.id;
+            const sups = namesList(supervisorIds(i), (id) => store.profileById.get(id)?.full_name, me.id);
+            const canEdit = all || supervises(me, i);
             return (
               <li key={i.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-2.5">
                 <Avatar person={internPerson(i)} size={30} />
@@ -175,9 +175,9 @@ export function MyInterns() {
                     <Button size="sm" type="button" onClick={() => setEditing(null)}>Cancel</Button>
                   </form>
                 ) : (<>
-                  <span className="min-w-0 flex-1">
+                  <span className="min-w-0 flex-1 basis-48">
                     <span className="block truncate text-sm font-medium text-ink">{i.name}</span>
-                    {all && <span className="block truncate text-xs text-slate-500">{sup ? `Reports to ${sup.id === me.id ? "you" : sup.full_name}` : "No supervisor"}</span>}
+                    {(all || i.shared_with.length > 0) && <span className="block truncate text-xs text-slate-500">{sups ? `Reports to ${sups}` : "No supervisor"}</span>}
                   </span>
                   {canEdit ? (
                     <Select aria-label={`Intern login for ${i.name}`} value={i.login_id ?? ""} onChange={(e) => setLoginOf(i, e.target.value)}
@@ -188,6 +188,7 @@ export function MyInterns() {
                   ) : i.login_id && <span className="text-xs text-slate-500">{store.profileById.get(i.login_id)?.full_name}</span>}
                   {canEdit && <span className="flex">
                     <Button size="sm" variant="ghost" icon={<Pencil className="size-3.5" />} onClick={() => setEditing({ id: i.id, name: i.name })}>Rename</Button>
+                    <Button size="sm" variant="ghost" icon={<Users className="size-3.5" />} onClick={() => setAction({ kind: "share", intern: i })}>Share</Button>
                     <Button size="sm" variant="ghost" icon={<ArrowRightLeft className="size-3.5" />} onClick={() => { setTarget(""); setAction({ kind: "transfer", intern: i }); }}>Transfer</Button>
                     <Button size="sm" variant="ghost" className="text-red-600 hover:bg-red-50" icon={<Trash2 className="size-3.5" />} onClick={() => { setTarget(""); setAction({ kind: "remove", intern: i }); }}>Remove</Button>
                   </span>}
@@ -198,7 +199,12 @@ export function MyInterns() {
         </ul>
       )}
 
-      <Modal open={!!action} onClose={() => !busy && setAction(null)}
+      <Modal open={action?.kind === "share"} onClose={() => setAction(null)} title={`Share ${action?.intern.name ?? ""}`}
+        footer={<Button variant="primary" onClick={() => setAction(null)}>Done</Button>}>
+        {action?.kind === "share" && <ShareIntern intern={store.internById.get(action.intern.id) ?? action.intern} />}
+      </Modal>
+
+      <Modal open={!!action && action.kind !== "share"} onClose={() => !busy && setAction(null)}
         title={action?.kind === "remove" ? `Remove ${action.intern.name}?` : `Transfer ${action?.intern.name ?? ""}'s work`}
         footer={<>
           <Button onClick={() => setAction(null)} disabled={busy}>Cancel</Button>
@@ -206,7 +212,7 @@ export function MyInterns() {
             ? <Button variant="primary" className="bg-red-600 hover:bg-red-700" loading={busy} onClick={run}>{target ? "Transfer and remove" : "Remove"}</Button>
             : <Button variant="primary" loading={busy} disabled={!target} onClick={run}>Transfer</Button>}
         </>}>
-        {action && <div className="space-y-4 text-sm">
+        {action && action.kind !== "share" && <div className="space-y-4 text-sm">
           <p className="text-slate-600">
             {action.kind === "remove"
               ? `${action.intern.name} will no longer be on the "Which intern are you?" list. Their to-dos are deleted unless you move them. Finished tasks and trials keep their name as history.`
@@ -223,5 +229,52 @@ export function MyInterns() {
         </div>}
       </Modal>
     </Card>
+  );
+}
+
+/** Tick the members an intern also reports to. Changes save at once. */
+function ShareIntern({ intern }: { intern: Intern }) {
+  const store = useStore();
+  const toast = useToast();
+  const [q, setQ] = useState("");
+  const [busy, setBusy] = useState("");
+  const people = store.profiles
+    .filter((p) => p.is_active && ["admin", "manager", "coordinator", "member"].includes(p.role) && p.id !== intern.supervisor_id)
+    .filter((p) => p.full_name.toLowerCase().includes(q.trim().toLowerCase()))
+    .sort((a, b) => Number(intern.shared_with.includes(b.id)) - Number(intern.shared_with.includes(a.id)) || a.full_name.localeCompare(b.full_name));
+  const main = intern.supervisor_id ? store.profileById.get(intern.supervisor_id) : undefined;
+
+  async function toggle(id: string) {
+    setBusy(id);
+    const on = intern.shared_with.includes(id);
+    const { error } = on
+      ? await supabase.from("intern_supervisors").delete().eq("intern_id", intern.id).eq("user_id", id)
+      : await supabase.from("intern_supervisors").insert({ intern_id: intern.id, user_id: id });
+    if (error) toast.error(errorText(error));
+    await store.refresh();
+    setBusy("");
+  }
+
+  return (
+    <div className="space-y-3 text-sm">
+      <p className="text-slate-600">
+        {intern.name} reports to everyone ticked here{main ? `, as well as ${main.full_name}` : ""}. They all see and add to {intern.name}'s to-dos and can rename, transfer or remove them.
+      </p>
+      <Input aria-label="Find a person" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a person" />
+      <div className="-mx-1 max-h-72 overflow-y-auto p-1">
+        {people.map((p) => {
+          const on = intern.shared_with.includes(p.id);
+          return (
+            <button key={p.id} type="button" role="checkbox" aria-checked={on} disabled={!!busy} onClick={() => toggle(p.id)}
+              className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-slate-100 disabled:opacity-60">
+              <span className={cx("grid size-5 place-items-center rounded-md ring-1", on ? "bg-brand-500 text-on-accent ring-brand-500" : "ring-slate-300")}>{on && <Check className="size-3.5" />}</span>
+              <Avatar person={p} size={24} />
+              <span className="flex-1 truncate text-ink">{p.full_name}</span>
+            </button>
+          );
+        })}
+        {people.length === 0 && <p className="px-2 py-3 text-center text-slate-500">No one matches.</p>}
+      </div>
+    </div>
   );
 }

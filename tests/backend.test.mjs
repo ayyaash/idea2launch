@@ -754,6 +754,22 @@ test("interns: members add them; each intern's to-dos are seen by Intern logins,
   assert.equal(ok(await people.nia.from("interns").delete().eq("id", kas.id).select()).length, 1);
 });
 
+test("an intern can be shared: every supervisor sees and works on their to-dos", async () => {
+  const pip = ok(await people.nia.from("interns").insert({ name: "Pip " + run }).select().single());
+  const made = await fn(people.admin, { action: "create", username: u("rae"), password: PW, role: "member" });
+  const rae = await signIn(u("rae"));
+  ok(await people.nia.from("todos").insert({ owner_id: ids.nia, intern_id: pip.id, title: "Shared job" }));
+  assert.equal(ok(await rae.from("todos").select("id").eq("intern_id", pip.id)).length, 0, "not shared yet");
+  assert.ok((await rae.from("intern_supervisors").insert({ intern_id: pip.id, user_id: made.id })).error, "can't share yourself in");
+  assert.ok((await people.nia.from("intern_supervisors").insert({ intern_id: pip.id, user_id: ids.ivy })).error, "not with an Intern login");
+  ok(await people.nia.from("intern_supervisors").insert({ intern_id: pip.id, user_id: made.id }));
+  assert.equal(ok(await rae.from("todos").select("id").eq("intern_id", pip.id)).length, 1, "shared supervisor sees them");
+  ok(await rae.from("todos").insert({ owner_id: made.id, intern_id: pip.id, title: "From Rae" }));
+  assert.equal(ok(await rae.from("interns").update({ name: "Pippa " + run }).eq("id", pip.id).select()).length, 1, "and can rename");
+  ok(await rae.from("intern_supervisors").delete().eq("intern_id", pip.id).eq("user_id", made.id));
+  assert.equal(ok(await rae.from("todos").select("id").eq("intern_id", pip.id)).length, 0, "unshared again");
+});
+
 test("trials: the creator, owner and coordinators edit; others can't", async () => {
   const t = ok(await people.max.from("trials").insert({ mould: "Cap", purpose: "Fit" }).select().single());
   assert.equal(ok(await people.nia.from("trials").update({ purpose: "Changed" }).eq("id", t.id).select()).length, 0);

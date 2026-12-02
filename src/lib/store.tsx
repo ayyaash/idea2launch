@@ -76,7 +76,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     let finish!: () => void;
     loading.current = new Promise<void>((r) => { finish = r; });
     try {
-      const [profiles, categories, projects, members, tasks, collaborators, dependencies, settingsRows, taskTrials, codes, interns] = await Promise.all([
+      const [profiles, categories, projects, members, tasks, collaborators, dependencies, settingsRows, taskTrials, codes, internRows, internShares] = await Promise.all([
         fetchAll<Profile>((a, b) => supabase.from("profiles").select("*").order("full_name").range(a, b)),
         fetchAll<Category>((a, b) => supabase.from("categories").select("*").order("sort_order").order("name").range(a, b)),
         fetchAll<Project>((a, b) => supabase.from("projects").select("*").order("start_date", { nullsFirst: false }).range(a, b)),
@@ -92,7 +92,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         supabase.rpc("project_codes").then(({ data: rows, error }) => (error ? null : (rows as string[]))),
         // older database without the interns table: no interns
         fetchAll<Intern>((a, b) => supabase.from("interns").select("*").order("name").range(a, b)).catch(() => [] as Intern[]),
+        // older database without shared supervisors: none
+        fetchAll<{ intern_id: string; user_id: string }>((a, b) => supabase.from("intern_supervisors").select("intern_id,user_id").range(a, b)).catch(() => []),
       ]);
+      let interns = internRows;
+      const shared = new Map<string, string[]>();
+      for (const r of internShares) shared.set(r.intern_id, [...(shared.get(r.intern_id) ?? []), r.user_id]);
+      interns = interns.map((i) => ({ ...i, shared_with: shared.get(i.id) ?? [] }));
       setAvatarOrder(profiles);
       const settings = { ...DEFAULT_SETTINGS } as Record<string, unknown>;
       for (const r of settingsRows) settings[r.key] = r.value;
