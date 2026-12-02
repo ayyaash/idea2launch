@@ -739,7 +739,18 @@ test("interns: members add them; each intern's to-dos are seen by Intern logins,
   ok(await people.nia.from("interns").update({ name: "Kasun P " + run }).eq("id", kas.id));
   assert.equal(ok(await people.mia.from("tasks").select("intern_name").eq("id", task.id).single()).intern_name, "Kasun P " + run);
   assert.equal(ok(await oli.from("interns").update({ active: false }).eq("id", kas.id).select()).length, 0);
-  assert.equal(ok(await people.nia.from("interns").update({ active: false }).eq("id", kas.id).select()).length, 1);
+  // transfer: only the supervisor (or coordinators and up); open work moves, done work stays
+  const sam = ok(await people.nia.from("interns").insert({ name: "Sam " + run, login_id: ivo.id }).select().single());
+  ok(await people.mia.from("tasks").insert({ project_id: pr.id, title: "Done one", owner_id: ivyId, intern_name: "Kasun P " + run, status: "done" }));
+  assert.ok((await oli.rpc("transfer_intern_work", { p_from: kas.id, p_to: sam.id })).error, "not their intern");
+  const moved = ok(await people.nia.rpc("transfer_intern_work", { p_from: kas.id, p_to: sam.id }));
+  assert.equal(moved.tasks, 1); assert.equal(moved.todos, 2);
+  const moved1 = ok(await people.mia.from("tasks").select("owner_id,intern_name").eq("id", task.id).single());
+  assert.deepEqual(moved1, { owner_id: ivo.id, intern_name: "Sam " + run });
+  assert.equal(ok(await people.mia.from("tasks").select("id").eq("intern_name", "Kasun P " + run)).length, 1, "done work stays");
+  // remove: not by another member; the supervisor can
+  assert.equal(ok(await oli.from("interns").delete().eq("id", kas.id).select()).length, 0);
+  assert.equal(ok(await people.nia.from("interns").delete().eq("id", kas.id).select()).length, 1);
 });
 
 test("trials: the creator, owner and coordinators edit; others can't", async () => {
