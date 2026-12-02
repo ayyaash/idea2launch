@@ -90,7 +90,7 @@ export function Layout() {
               <Avatar person={intern ? internPerson(intern) : me} size={30} />
               <span className="hidden text-left sm:block">
                 <span className="block text-sm leading-tight font-medium text-slate-800">{intern ? intern.name : me?.full_name}</span>
-                <span className="block text-[11px] leading-tight text-slate-500">{intern ? `Intern · ${me?.full_name}` : me ? ROLE_LABEL[me.role] : ""}</span>
+                <span className="block text-[11px] leading-tight text-slate-500">{intern ? `${me?.job_title || "Intern"} · ${me?.full_name}` : me ? ROLE_LABEL[me.role] : ""}</span>
               </span>
               <ChevronDown className="hidden size-4 text-slate-400 sm:block" />
             </button>

@@ -680,6 +680,7 @@ test("interns change only the status of their own tasks, and comment only there"
   assert.equal(made.ok, true, JSON.stringify(made));
   ids.ivy = made.id;
   people.ivy = await signIn(u("ivy"));
+  assert.equal(ok(await service.from("profiles").select("job_title").eq("id", ids.ivy).single()).job_title, "R&D Intern", "interns default to R&D Intern");
   const pr = ok(await people.mia.from("projects").insert({ code: "IN-" + run, name: "Intern work" }).select().single());
   const mine = ok(await people.mia.from("tasks").insert({ project_id: pr.id, title: "Measure parts", owner_id: ids.ivy }).select().single());
   const other = ok(await people.mia.from("tasks").insert({ project_id: pr.id, title: "Someone else's" }).select().single());
