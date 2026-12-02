@@ -15,6 +15,8 @@ export interface Profile {
   birth_month: number | null;
   birth_day: number | null;
   birthday_asked: boolean;
+  /** The birthday (yyyy-MM-dd) whose popup the person already closed. */
+  birthday_thanked_on?: string | null;
   created_at: string;
 }
 

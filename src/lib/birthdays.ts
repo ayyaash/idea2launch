@@ -28,6 +28,12 @@ export const inBirthdayWeek = (p: Pick<Profile, "birth_month" | "birth_day">, to
   return d !== null && d <= 6;
 };
 
+/** The person's most recent birthday on or before today, or null. */
+export function lastBirthday(p: Pick<Profile, "birth_month" | "birth_day">, today = new Date()): Date | null {
+  const d = daysSinceBirthday(p, today);
+  return d === null ? null : addDays(startOfDay(today), -d);
+}
+
 /** Next birthday on or after today. */
 export function nextBirthday(p: Pick<Profile, "birth_month" | "birth_day">, today = new Date()): Date | null {
   const t = startOfDay(today);
