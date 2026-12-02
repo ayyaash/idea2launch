@@ -4,7 +4,7 @@ import { Cake, PartyPopper } from "lucide-react";
 import { useAuth } from "../lib/auth";
 import { useStore } from "../lib/store";
 import { supabase, errorText } from "../lib/supabase";
-import { daysSinceBirthday, inBirthdayWeek } from "../lib/birthdays";
+import { daysSinceBirthday, inBirthdayWeek, lastBirthday } from "../lib/birthdays";
 import { Button, Modal } from "./ui";
 import { BirthdayField, birthdayError } from "./BirthdayField";
 import { useToast } from "./Toast";
@@ -68,12 +68,15 @@ function Balloon({ color }: { color: string }) {
   );
 }
 
-/** Full-screen "Happy birthday" on the person's birthday week (birthday + 6 days), once a day. */
+/** Full-screen "Happy birthday" in the person's birthday week (birthday + 6 days), once per birthday.
+ *  Closing it saves that birthday on the profile, so it never shows again until next year on any device. */
 export function BirthdayOverlay({ force, onDone }: { force?: boolean; onDone?: () => void }) {
-  const { me } = useAuth();
-  const today = format(new Date(), "yyyy-MM-dd");
-  const key = me ? `i2l.bday.${me.id}.${today}` : "";
-  const due = !!me && !me.must_change_password && inBirthdayWeek(me) && !read(key);
+  const { me, reloadMe } = useAuth();
+  const last = me ? lastBirthday(me) : null;
+  const bday = last ? format(last, "yyyy-MM-dd") : "";
+  const key = me && bday ? `i2l.bday.${me.id}.${bday}` : "";
+  const due = !!me && !me.must_change_password && inBirthdayWeek(me) && !!bday
+    && me.birthday_thanked_on !== bday && !read(key);
   const [open, setOpen] = useState(false);
   useEffect(() => { if (force || due) setOpen(true); }, [force, due]);
 
@@ -87,7 +90,13 @@ export function BirthdayOverlay({ force, onDone }: { force?: boolean; onDone?: (
   })), []);
 
   if (!open || !me) return null;
-  const close = () => { if (key) write(key, "1"); setOpen(false); onDone?.(); };
+  const close = () => {
+    setOpen(false); onDone?.();
+    if (force || !key) return; // replay from the calendar doesn't count
+    write(key, "1");
+    supabase.from("profiles").update({ birthday_thanked_on: bday }).eq("id", me.id)
+      .then(({ error }) => { if (!error) reloadMe(); });
+  };
   const days = daysSinceBirthday(me) ?? 0;
   const first = me.full_name.split(" ")[0] || me.full_name;
 
