@@ -12,13 +12,13 @@ export function CopyTaskModal({ open, task, onClose, onCopied }: {
   const store = useStore();
   const { me } = useAuth();
   const [title, setTitle] = useState("");
-  const [target, setTarget] = useState(task.project_id);
+  const [target, setTarget] = useState(task.project_id ?? "");
   const [subs, setSubs] = useState(true);
   const [comments, setComments] = useState(true);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (open) { setTitle(`${task.title} (copy)`); setTarget(task.project_id); setSubs(true); setComments(true); }
+    if (open) { setTitle(`${task.title} (copy)`); setTarget(task.project_id ?? ""); setSubs(true); setComments(true); }
   // eslint-disable-next-line react-hooks/exhaustive-deps -- refill only when opened, not on background refresh
   }, [open, task.id]);
 
@@ -28,7 +28,7 @@ export function CopyTaskModal({ open, task, onClose, onCopied }: {
   async function copy() {
     setBusy(true);
     const id = await store.mutate<string>(() => supabase.rpc("copy_task", {
-      p_task: task.id, p_target_project: target, p_include_subtasks: subs, p_include_comments: comments, p_new_title: title,
+      p_task: task.id, p_target_project: target || null, p_include_subtasks: subs, p_include_comments: comments, p_new_title: title,
     }), { success: "Task copied" });
     setBusy(false);
     if (id) onCopied(id);
@@ -41,6 +41,7 @@ export function CopyTaskModal({ open, task, onClose, onCopied }: {
         <Field label="New task name"><Input value={title} onChange={(e) => setTitle(e.target.value)} /></Field>
         <Field label="Copy into project" hint="You can copy into any project you're assigned to.">
           <Select value={target} onChange={(e) => setTarget(e.target.value)}>
+            {!task.project_id && <option value="">No project (same category)</option>}
             {targets.map((p) => <option key={p.id} value={p.id}>{p.code} · {p.name}</option>)}
           </Select>
         </Field>

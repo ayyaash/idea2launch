@@ -21,7 +21,7 @@ export const ROLES: Role[] = ["admin", "manager", "coordinator", "member", "inte
 
 export const PROJECT_STATUSES: ProjectStatus[] = ["planning", "active", "on_hold", "completed", "cancelled"];
 export const PROJECT_STATUS_LABEL: Record<ProjectStatus, string> = {
-  planning: "Planning",
+  planning: "Forecasted",
   active: "Active",
   on_hold: "On hold",
   completed: "Completed",
@@ -64,6 +64,10 @@ export const TASK_STATUS_DOT: Record<TaskStatus, string> = {
 
 export const PRIORITIES: Priority[] = ["high", "medium", "low"];
 export const PRIORITY_LABEL: Record<Priority, string> = { high: "High", medium: "Medium", low: "Low" };
+/** Sorts High first, then Medium, then Low. */
+export const PRIORITY_RANK: Record<Priority, number> = { high: 0, medium: 1, low: 2 };
+export const byPriority = (a: { priority?: Priority }, b: { priority?: Priority }) =>
+  PRIORITY_RANK[a.priority ?? "medium"] - PRIORITY_RANK[b.priority ?? "medium"];
 export const PRIORITY_MARK: Record<Priority, string> = { high: "!!!", medium: "!!", low: "!" };
 export const PRIORITY_MARK_COLOR: Record<Priority, string> = { high: "text-red-600", medium: "text-amber-600", low: "text-slate-500" };
 export const PRIORITY_STYLE: Record<Priority, string> = {

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { addMonths, format, parseISO, startOfMonth, endOfMonth } from "date-fns";
 import { ChevronLeft, ChevronRight, ClipboardList, Download, FlaskConical, PenLine, Plus, Search, X, CalendarClock, CheckCircle2, AlertTriangle, Lock, ListTree, ChevronDown, Layers } from "lucide-react";
 import { Link } from "react-router-dom";
-import { useStore } from "../lib/store";
+import { useStore, taskHref } from "../lib/store";
 import { useAuth } from "../lib/auth";
 import { supabase } from "../lib/supabase";
 import { canContribute } from "../lib/perms";
@@ -364,7 +364,7 @@ function TrialRow({ t, carried, notes, sign, child, kids, open, onToggle, parent
           const task = store.taskById.get(l.task_id);
           if (!task) return null;
           return (
-            <Link key={l.task_id} to={`/projects/${task.project_id}?task=${task.id}`} onClick={(e) => e.stopPropagation()}
+            <Link key={l.task_id} to={taskHref(task)} onClick={(e) => e.stopPropagation()}
               className="mt-1 flex max-w-full items-center gap-1 text-xs font-medium text-slate-500 hover:text-brand-600">
               {l.kind === "predecessor" ? <Lock className="size-3 shrink-0" /> : <ListTree className="size-3 shrink-0" />}
               <span className="truncate">{l.kind === "predecessor" ? "Before" : "Subtask of"} "{task.title}"</span>
