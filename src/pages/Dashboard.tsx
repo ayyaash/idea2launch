@@ -110,8 +110,24 @@ export default function Dashboard() {
   const firstKey = `${year}|${span}|${win.start.getTime()}|${fit.start.getTime()}`;
   useEffect(() => {
     const now0 = new Date();
-    const target = year === now0.getFullYear() && now0 >= fit.start ? new Date(now0.getFullYear(), now0.getMonth() - 1, 1) : fit.start;
-    requestAnimationFrame(() => { scrollToMonth(target < fit.start ? fit.start : target, false); requestAnimationFrame(measureSeen); });
+    const raw = year === now0.getFullYear() && now0 >= fit.start ? new Date(now0.getFullYear(), now0.getMonth() - 1, 1) : fit.start;
+    const target = raw < fit.start ? fit.start : raw;
+    const place = () => { scrollToMonth(target, false); requestAnimationFrame(measureSeen); };
+    requestAnimationFrame(place);
+    // The timeline can still change width after the first paint (fonts, the right column, the data
+    // arriving in steps), which used to leave it parked at January. Keep it on the target month until
+    // the person scrolls it themselves.
+    const el = scroller.current;
+    const track = el?.firstElementChild;
+    if (!el || !track || typeof ResizeObserver === "undefined") return;
+    let touched = false;
+    const stop = () => { touched = true; };
+    const events = ["wheel", "pointerdown", "touchstart", "keydown"] as const;
+    events.forEach((e) => el.addEventListener(e, stop, { passive: true }));
+    const ro = new ResizeObserver(() => { if (!touched) place(); });
+    ro.observe(track); ro.observe(el);
+    const done = window.setTimeout(() => ro.disconnect(), 4000);
+    return () => { ro.disconnect(); window.clearTimeout(done); events.forEach((e) => el.removeEventListener(e, stop)); };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- re-place only when the year, zoom or span changes
   }, [firstKey, yearProjects.length > 0]);
   // A mouse wheel over the month header scrolls through time.
