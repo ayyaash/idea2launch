@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useLocation } from "react-router-dom";
 import { supabase, fetchAll, errorText } from "./supabase";
 import { useAuth } from "./auth";
 import { setAvatarOrder } from "./format";
@@ -31,6 +32,10 @@ interface Data {
 }
 
 interface Store extends Data {
+  /** Project templates (Project Templates page). On other pages, `projects` and `tasks` leave them out. */
+  templates: Project[];
+  /** Tasks and subtasks of the templates. */
+  templateTasks: Task[];
   profileById: Map<string, Profile>;
   projectById: Map<string, Project>;
   categoryById: Map<string, Category>;
@@ -185,7 +190,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return r !== null;
   }, [mutate, toast]);
 
+  // Templates are projects too. Everywhere but the Project Templates pages they are left out of
+  // the project and task lists, so dashboards, workload, My tasks and search never count them.
+  const inTemplates = useLocation().pathname.startsWith("/templates");
+
   const store = useMemo<Store>(() => {
+    const templates = data.projects.filter((p) => p.is_template);
+    const templateIds = new Set(templates.map((p) => p.id));
+    const templateTasks = data.tasks.filter((t) => templateIds.has(t.project_id));
+    const projects = inTemplates || !templates.length ? data.projects : data.projects.filter((p) => !p.is_template);
+    const tasks = inTemplates || !templateTasks.length ? data.tasks : data.tasks.filter((t) => !templateIds.has(t.project_id));
     const profileById = new Map(data.profiles.map((p) => [p.id, p]));
     const projectById = new Map(data.projects.map((p) => [p.id, p]));
     const categoryById = new Map(data.categories.map((c) => [c.id, c]));
@@ -204,11 +218,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       trials: data.taskTrials.filter((l) => l.task_id === id && l.kind === "predecessor" && l.trial.status !== "done").map((l) => l.trial),
     });
     return {
-      ...data, profileById, projectById, categoryById, plantById, taskById, internById, blockersOf,
+      ...data, projects, tasks, templates, templateTasks, profileById, projectById, categoryById, plantById, taskById, internById, blockersOf,
       membersOf: (id: string) => memberMap.get(id) ?? empty,
       refresh, refreshNotifications, mutate, patchTask, patchProject, reorderTasks,
     };
-  }, [data, refresh, refreshNotifications, mutate, patchTask, patchProject, reorderTasks]);
+  }, [data, inTemplates, refresh, refreshNotifications, mutate, patchTask, patchProject, reorderTasks]);
 
   return <StoreContext.Provider value={store}>{children}</StoreContext.Provider>;
 }

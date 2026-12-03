@@ -778,3 +778,50 @@ test("trials: the creator, owner and coordinators edit; others can't", async () 
   assert.ok((await people.val.from("trials").insert({ mould: "V", purpose: "W" })).error, "viewers can't add trials");
   assert.equal(ok(await people.max.from("trials").delete().eq("id", t.id).select()).length, 1);
 });
+
+test("project templates: no approval, no notifications, can't become a project, start new projects", async () => {
+  const { data: mo } = await people.mo.auth.getUser();
+  const made = await fn(people.admin, { action: "create", username: u("tess"), password: PW, full_name: "tess", role: "member" });
+  assert.equal(made.ok, true, JSON.stringify(made));
+  people.tess = await signIn(u("tess"));
+  const { data: max } = await people.tess.auth.getUser();
+  const { error: noCat } = await people.mo.from("projects").insert({ code: `TPL-X${run}`, name: "No category", is_template: true });
+  assert.match(noCat?.message ?? "", /category/);
+  const tpl = ok(await people.mo.from("projects").insert({
+    code: `TPL-P${run}`, name: "Pen template", is_template: true, category_id: ids.cat, start_date: "2026-01-01",
+  }).select().single());
+  assert.equal(tpl.approval, "approved", "a member's template needs no approval");
+  assert.equal(tpl.lead_id, mo.user.id, "the maker leads it");
+  const a = ok(await people.mo.from("tasks").insert({ project_id: tpl.id, title: "Design", owner_id: max.user.id, start_date: "2026-01-01", due_date: "2026-01-05" }).select().single());
+  const b = ok(await people.mo.from("tasks").insert({ project_id: tpl.id, title: "Mould", start_date: "2026-01-06", due_date: "2026-01-10" }).select().single());
+  ok(await people.mo.from("task_dependencies").insert({ task_id: b.id, depends_on_id: a.id }).select());
+  const notes = ok(await people.tess.from("notifications").select("id").eq("project_id", tpl.id));
+  assert.equal(notes.length, 0, "template tasks notify nobody");
+  const flip = ok(await people.mo.from("projects").update({ is_template: false }).eq("id", tpl.id).select().then((r) => (r.error ? { data: r.error } : r)));
+  assert.ok(flip.message?.match(/template/), "a template can't become a project");
+
+  // a member starts a project from it: waits for approval, dates move, predecessors kept
+  const pid = ok(await people.tess.rpc("copy_project", { p_project: tpl.id, p_code: `RD-T${run}`, p_name: "Blue pen", p_start: "2026-03-01", p_lead: null, p_keep_people: true }));
+  const proj = ok(await service.from("projects").select("*").eq("id", pid).single());
+  assert.equal(proj.is_template, false);
+  assert.equal(proj.approval, "pending");
+  const tasks = ok(await service.from("tasks").select("id,title,start_date,due_date,owner_id").eq("project_id", pid).order("start_date"));
+  assert.deepEqual(tasks.map((t) => [t.title, t.start_date]), [["Design", "2026-03-01"], ["Mould", "2026-03-06"]]);
+  assert.equal(tasks[0].owner_id, max.user.id);
+  const deps = ok(await service.from("task_dependencies").select("task_id").in("task_id", tasks.map((t) => t.id)));
+  assert.equal(deps.length, 1);
+
+  // a template made from a project keeps it a template, with the chosen category
+  const t2 = ok(await people.mo.rpc("copy_project", { p_project: pid, p_code: `TPL-Y${run}`, p_name: "From project", p_lead: null, p_keep_people: false, p_as_template: true, p_category: ids.cat }));
+  const t2row = ok(await service.from("projects").select("is_template,approval").eq("id", t2).single());
+  assert.deepEqual(t2row, { is_template: true, approval: "approved" });
+
+  // delete: another member can't, the maker can
+  const none = ok(await people.tess.from("projects").delete().eq("id", tpl.id).select("id"));
+  assert.equal(none.length, 0);
+  const gone = ok(await people.mo.from("projects").delete().eq("id", tpl.id).select("id"));
+  assert.equal(gone.length, 1);
+  // a member still can't delete a real project they made
+  const keep = ok(await people.tess.from("projects").delete().eq("id", pid).select("id"));
+  assert.equal(keep.length, 0);
+});

@@ -3,7 +3,7 @@ import { Check, ChevronDown, Plus, Search } from "lucide-react";
 import { internsOnLogin } from "../lib/interns";
 import { useStore } from "../lib/store";
 import { Avatar, Select, cx } from "./ui";
-import type { Profile } from "../lib/types";
+import type { Profile, Project } from "../lib/types";
 
 /** Owner picker: people on the project first, then everyone else (assigning adds them to the project). */
 export function PersonSelect({ value, onChange, projectId, disabled, placeholder = "Unassigned", id, className, label }: {
@@ -347,10 +347,17 @@ export function QuickOption({ selected, onClick, children }: { selected?: boolea
 const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 
 /** Project picker you can type in: finds projects by name or code (RD-YY-CC-NN). */
-export function ProjectSearchSelect({ value, onChange, disabled, placeholder = "No project", label = "Project" }: {
+export function ProjectSearchSelect({ value, onChange, disabled, placeholder = "No project", label = "Project", templates: pickTemplates = false, noneOption = true }: {
   value: string; onChange: (id: string) => void; disabled?: boolean; placeholder?: string; label?: string;
+  /** Pick a project template instead of a project (shows each template's category, not a code). */
+  templates?: boolean;
+  /** Offer the placeholder as an option (choosing it clears the field). */
+  noneOption?: boolean;
 }) {
-  const { projects, projectById } = useStore();
+  const store = useStore();
+  const { projectById, categoryById } = store;
+  const projects = pickTemplates ? store.templates : store.projects.filter((p) => !p.is_template);
+  const catName = (p: Project) => (p.category_id ? categoryById.get(p.category_id)?.name ?? "" : "");
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const [hi, setHi] = useState(0);
@@ -384,9 +391,16 @@ export function ProjectSearchSelect({ value, onChange, disabled, placeholder = "
   const s = q.trim().toLowerCase();
   const sq = squash(q);
   const found = [...projects]
-    .filter((p) => !s || p.name.toLowerCase().includes(s) || p.code.toLowerCase().includes(s) || (sq !== "" && squash(p.code).includes(sq)))
-    .sort((a, b) => a.code.localeCompare(b.code));
-  const options: (string | null)[] = [...(s ? [] : [null]), ...found.map((p) => p.id)];
+    .filter((p) => !s || p.name.toLowerCase().includes(s) || (pickTemplates
+      ? catName(p).toLowerCase().includes(s)
+      : p.code.toLowerCase().includes(s) || (sq !== "" && squash(p.code).includes(sq))))
+    .sort((a, b) => (pickTemplates ? a.name.localeCompare(b.name) : a.code.localeCompare(b.code)));
+  const options: (string | null)[] = [...(s || !noneOption ? [] : [null]), ...found.map((p) => p.id)];
+  const tag = (p: Project) => pickTemplates
+    ? <span className="flex max-w-[45%] shrink-0 items-center gap-1.5 text-xs font-medium text-slate-500" title={catName(p)}>
+        <span className="size-2 shrink-0 rounded-[3px]" style={{ background: p.category_id ? categoryById.get(p.category_id)?.color : undefined }} />
+        <span className="truncate">{catName(p) || "No category"}</span></span>
+    : <span className="w-[6.5rem] shrink-0 text-xs font-medium text-slate-500 tabular-nums">{p.code}</span>;
   const pick = (id: string | null) => { setOpen(false); setQ(""); if ((id ?? "") !== value) onChange(id ?? ""); btn.current?.focus(); };
   const openList = () => {
     if (open) { setOpen(false); return; }
@@ -402,7 +416,7 @@ export function ProjectSearchSelect({ value, onChange, disabled, placeholder = "
         onKeyDown={(e) => { if (!open && (e.key === "ArrowDown" || e.key === "Enter")) { e.preventDefault(); openList(); } }}
         className="flex w-full min-w-0 items-center gap-2 rounded-lg bg-white px-3 py-2 text-left text-sm ring-1 ring-slate-300 hover:ring-slate-400 focus:ring-2 focus:ring-brand-500 focus:outline-none disabled:bg-slate-50 disabled:text-slate-500">
         {current
-          ? <><span className="shrink-0 font-medium text-slate-500 tabular-nums">{current.code}</span><span className="min-w-0 flex-1 truncate text-ink">{current.name}</span></>
+          ? <>{!pickTemplates && <span className="shrink-0 font-medium text-slate-500 tabular-nums">{current.code}</span>}<span className="min-w-0 flex-1 truncate text-ink">{current.name}</span></>
           : <span className="flex-1 truncate text-slate-400">{placeholder}</span>}
         <ChevronDown className="size-4 shrink-0 text-slate-500" />
       </button>
@@ -410,7 +424,7 @@ export function ProjectSearchSelect({ value, onChange, disabled, placeholder = "
         <div style={pos} onClick={(e) => e.preventDefault()} className="z-[70] rounded-xl bg-white p-2 shadow-pop ring-1 ring-line">
           <div className="relative mb-1">
             <Search className="pointer-events-none absolute top-1/2 left-2 size-4 -translate-y-1/2 text-slate-400" />
-            <input autoFocus aria-label="Search projects by name or code" value={q} placeholder="Search name or code"
+            <input autoFocus aria-label={pickTemplates ? "Search templates by name or category" : "Search projects by name or code"} value={q} placeholder={pickTemplates ? "Search name or category" : "Search name or code"}
               onChange={(e) => { setQ(e.target.value); setHi(0); }}
               onKeyDown={(e) => {
                 if (e.key === "ArrowDown") { e.preventDefault(); setHi((h) => Math.min(h + 1, options.length - 1)); }
@@ -421,8 +435,8 @@ export function ProjectSearchSelect({ value, onChange, disabled, placeholder = "
               }}
               className="h-9 w-full rounded-md bg-slate-100 pr-2 pl-8 text-sm text-ink placeholder:text-slate-400 focus:ring-2 focus:ring-brand-500 focus:outline-none" />
           </div>
-          <div ref={list} className="max-h-64 overflow-y-auto" role="listbox" aria-label="Projects">
-            {options.length === 0 && <p className="px-2 py-3 text-center text-sm text-slate-500">No project matches “{q.trim()}”.</p>}
+          <div ref={list} className="max-h-64 overflow-y-auto" role="listbox" aria-label={pickTemplates ? "Templates" : "Projects"}>
+            {options.length === 0 && <p className="px-2 py-3 text-center text-sm text-slate-500">{s ? `No ${pickTemplates ? "template" : "project"} matches “${q.trim()}”.` : `No ${pickTemplates ? "templates" : "projects"} yet.`}</p>}
             {options.map((id, i) => {
               const p = id ? projectById.get(id) : undefined;
               const selected = (id ?? "") === value;
@@ -431,7 +445,9 @@ export function ProjectSearchSelect({ value, onChange, disabled, placeholder = "
                   onMouseEnter={() => setHi(i)} onClick={() => pick(id)}
                   className={cx("flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm", i === hi && "bg-slate-100")}>
                   {p
-                    ? <><span className="w-[6.5rem] shrink-0 text-xs font-medium text-slate-500 tabular-nums">{p.code}</span><span className="min-w-0 flex-1 truncate text-ink" title={p.name}>{p.name}</span></>
+                    ? pickTemplates
+                      ? <><span className="min-w-0 flex-1 truncate text-ink" title={p.name}>{p.name}</span>{tag(p)}</>
+                      : <>{tag(p)}<span className="min-w-0 flex-1 truncate text-ink" title={p.name}>{p.name}</span></>
                     : <span className="flex-1 text-slate-500">{placeholder}</span>}
                   {selected && <Check className="size-4 shrink-0 text-brand-600" />}
                 </button>

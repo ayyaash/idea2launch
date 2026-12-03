@@ -187,8 +187,8 @@ function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => void })
 
       <div className="flex-1 overflow-y-auto px-5 pt-4 pb-8 scroll-thin sm:px-6">
         <div className="mb-1 flex flex-wrap items-center gap-1 text-xs text-slate-500">
-          <Link to={`/projects/${project.id}`} className="font-medium hover:text-navy-700" onClick={() => nav(`/projects/${project.id}?task=${task.id}`)}>
-            <span className="font-mono text-xs">{project.code}</span> · {project.name}
+          <Link to={`/${project.is_template ? "templates" : "projects"}/${project.id}`} className="font-medium hover:text-navy-700" onClick={() => nav(`/${project.is_template ? "templates" : "projects"}/${project.id}?task=${task.id}`)}>
+            {project.is_template ? "Template" : <span className="font-mono text-xs">{project.code}</span>} · {project.name}
           </Link>
           {parent && (<><ArrowRight className="size-3" /><button className="hover:text-brand-600" onClick={() => openTask(parent.id)}>{parent.title}</button></>)}
         </div>
@@ -300,9 +300,9 @@ function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => void })
               <li className="flex items-center gap-2 px-3 py-1.5">
                 <div className="min-w-0 flex-1">
                   <QuickAdd placeholder="Add a subtask and press Enter"
-                    onAdd={(title) => store.mutate(() => supabase.from("tasks").insert({ project_id: project.id, parent_id: task.id, title, owner_id: me?.id ?? null }))} />
+                    onAdd={(title) => store.mutate(() => supabase.from("tasks").insert({ project_id: project.id, parent_id: task.id, title, owner_id: project.is_template ? null : me?.id ?? null }))} />
                 </div>
-                {!addingTrialSub && (
+                {!addingTrialSub && !project.is_template && (
                   <button onClick={() => setAddingTrialSub(true)} className="flex shrink-0 items-center gap-1 text-sm font-semibold text-cta hover:text-cta-hover">
                     <FlaskConical className="size-4" /> Add trial
                   </button>
@@ -316,7 +316,7 @@ function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => void })
 
         {/* dependencies */}
         <Section title="Predecessors" icon={<Link2 className="size-4" />}>
-          <DependencyEditor task={task} waitingOn={waitingOn} blocking={blocking} canEdit={canEdit} />
+          <DependencyEditor task={task} waitingOn={waitingOn} blocking={blocking} canEdit={canEdit} template={!!project.is_template} />
         </Section>
 
         {/* attachments */}
@@ -412,6 +412,9 @@ function Section({ title, icon, children }: { title: string; icon?: React.ReactN
 }
 
 export function DueBadge({ task, alertsOnly }: { task: Task; alertsOnly?: boolean }) {
+  // a template's dates are a plan, never late or due soon
+  const template = !!useStore().projectById.get(task.project_id)?.is_template;
+  if (template) return alertsOnly || !task.due_date ? null : <span className="text-xs whitespace-nowrap text-slate-500">{fmtDate(task.due_date)}</span>;
   const d = dueLabel(task.due_date, task.status === "done");
   if (!d || (alertsOnly && d.tone !== "late" && d.tone !== "soon")) return null;
   return (
@@ -481,7 +484,7 @@ function CommentBox({ onPost }: { onPost: (body: string) => Promise<boolean> }) 
   );
 }
 
-function DependencyEditor({ task, waitingOn, blocking, canEdit }: { task: Task; waitingOn: Task[]; blocking: Task[]; canEdit: boolean }) {
+function DependencyEditor({ task, waitingOn, blocking, canEdit, template }: { task: Task; waitingOn: Task[]; blocking: Task[]; canEdit: boolean; template?: boolean }) {
   const { me } = useAuth();
   // removing an unfinished predecessor unlocks the task: Coordinators and up only
   const canUnlink = (done: boolean) => canEdit && (done || canApprove(me));
@@ -544,9 +547,11 @@ function DependencyEditor({ task, waitingOn, blocking, canEdit }: { task: Task; 
                   <button onClick={() => setAdding(true)} className="flex items-center gap-1 text-sm font-semibold text-cta hover:text-cta-hover">
                     <Plus className="size-4" /> Add predecessor
                   </button>
-                  <button onClick={() => setAddingTrial(true)} className="flex items-center gap-1 text-sm font-semibold text-cta hover:text-cta-hover">
-                    <FlaskConical className="size-4" /> Add trial
-                  </button>
+                  {!template && (
+                    <button onClick={() => setAddingTrial(true)} className="flex items-center gap-1 text-sm font-semibold text-cta hover:text-cta-hover">
+                      <FlaskConical className="size-4" /> Add trial
+                    </button>
+                  )}
                 </div>
               )}
             </li>

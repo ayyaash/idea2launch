@@ -7,21 +7,25 @@ import { supabase } from "../lib/supabase";
 import { canApprove } from "../lib/perms";
 import { PROJECT_STATUSES, PROJECT_STATUS_LABEL } from "../lib/format";
 import type { Project, ProjectStatus } from "../lib/types";
-import { Button, Field, Input, Modal, Select, Textarea } from "./ui";
-import { Copy } from "lucide-react";
-import { PersonSelect } from "./pickers";
+import { Button, Field, Input, Modal, Select, Textarea, cx } from "./ui";
+import { Copy, FileStack, FolderKanban, Square } from "lucide-react";
+import { PersonSelect, ProjectSearchSelect } from "./pickers";
 import { suggestCode } from "../lib/projectCode";
 
 type Draft = Pick<Project, "code" | "name" | "description" | "category_id" | "status" | "lead_id" | "start_date" | "end_date">;
 
-export function ProjectForm({ open, onClose, project }: { open: boolean; onClose: () => void; project?: Project }) {
+type Source = "blank" | "template" | "project";
+
+/** New or edit project. A new project can start from a template or from a copy of another project. */
+export function ProjectForm({ open, onClose, project, fromTemplate }: { open: boolean; onClose: () => void; project?: Project; fromTemplate?: string }) {
   const store = useStore();
   const { me } = useAuth();
   const nav = useNavigate();
   const [d, setD] = useState<Draft | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  // New project only: start from another project as a template (its tasks and subtasks are copied).
+  // New project only: start from a template or another project (its tasks and subtasks are copied).
+  const [source, setSource] = useState<Source>("blank");
   const [templateId, setTemplateId] = useState("");
   const [keepPeople, setKeepPeople] = useState(true);
   // New project: the code follows the category and start year until someone types their own.
@@ -40,15 +44,20 @@ export function ProjectForm({ open, onClose, project }: { open: boolean; onClose
     filledFor.current = key;
     setErr("");
     setTemplateId("");
+    setSource("blank");
     setKeepPeople(true);
     setAutoCode(true);
     const today = new Date().toISOString().slice(0, 10);
-    setD(project ? { ...project } : {
+    const blank: Draft = {
       code: suggestCode(store.projectCodes, store.categories[0], today), name: "", description: "", category_id: store.categories[0]?.id ?? null,
       status: "planning", lead_id: me && me.role !== "admin" && me.role !== "manager" ? me.id : null,
       start_date: today, end_date: null,
-    });
-  }, [open, project, store.projectCodes, store.categories, me]);
+    };
+    setD(project ? { ...project } : blank);
+    // "Use template" opens the form with that template already picked
+    if (!project && fromTemplate) { setSource("template"); applyTemplate(fromTemplate, blank, true); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, project, fromTemplate, store.projectCodes, store.categories, me]);
 
   if (!d) return null;
   const others = project ? store.projectCodes.filter((c) => c !== project.code) : store.projectCodes;
@@ -60,24 +69,33 @@ export function ProjectForm({ open, onClose, project }: { open: boolean; onClose
   const moved = project && (d.category_id !== project.category_id || (d.start_date ?? "").slice(0, 4) !== (project.start_date ?? "").slice(0, 4));
   const newCode = moved ? codeFor(d) : "";
 
-  function pickTemplate(id: string) {
+  function applyTemplate(id: string, base: Draft, recode = autoCode) {
     setTemplateId(id);
     const tpl = id ? store.projectById.get(id) : undefined;
-    if (!tpl || !d) return;
-    setD(withCode({
-      ...d,
-      name: d.name || `${tpl.name} (copy)`,
-      description: d.description || tpl.description,
+    if (!tpl) return;
+    const x: Draft = {
+      ...base,
+      // a template's name describes the kind of project, so the new project gets its own name
+      name: base.name || (tpl.is_template ? "" : `${tpl.name} (copy)`),
+      description: base.description || tpl.description,
       category_id: tpl.category_id,
-      lead_id: d.lead_id ?? tpl.lead_id,
-      end_date: shiftEnd(tpl, d.start_date),
-    }));
+      lead_id: base.lead_id ?? (tpl.is_template ? null : tpl.lead_id),
+      end_date: shiftEnd(tpl, base.start_date),
+    };
+    setD(!project && recode ? { ...x, code: suggestCode(store.projectCodes, x.category_id ? store.categoryById.get(x.category_id) : null, x.start_date) } : x);
   }
-  const tplTasks = template ? store.tasks.filter((t) => t.project_id === template.id) : [];
+  const pickTemplate = (id: string) => { if (d) applyTemplate(id, d); };
+  function pickSource(s: Source) {
+    if (s === source) return;
+    setSource(s);
+    if (templateId && d) { setTemplateId(""); setD({ ...d, end_date: null }); }
+  }
+  const tplTasks = template ? (template.is_template ? store.templateTasks : store.tasks).filter((t) => t.project_id === template.id) : [];
   const tplMain = tplTasks.filter((t) => !t.parent_id).length;
 
   async function save() {
     if (!d) return;
+    if (!project && source !== "blank" && !template) { setErr(source === "template" ? "Pick a template, or choose Blank." : "Pick the project to copy, or choose Blank."); return; }
     if (!d.code.trim() || !d.name.trim()) { setErr("Project code and name are required."); return; }
     if (d.start_date && d.end_date && d.end_date < d.start_date) { setErr("The end date must be on or after the start date."); return; }
     setBusy(true);
@@ -92,7 +110,7 @@ export function ProjectForm({ open, onClose, project }: { open: boolean; onClose
       const newId = await store.mutate<string>(() => supabase.rpc("copy_project", {
         p_project: template.id, p_code: payload.code, p_name: payload.name, p_start: d.start_date || null,
         p_lead: d.lead_id, p_keep_people: keepPeople,
-      }), { success: canApprove(me) ? "Project created from the template" : "Project created from the template and sent for approval" });
+      }), { success: `Project created from the ${template.is_template ? "template" : "copy"}${canApprove(me) ? "" : " and sent for approval"}` });
       if (newId) {
         // the copy starts from the template's details; apply what was chosen in this form
         await supabase.from("projects").update({ category_id: d.category_id, status: d.status, end_date: d.end_date, description: d.description }).eq("id", newId);
@@ -110,23 +128,31 @@ export function ProjectForm({ open, onClose, project }: { open: boolean; onClose
   return (
     <Modal open={open} onClose={onClose} title={project ? "Edit project" : "New project"} wide
       footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" loading={busy} onClick={save}>{project ? "Save changes" : canApprove(me) ? "Create project" : "Send for approval"}</Button></>}>
-      {!project && store.projects.length > 0 && (
+      {!project && (
         <div className="mb-4 rounded-lg bg-slate-50 p-3 ring-1 ring-line">
-          <Field label="Start from">
-            <Select aria-label="Start from" value={templateId} onChange={(e) => pickTemplate(e.target.value)}>
-              <option value="">A blank project</option>
-              {[...store.projects].sort((a, b) => a.code.localeCompare(b.code)).map((p) => (
-                <option key={p.id} value={p.id}>Copy of {p.code} · {p.name}</option>
-              ))}
-            </Select>
-          </Field>
+          <p className="mb-1.5 text-sm font-medium text-slate-700">Start from</p>
+          <div className="grid grid-cols-3 gap-1 rounded-lg bg-slate-200/60 p-0.5" role="radiogroup" aria-label="Start from">
+            {([["blank", "Blank", Square], ["template", "Template", FileStack], ["project", "Existing project", FolderKanban]] as [Source, string, typeof Square][]).map(([v, l, Icon]) => (
+              <button key={v} type="button" role="radio" aria-checked={source === v} onClick={() => pickSource(v)}
+                className={cx("flex min-w-0 items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-[13px] font-semibold", source === v ? "bg-white text-ink shadow-card ring-1 ring-line" : "text-slate-600 hover:text-ink")}>
+                <Icon className={cx("size-4 shrink-0 max-sm:hidden", source === v ? "text-brand-500" : "text-slate-400")} /><span className="truncate">{l}</span>
+              </button>
+            ))}
+          </div>
+          {source !== "blank" && (
+            <div className="mt-2.5">
+              <ProjectSearchSelect templates={source === "template"} noneOption={false} value={templateId} onChange={pickTemplate}
+                label={source === "template" ? "Template" : "Project to copy"}
+                placeholder={source === "template" ? (store.templates.length ? "Pick a template" : "No templates yet. Add them on the Project Templates page.") : "Pick a project to copy"} />
+            </div>
+          )}
           {template && (
             <div className="mt-2 space-y-2 text-sm text-slate-600">
               <p className="flex items-start gap-1.5"><Copy className="mt-0.5 size-4 shrink-0 text-slate-400" />
-                <span>Its {tplMain} task{tplMain === 1 ? "" : "s"}{tplTasks.length > tplMain ? ` and ${tplTasks.length - tplMain} subtask${tplTasks.length - tplMain === 1 ? "" : "s"}` : ""} are copied as "To do", with dates moved to match the start date below. Comments and files are not copied.</span></p>
+                <span>{tplMain === 0 ? "It has no tasks yet." : <>Its {tplMain} task{tplMain === 1 ? "" : "s"}{tplTasks.length > tplMain ? ` and ${tplTasks.length - tplMain} subtask${tplTasks.length - tplMain === 1 ? "" : "s"}` : ""} {tplTasks.length === 1 ? "is" : "are"} copied as "To do", with dates moved to match the start date below.{template.is_template ? "" : " Comments and files are not copied."}</>}</span></p>
               <label className="flex items-center gap-2">
                 <input type="checkbox" checked={keepPeople} onChange={(e) => setKeepPeople(e.target.checked)} className="size-4 accent-brand-500" />
-                Keep the same team, task owners and collaborators
+                {template.is_template ? "Keep the task owners set in the template" : "Keep the same team, task owners and collaborators"}
               </label>
             </div>
           )}

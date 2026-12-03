@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { addDays, differenceInCalendarDays, eachWeekOfInterval, format, max as maxDate, min as minDate, startOfDay } from "date-fns";
-import { List, KanbanSquare, GanttChart, Users, Pencil, Trash2, Download, ArrowLeft, CalendarRange, X, Lock, ChevronRight, Copy as CopyIcon, GripVertical, Upload, Plus, ChevronDown } from "lucide-react";
+import { List, KanbanSquare, GanttChart, Users, Pencil, Trash2, Download, ArrowLeft, CalendarRange, X, Lock, ChevronRight, Copy as CopyIcon, GripVertical, Upload, Plus, ChevronDown, FileStack, Rocket, ListTree } from "lucide-react";
 import { useStore } from "../lib/store";
 import { useAuth } from "../lib/auth";
 import { supabase } from "../lib/supabase";
@@ -10,12 +10,15 @@ import {
   TASK_STATUS_LABEL, fmtDate, toDate,
 } from "../lib/format";
 import { progressOf, today } from "../lib/metrics";
-import { canAddTask, canContribute, canEditProject, canManageProject, isManager } from "../lib/perms";
+import { canAddTask, canApprove, canContribute, canEditProject, canManageProject, isManager } from "../lib/perms";
 import { ApprovalBanner, ApprovalPill } from "../components/Approval";
 import { exportToExcel } from "../lib/excel";
 import type { Priority, ProjectStatus, Task, TaskStatus } from "../lib/types";
 import { Avatar, Button, Card, EmptyState, IconButton, Pill, Select, Spinner, Tabs, cx, useConfirm } from "../components/ui";
 import { ProjectForm } from "../components/ProjectForm";
+import { TemplateForm } from "../components/TemplateForm";
+import { useToast } from "../components/Toast";
+import { planDays } from "./Templates";
 import { CopyProjectModal } from "../components/CopyProjectModal";
 import { ImportTasksModal } from "../components/ImportTasksModal";
 import { TaskRow, TaskTableHeader, TrialSubtaskRow } from "../components/TaskRow";
@@ -39,6 +42,7 @@ export default function ProjectPage() {
   const [editOpen, setEditOpen] = useState(false);
   const [copyOpen, setCopyOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const onTemplatesPage = useLocation().pathname.startsWith("/templates");
   const [ownerFilter, setOwnerFilter] = useState("");
   const [prioFilter, setPrioFilter] = useState<"" | Priority>("");
   const [hideDone, setHideDone] = useState(false);
@@ -53,8 +57,15 @@ export default function ProjectPage() {
 
   if (!store.ready) return <Spinner />;
   if (!project) {
-    return <EmptyState title="Project not found" text="It may have been deleted." action={<Link to="/projects" className="font-semibold text-cta">Back to projects</Link>} />;
+    return onTemplatesPage
+      ? <EmptyState title="Template not found" text="It may have been deleted." action={<Link to="/templates" className="font-semibold text-cta">Back to templates</Link>} />
+      : <EmptyState title="Project not found" text="It may have been deleted." action={<Link to="/projects" className="font-semibold text-cta">Back to projects</Link>} />;
   }
+  // a template opened from a project link (or the other way round) goes to its own page
+  if (!!project.is_template !== onTemplatesPage) {
+    return <Navigate to={`/${project.is_template ? "templates" : "projects"}/${project.id}${window.location.search}`} replace />;
+  }
+  if (project.is_template) return <TemplatePage key={project.id} />;
 
   const canEdit = canEditProject(me, project, members);
   const canAdd = canAddTask(me, project, members);
@@ -162,6 +173,95 @@ export default function ProjectPage() {
   );
 }
 
+/* ---------------------------- Template ---------------------------- */
+/** A project template's page: its tasks and subtasks (List and Timeline), no status, approval or progress. */
+function TemplatePage() {
+  const { id = "" } = useParams();
+  const store = useStore();
+  const { me } = useAuth();
+  const nav = useNavigate();
+  const confirm = useConfirm();
+  const [params, setParams] = useSearchParams();
+  const view = params.get("view") === "timeline" ? "timeline" : "list";
+  const setView = (v: "list" | "timeline") => { const p = new URLSearchParams(params); p.set("view", v); p.delete("task"); setParams(p, { replace: true }); };
+  const [editOpen, setEditOpen] = useState(false);
+  const [useOpen, setUseOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const toast = useToast();
+  const tpl = store.projectById.get(id)!;
+  const members = store.membersOf(id);
+  const tasks = useMemo(() => store.tasks.filter((t) => t.project_id === id), [store.tasks, id]);
+  const canEdit = canEditProject(me, tpl, members);
+  const canAdd = canAddTask(me, tpl, members);
+  const canChange = canManageProject(me, tpl);
+  const canDelete = isManager(me) || canApprove(me) || (canContribute(me) && tpl.created_by === me?.id);
+  const cat = tpl.category_id ? store.categoryById.get(tpl.category_id) : undefined;
+  const author = tpl.created_by ? store.profileById.get(tpl.created_by) : undefined;
+  const main = tasks.filter((t) => !t.parent_id).length;
+  const days = planDays(tasks);
+
+  async function del() {
+    const ok = await confirm({
+      title: `Delete the template "${tpl.name}"?`, danger: true, confirm: "Delete template",
+      text: "The template and its tasks are deleted. Projects already started from it are not changed.",
+    });
+    if (!ok) return;
+    const r = await store.mutate(() => supabase.from("projects").delete().eq("id", tpl.id).select("id"), { success: "Template deleted" });
+    if (r && Array.isArray(r) && r.length === 0) { toast.error("You don't have permission to delete this template."); return; }
+    if (r) nav("/templates");
+  }
+
+  return (
+    <div className="mx-auto max-w-[1400px]">
+      <Link to="/templates" className="mb-2 inline-flex items-center gap-1 text-[13px] font-medium text-slate-500 hover:text-ink"><ArrowLeft className="size-4" />Project Templates</Link>
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2 text-sm text-slate-500">
+            <span className="inline-flex items-center gap-1 rounded-full bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-700 ring-1 ring-brand-100"><FileStack className="size-3.5" />Template</span>
+            {cat && <span className="flex items-center gap-1.5 font-medium text-slate-600"><span className="size-2.5 rounded-[3px]" style={{ background: cat.color }} />{cat.name}</span>}
+          </div>
+          <h1 className="mt-1 text-xl font-semibold tracking-tight text-ink sm:text-2xl">{tpl.name}</h1>
+          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-slate-600">
+            <span className="flex items-center gap-1.5"><ListTree className="size-4 text-slate-400" />{main} task{main === 1 ? "" : "s"}{tasks.length > main ? ` · ${tasks.length - main} subtask${tasks.length - main === 1 ? "" : "s"}` : ""}</span>
+            {days > 0 && <span className="flex items-center gap-1.5"><CalendarRange className="size-4 text-slate-400" />{days} day{days === 1 ? "" : "s"} plan{tpl.start_date ? `, day 1 is ${fmtDate(tpl.start_date)}` : ""}</span>}
+            {author && <span className="flex items-center gap-1.5"><Avatar person={author} size={22} />Made by {author.full_name}</span>}
+          </div>
+          {tpl.description && <p className="mt-3 max-w-3xl text-sm whitespace-pre-wrap text-slate-600">{tpl.description}</p>}
+        </div>
+        <div className="flex gap-2">
+          {canAdd && <Button title="Import tasks" icon={<Upload className="size-4" />} onClick={() => setImportOpen(true)}><span className="max-sm:sr-only">Import</span></Button>}
+          {canChange && <Button title="Edit template" icon={<Pencil className="size-4" />} onClick={() => setEditOpen(true)}><span className="max-sm:sr-only">Edit</span></Button>}
+          {canDelete && <IconButton label="Delete template" onClick={del} className="size-9 bg-white shadow-card ring-1 ring-line hover:text-red-600"><Trash2 className="size-4" /></IconButton>}
+          {canContribute(me) && <Button variant="primary" title="Start a new project from this template" icon={<Rocket className="size-4" />} onClick={() => setUseOpen(true)}>Use template</Button>}
+        </div>
+      </div>
+
+      <Tabs value={view} onChange={setView} tabs={[
+        { id: "list", label: "List", icon: <List className="size-4" /> },
+        { id: "timeline", label: "Timeline", icon: <GanttChart className="size-4" /> },
+      ]} />
+
+      <div className="my-3 flex flex-wrap items-center gap-2">
+        <span className="text-sm text-slate-500">Set each task's dates, owner and predecessors here. A new project copies them, with dates moved to its start date.</span>
+        {canAdd && (
+          <Button variant="primary" icon={<Plus className="size-4" />} className="ml-auto"
+            onClick={() => {
+              if (view === "timeline") setView("list");
+              setTimeout(() => { const el = document.getElementById(ADD_TASK_INPUT); el?.scrollIntoView({ block: "center", behavior: "smooth" }); el?.focus({ preventScroll: true }); }, 50);
+            }}>Add task</Button>
+        )}
+      </div>
+
+      {view === "list" && <ListView projectId={tpl.id} tasks={tasks} canEdit={canEdit} canAdd={canAdd} template />}
+      {view === "timeline" && <TimelineView tasks={tasks} />}
+
+      <TemplateForm open={editOpen} onClose={() => setEditOpen(false)} template={tpl} />
+      <ProjectForm open={useOpen} onClose={() => setUseOpen(false)} fromTemplate={tpl.id} />
+      <ImportTasksModal open={importOpen} onClose={() => setImportOpen(false)} project={tpl} />
+    </div>
+  );
+}
+
 function StatusText({ s }: { s: ProjectStatus }) {
   return <span className="font-medium text-slate-800">{PROJECT_STATUS_LABEL[s]}</span>;
 }
@@ -169,7 +269,7 @@ function StatusText({ s }: { s: ProjectStatus }) {
 /* ------------------------------ List ------------------------------ */
 type Group = { key: string; title: string; dot?: string; status?: TaskStatus; tasks: Task[] };
 
-function ListView({ projectId, tasks, canEdit, canAdd }: { projectId: string; tasks: Task[]; canEdit: boolean; canAdd: boolean }) {
+function ListView({ projectId, tasks, canEdit, canAdd, template }: { projectId: string; tasks: Task[]; canEdit: boolean; canAdd: boolean; template?: boolean }) {
   const { me } = useAuth();
   const store = useStore();
   const [groupBy, setGroupBy] = useState<"none" | "status">(() => (localStorage.getItem("i2l-group") === "status" ? "status" : "none"));
@@ -247,7 +347,7 @@ function ListView({ projectId, tasks, canEdit, canAdd }: { projectId: string; ta
                     <div className="border-b border-line-soft py-1.5 pr-3 pl-7">
                       <QuickAdd inputId={gi === 0 ? ADD_TASK_INPUT : undefined} placeholder={groupBy === "status" ? `Add a task to ${g.title}…` : "Add a task: type a name and press Enter"}
                         onAdd={(title) => store.mutate(() => supabase.from("tasks").insert({
-                          project_id: projectId, title, owner_id: me?.id ?? null, ...(g.status ? { status: g.status } : {}),
+                          project_id: projectId, title, owner_id: template ? null : me?.id ?? null, ...(g.status ? { status: g.status } : {}),
                         }))} />
                     </div>
                   )}
@@ -494,7 +594,7 @@ function TimelineView({ tasks }: { tasks: Task[] }) {
             {dated.map((t) => {
               const { s, e } = span(t);
               const owner = t.owner_id ? store.profileById.get(t.owner_id) : undefined;
-              const late = t.status !== "done" && e < today();
+              const late = t.status !== "done" && e < today() && !store.projectById.get(t.project_id)?.is_template;
               const locked = isLocked(t);
               const waits = preds(t.id);
               const dim = hoverSet && !hoverSet.has(t.id);

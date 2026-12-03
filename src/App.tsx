@@ -12,6 +12,7 @@ import SetPassword from "./pages/SetPassword";
 const Dashboard = lazy(() => import("./pages/Dashboard"));
 const Projects = lazy(() => import("./pages/Projects"));
 const ProjectPage = lazy(() => import("./pages/ProjectPage"));
+const Templates = lazy(() => import("./pages/Templates"));
 const MyTasks = lazy(() => import("./pages/MyTasks"));
 const Todos = lazy(() => import("./pages/Todos"));
 const Workload = lazy(() => import("./pages/Workload"));
@@ -45,6 +46,8 @@ function Gate() {
             <Route index element={<Dashboard />} />
             <Route path="projects" element={<Projects />} />
             <Route path="projects/:id" element={<ProjectPage />} />
+            <Route path="templates" element={<Templates />} />
+            <Route path="templates/:id" element={<ProjectPage />} />
             <Route path="my-tasks" element={<MyTasks />} />
             <Route path="todos" element={<Todos />} />
             <Route path="workload" element={<Workload />} />

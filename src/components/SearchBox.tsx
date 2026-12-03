@@ -20,10 +20,11 @@ export function SearchBox() {
     const s = q.trim().toLowerCase();
     if (s.length < 2) return { p: [], t: [] };
     return {
-      p: projects.filter((p) => p.name.toLowerCase().includes(s) || p.code.toLowerCase().includes(s)).slice(0, 5),
-      t: tasks.filter((t) => t.title.toLowerCase().includes(s)).slice(0, 8),
+      // templates live on their own page; search finds real work only
+      p: projects.filter((p) => !p.is_template && (p.name.toLowerCase().includes(s) || p.code.toLowerCase().includes(s))).slice(0, 5),
+      t: tasks.filter((t) => !projectById.get(t.project_id)?.is_template && t.title.toLowerCase().includes(s)).slice(0, 8),
     };
-  }, [q, projects, tasks]);
+  }, [q, projects, tasks, projectById]);
 
   const go = (path: string) => { setOpen(false); setQ(""); nav(path); };
 

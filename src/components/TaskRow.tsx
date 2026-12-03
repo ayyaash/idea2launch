@@ -85,7 +85,7 @@ export function TaskRow({ task, canEdit, showProject, depth = 0, expanded, onTog
       </div>
       <div className="hidden min-w-0 text-sm md:block">
         <QuickPopover label={`Dates for "${task.title}"`} disabled={!canEdit} width={240} trigger={
-          task.due_date && task.start_date && dueLabel(task.due_date, done)?.tone !== "late"
+          task.due_date && task.start_date && (store.projectById.get(task.project_id)?.is_template || dueLabel(task.due_date, done)?.tone !== "late")
             ? <span className="text-xs whitespace-nowrap text-slate-600">{fmtRange(task.start_date, task.due_date)}</span>
             : task.due_date ? <DueBadge task={task} /> : task.start_date ? <span className="text-xs text-slate-400">from {fmtShort(task.start_date)}</span> : <span className="text-xs text-slate-400">{canEdit ? "Set dates" : "–"}</span>
         }>

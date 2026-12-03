@@ -68,6 +68,8 @@ export interface Project {
   reviewed_by: string | null;
   reviewed_at: string | null;
   review_note: string;
+  /** A project template (Project Templates page): never counted as real work. */
+  is_template?: boolean;
 }
 
 export interface ProjectMember {
