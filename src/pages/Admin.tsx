@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { BirthdayField, birthdayError } from "../components/BirthdayField";
 import { fmtBirthday } from "../lib/birthdays";
-import { UserPlus, KeyRound, Trash2, Tags, SlidersHorizontal, Users, ShieldCheck, ArrowUp, ArrowDown, Copy, RefreshCw, Search, Pencil, Settings, Check, X } from "lucide-react";
+import { UserPlus, KeyRound, Trash2, Tags, SlidersHorizontal, Users, ShieldCheck, GripVertical, Copy, RefreshCw, Search, Pencil, Settings, Check, X } from "lucide-react";
 import { useStore } from "../lib/store";
 import { useAuth } from "../lib/auth";
 import { supabase, errorText } from "../lib/supabase";
@@ -274,6 +274,7 @@ function CredentialsModal({ creds, onClose }: { creds: { username: string; passw
 function CategoriesAdmin() {
   const store = useStore();
   const confirm = useConfirm();
+  const toast = useToast();
   const [name, setName] = useState("");
   const [color, setColor] = useState(SWATCHES[7]);
   const [short, setShort] = useState("");
@@ -288,28 +289,67 @@ function CategoriesAdmin() {
     const r = await store.mutate(() => supabase.from("categories").insert({ name: name.trim(), color, sort_order: sort, short_code: code }), { success: "Category added" });
     if (r) { setName(""); setShort(""); }
   }
-  async function move(i: number, dir: -1 | 1) {
-    const a = cats[i], b = cats[i + dir];
-    if (!a || !b) return;
-    await Promise.all([
-      supabase.from("categories").update({ sort_order: b.sort_order === a.sort_order ? i + dir : b.sort_order }).eq("id", a.id),
-      supabase.from("categories").update({ sort_order: b.sort_order === a.sort_order ? i : a.sort_order }).eq("id", b.id),
-    ]);
-    store.refresh();
+  /** Drag a row by its grip to change the order (mouse or touch). */
+  const [drag, setDrag] = useState<{ id: string; overId: string | null; before: boolean } | null>(null);
+  const [order, setOrder] = useState<string[] | null>(null);
+  const shown = order ? order.map((id) => cats.find((c) => c.id === id)).filter((c): c is Category => !!c) : cats;
+  function startDrag(e: React.PointerEvent, id: string) {
+    // the whole row is the handle, except its buttons
+    if (e.button !== 0 || (e.target as HTMLElement).closest("button")) return;
+    // on a phone only the grip drags, so the list still scrolls
+    if (e.pointerType !== "mouse" && !(e.target as HTMLElement).closest("[data-grip]")) return;
+    e.preventDefault();
+    document.body.classList.add("cursor-grabbing", "select-none");
+    let cur: { id: string; overId: string | null; before: boolean } = { id, overId: null, before: true };
+    setDrag(cur);
+    const onMove = (ev: PointerEvent) => {
+      const row = (document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null)?.closest<HTMLElement>("[data-cat-id]");
+      if (!row) return;
+      const r = row.getBoundingClientRect();
+      cur = { id, overId: row.dataset.catId!, before: ev.clientY < r.top + r.height / 2 };
+      setDrag(cur);
+    };
+    const onUp = async () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      document.body.classList.remove("cursor-grabbing", "select-none");
+      setDrag(null);
+      if (!cur.overId || cur.overId === id) return;
+      const ids = cats.map((c) => c.id).filter((x) => x !== id);
+      const at = ids.indexOf(cur.overId) + (cur.before ? 0 : 1);
+      ids.splice(at, 0, id);
+      if (ids.every((x, i) => x === cats[i].id)) return;
+      setOrder(ids);
+      const res = await Promise.all(ids.map((x, i) => cats.find((c) => c.id === x)!.sort_order === i ? null : supabase.from("categories").update({ sort_order: i }).eq("id", x)));
+      const bad = res.find((x) => x?.error);
+      if (bad?.error) toast.error(errorText(bad.error));
+      await store.refresh();
+      setOrder(null);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
   }
 
   return (
     <div className="grid gap-5 lg:grid-cols-[1fr_340px]">
       <Card className="overflow-hidden">
         {cats.length === 0 && <p className="px-4 py-8 text-center text-sm text-slate-500">No categories yet. Add your first one.</p>}
-        {cats.map((c, i) => (
-          <div key={c.id} className="flex items-center gap-3 border-b border-line-soft px-4 py-2.5 last:border-0">
-            <span className="size-4 shrink-0 rounded-full" style={{ background: c.color }} />
+        {shown.map((c) => (
+          <div key={c.id} data-cat-id={c.id} onPointerDown={(e) => startDrag(e, c.id)} title="Drag up or down to change the order"
+            className={cx("group/cat relative flex items-center gap-3 border-b border-line-soft px-4 py-2.5 transition-colors duration-150 ease-out last:border-0 [&_button]:cursor-pointer",
+              drag ? "cursor-grabbing" : "cursor-grab hover:bg-slate-50",
+              drag?.id === c.id && "cat-emboss z-10 rounded-lg bg-white ring-1 ring-brand-300",
+            drag && drag.overId === c.id && drag.id !== c.id && (drag.before
+              ? "before:absolute before:inset-x-0 before:-top-px before:z-10 before:h-0.5 before:bg-brand-500"
+              : "after:absolute after:inset-x-0 after:-bottom-px after:z-10 after:h-0.5 after:bg-brand-500"))}>
+            <span aria-hidden data-grip className={cx("-ml-1 flex shrink-0 touch-none items-center transition-[color,transform] duration-150 ease-out motion-reduce:transition-colors",
+              drag?.id === c.id ? "scale-110 text-brand-600" : "text-slate-300 group-hover/cat:scale-110 group-hover/cat:text-brand-500")}>
+              <GripVertical className="size-4" />
+            </span>
+            <span className={cx("size-4 shrink-0 rounded-full transition-transform duration-150 ease-out motion-reduce:transition-none", drag?.id === c.id ? "scale-125" : "group-hover/cat:scale-110")} style={{ background: c.color }} />
             <span className="w-9 shrink-0 font-mono text-xs text-slate-500" title="Short code used in project codes">{categoryCode(c)}</span>
             <span className="flex-1 text-sm font-medium">{c.name}</span>
             <span className="text-xs text-slate-500">{count(c.id)} project{count(c.id) === 1 ? "" : "s"}</span>
-            <IconButton label={`Move ${c.name} up`} disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp className="size-4" /></IconButton>
-            <IconButton label={`Move ${c.name} down`} disabled={i === cats.length - 1} onClick={() => move(i, 1)}><ArrowDown className="size-4" /></IconButton>
             <IconButton label={`Edit ${c.name}`} onClick={() => setEditing(c)}><Pencil className="size-4" /></IconButton>
             <IconButton label={`Delete ${c.name}`} onClick={async () => {
               const n = count(c.id);
