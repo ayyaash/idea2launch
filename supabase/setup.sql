@@ -2808,7 +2808,7 @@ end $$;
 create trigger trials_number before insert or update of trial_no, category_id on public.trials
   for each row execute function public.trial_number();
 
--- ===== 20261203000047_plants.sql =====
+-- ===== 20261203000048_plants.sql =====
 -- Plants (Yash, 2026-12-03): every trial says which plant it is for. Plants are managed in the
 -- Admin panel (Admins and Managers). Each plant can have its own secret, view-only link that shows
 -- that plant's trials and their forms to anyone who has it (no login). Only Admins make the links.
