@@ -120,7 +120,8 @@ function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => void })
 
   const parent = task.parent_id ? store.taskById.get(task.parent_id) : undefined;
   const subtasks = store.tasks.filter((t) => t.parent_id === task.id);
-  const collaborators = store.collaborators.filter((c) => c.task_id === task.id).map((c) => c.user_id);
+  const collabRows = store.collaborators.filter((c) => c.task_id === task.id);
+  const collaborators = collabRows.map((c) => c.user_id);
   const waitingOn = store.dependencies.filter((d) => d.task_id === task.id).map((d) => store.taskById.get(d.depends_on_id)).filter(Boolean) as Task[];
   const blocking = store.dependencies.filter((d) => d.depends_on_id === task.id).map((d) => store.taskById.get(d.task_id)).filter(Boolean) as Task[];
   const pendingTrials = store.blockersOf(task.id).trials;
@@ -231,15 +232,24 @@ function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => void })
           <dd className="max-w-60"><OwnerQuickPick field value={task.owner_id} internName={task.intern_name} projectId={project.id} disabled={!canEdit} onChange={(owner_id, intern_name) => patch({ owner_id, intern_name })} /></dd>
           <dt className="self-start pt-1 text-slate-500">Collaborators</dt>
           <dd className="flex min-h-9 flex-wrap items-center gap-1.5 px-2 py-1">
-            {collaborators.map((id) => (
-              <PersonChip key={id} person={store.profileById.get(id)}
-                onRemove={canEdit ? () => store.mutate(() => supabase.from("task_collaborators").delete().match({ task_id: task.id, user_id: id })) : undefined} />
+            {collabRows.map((c) => (
+              <PersonChip key={c.user_id + "|" + c.intern_name} person={store.profileById.get(c.user_id)} internName={c.intern_name}
+                onRemove={canEdit ? () => store.mutate(() => supabase.from("task_collaborators").delete().match({ task_id: task.id, user_id: c.user_id, intern_name: c.intern_name })) : undefined} />
             ))}
             {canEdit && (
-              <PeoplePicker selected={collaborators} exclude={task.owner_id ? [task.owner_id] : []}
+              <PeoplePicker selected={collaborators} exclude={task.owner_id ? [task.owner_id] : []} selectedInterns={collabRows}
                 onToggle={(id, on) => store.mutate(() => on
                   ? supabase.from("task_collaborators").insert({ task_id: task.id, user_id: id })
-                  : supabase.from("task_collaborators").delete().match({ task_id: task.id, user_id: id }))} />
+                  : supabase.from("task_collaborators").delete().match({ task_id: task.id, user_id: id }))}
+                onToggleIntern={(id, name, on) => store.mutate(async () => {
+                  if (!on) return supabase.from("task_collaborators").delete().match({ task_id: task.id, user_id: id, intern_name: name });
+                  // a login added before names were asked: the named intern replaces it
+                  if (collabRows.some((c) => c.user_id === id && !c.intern_name)) {
+                    const r = await supabase.from("task_collaborators").delete().match({ task_id: task.id, user_id: id, intern_name: "" });
+                    if (r.error) return r;
+                  }
+                  return supabase.from("task_collaborators").insert({ task_id: task.id, user_id: id, intern_name: name });
+                })} />
             )}
             {!canEdit && collaborators.length === 0 && <span className="text-slate-400">None</span>}
           </dd>

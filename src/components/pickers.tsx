@@ -31,12 +31,18 @@ export function PersonSelect({ value, onChange, projectId, disabled, placeholder
 }
 
 /** Multi-select of people in a small popover. */
-export function PeoplePicker({ selected, onToggle, disabled, exclude = [], label = "Add" }: {
+export function PeoplePicker({ selected, onToggle, disabled, exclude = [], label = "Add", selectedInterns = [], onToggleIntern }: {
   selected: string[]; onToggle: (id: string, on: boolean) => void; disabled?: boolean; exclude?: string[]; label?: string;
+  /** Interns already picked on shared Intern logins. */
+  selectedInterns?: { user_id: string; intern_name: string }[];
+  /** When given, picking an Intern login asks which intern it is, and this is called instead of onToggle. */
+  onToggleIntern?: (loginId: string, internName: string, on: boolean) => void;
 }) {
-  const { profiles } = useStore();
+  const { profiles, interns } = useStore();
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
+  // second step when an Intern login is picked: which intern?
+  const [askFor, setAskFor] = useState<Profile | null>(null);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -44,44 +50,91 @@ export function PeoplePicker({ selected, onToggle, disabled, exclude = [], label
     document.addEventListener("mousedown", f);
     return () => document.removeEventListener("mousedown", f);
   }, [open]);
-  const list = profiles.filter((p) => p.is_active && p.role !== "viewer" && !exclude.includes(p.id)
+  const asksIntern = (p: Profile) => !!onToggleIntern && p.role === "intern";
+  // an Intern login stays on the list even when it owns the task: another of its interns may help
+  const list = profiles.filter((p) => p.is_active && p.role !== "viewer" && (asksIntern(p) || !exclude.includes(p.id))
     && (p.full_name + p.username).toLowerCase().includes(q.toLowerCase()));
+  const picked = (loginId: string) => selectedInterns.filter((c) => c.user_id === loginId && c.intern_name).map((c) => c.intern_name);
+  const internChoices = askFor
+    ? [...new Set([...internsOnLogin(interns, askFor.id).map((i) => i.name), ...picked(askFor.id)])]
+      .filter((n) => n.toLowerCase().includes(q.trim().toLowerCase())).sort((a, b) => a.localeCompare(b))
+    : [];
   return (
     <div className="relative inline-block" ref={box}>
-      <button type="button" disabled={disabled} onClick={() => setOpen((o) => !o)}
+      <button type="button" disabled={disabled} onClick={() => { setOpen((o) => !o); setAskFor(null); setQ(""); }}
         className="inline-flex h-7 items-center gap-1 rounded-full border border-dashed border-slate-300 px-2.5 text-xs font-medium text-slate-600 hover:border-brand-400 hover:text-brand-600 disabled:hidden">
         <Plus className="size-3.5" /> {label}
       </button>
       {open && (
         <div className="absolute left-0 z-50 mt-1 w-64 rounded-xl bg-white p-2 shadow-pop ring-1 ring-line">
+          {askFor ? (
+            <div className="space-y-2 p-1">
+              <div className="flex items-center gap-2">
+                <Avatar person={askFor} size={22} />
+                <span className="flex-1 truncate text-sm font-medium text-ink">{askFor.full_name}</span>
+                <InternTag />
+              </div>
+              <p className="text-[13px] font-medium text-slate-600">Which intern?</p>
+              {interns.some((i) => i.active) && (
+                <input autoFocus aria-label="Find an intern" value={q} placeholder="Find an intern" onChange={(e) => setQ(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); setAskFor(null); setQ(""); } }}
+                  className="h-8 w-full rounded-md bg-slate-100 px-2 text-sm text-ink focus:outline-none" />
+              )}
+              <div className="max-h-48 overflow-y-auto">
+                {internChoices.map((n) => {
+                  const on = picked(askFor.id).includes(n);
+                  return (
+                    <button key={n} type="button" onClick={() => onToggleIntern!(askFor.id, n, !on)}
+                      className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-slate-100">
+                      <span className="flex-1 truncate text-ink">{n}</span>
+                      {on && <Check className="size-4 text-brand-600" />}
+                    </button>
+                  );
+                })}
+                {!interns.some((i) => i.active) && <p className="px-1 py-2 text-xs text-slate-500">No interns yet. Add them under My account → My interns.</p>}
+                {interns.some((i) => i.active) && !internChoices.length && <p className="px-1 py-2 text-xs text-slate-500">No intern matches.</p>}
+              </div>
+              <div className="flex justify-end gap-2 pt-1">
+                <button type="button" onClick={() => { setAskFor(null); setQ(""); }} className="rounded-md px-2.5 py-1 text-sm text-slate-600 hover:bg-slate-100">Back</button>
+                <button type="button" onClick={() => setOpen(false)} className="rounded-md bg-brand-600 px-2.5 py-1 text-sm font-medium text-white hover:bg-brand-700">Done</button>
+              </div>
+            </div>
+          ) : (<>
           <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a person"
             className="mb-1 h-8 w-full rounded-md bg-slate-100 px-2 text-sm focus:outline-none" />
           <div className="max-h-60 overflow-y-auto">
             {list.map((p) => {
-              const on = selected.includes(p.id);
+              const ask = asksIntern(p);
+              const names = ask ? picked(p.id) : [];
+              const on = ask ? names.length > 0 : selected.includes(p.id);
               return (
-                <button key={p.id} type="button" onClick={() => onToggle(p.id, !on)}
+                <button key={p.id} type="button" onClick={() => { if (ask) { setAskFor(p); setQ(""); } else onToggle(p.id, !on); }}
                   className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-slate-50">
-                  <Avatar person={p} size={22} /><span className="flex-1 truncate">{p.full_name}</span>
-                  {on && <Check className="size-4 text-brand-600" />}
+                  <Avatar person={p} size={22} />
+                  <span className="min-w-0 flex-1 truncate">{p.full_name}{names.length > 0 && <span className="text-xs text-slate-500"> · {names.join(", ")}</span>}</span>
+                  {ask ? <ChevronDown className="size-4 -rotate-90 text-slate-400" /> : on && <Check className="size-4 text-brand-600" />}
                 </button>
               );
             })}
             {list.length === 0 && <p className="px-2 py-2 text-xs text-slate-500">Nobody found</p>}
           </div>
+          </>)}
         </div>
       )}
     </div>
   );
 }
 
-export function PersonChip({ person, onRemove }: { person?: Profile; onRemove?: () => void }) {
+export function PersonChip({ person, internName, onRemove }: { person?: Profile; internName?: string; onRemove?: () => void }) {
   if (!person) return null;
+  const label = internName || person.full_name;
   return (
-    <span className="inline-flex h-7 items-center gap-1.5 rounded-full bg-slate-100 pr-2 pl-0.5 text-xs font-medium text-slate-700">
-      <Avatar person={person} size={24} /> {person.full_name}
+    <span title={internName ? `${internName} (${person.full_name})` : undefined}
+      className="inline-flex h-7 items-center gap-1.5 rounded-full bg-slate-100 pr-2 pl-0.5 text-xs font-medium text-slate-700">
+      <Avatar person={person} size={24} /> {label}
+      {person.role === "intern" && <InternTag />}
       {onRemove && (
-        <button type="button" aria-label={`Remove ${person.full_name}`} onClick={onRemove} className={cx("ml-0.5 text-slate-400 hover:text-red-600")}>×</button>
+        <button type="button" aria-label={`Remove ${label}`} onClick={onRemove} className={cx("ml-0.5 text-slate-400 hover:text-red-600")}>×</button>
       )}
     </span>
   );

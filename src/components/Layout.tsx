@@ -43,7 +43,7 @@ export function Layout() {
     { to: "/trials", label: "R&D Trials", icon: FlaskConical },
     { to: "/events", label: "R&D Events", icon: CalendarDays },
     ...(me?.role === "admin" ? [{ to: "/admin", label: "Admin panel", icon: Settings }]
-      : me?.role === "manager" ? [{ to: "/admin", label: "Categories", icon: Tags }] : []),
+      : me?.role === "manager" ? [{ to: "/admin", label: "Categories & plants", icon: Tags }] : []),
   ];
 
   return (

@@ -3,32 +3,34 @@ import { format } from "date-fns";
 import { ChevronRight, FlaskConical, Lock, Paperclip, PenLine, Search, X } from "lucide-react";
 import { visitorClient } from "../lib/supabase";
 import { formTitle, type TrialBundle } from "../lib/trialForms";
-import { TRIAL_RESULT_LABEL, TRIAL_RESULT_STYLE } from "../lib/trials";
-import type { Trial, TrialResult } from "../lib/types";
+import { TRIAL_RESULT_LABEL, TRIAL_RESULT_STYLE, TRIAL_STATUS_LABEL, TRIAL_STATUS_STYLE } from "../lib/trials";
+import type { Trial, TrialResult, TrialStatus } from "../lib/types";
 import { PrintButton, SheetCtx, SheetFrame, TrialPaper, formWithDefaults } from "../components/TrialSheet";
 import { FormFiles, PrintFiles, useSignedUrls } from "../components/FormFiles";
 import { IconButton, Input, Spinner, cx } from "../components/ui";
 
 interface Row {
   id: string; trial_no: string; mould: string; purpose: string; request_date: string; planned_date: string | null; actual_date: string | null;
-  result: TrialResult; is_mpt: boolean; form_type: Trial["form_type"]; owner_name: string;
+  status?: TrialStatus; result: TrialResult; is_mpt: boolean; form_type: Trial["form_type"]; owner_name: string;
   project: { code: string; name: string } | null; signed: number; files: number;
 }
 
 const when = (r: Row) => r.actual_date ?? r.planned_date ?? r.request_date;
 
-/** The share link (no login): completed trials and their forms, read only. */
-export default function SharedTrials({ token }: { token: string }) {
+/** The share links (no login), read only: completed trials and their forms, or (plant) every trial of one plant. */
+export default function SharedTrials({ token, plant }: { token: string; plant?: boolean }) {
   const db = visitorClient();
   const [rows, setRows] = useState<Row[] | null | false>(null);
+  const [plantName, setPlantName] = useState("");
   const [q, setQ] = useState("");
   const [open, setOpen] = useState<string | null>(() => new URLSearchParams(window.location.search).get("trial"));
 
   useEffect(() => {
-    db.rpc("shared_trials", { p_token: token }).then(({ data, error }) => {
+    db.rpc(plant ? "shared_plant_trials" : "shared_trials", { p_token: token }).then(({ data, error }) => {
       setRows(error || !data ? false : ((data as { trials: Row[] }).trials ?? []));
+      if (data) setPlantName((data as { plant?: { name?: string } }).plant?.name ?? "");
     });
-  }, [db, token]);
+  }, [db, token, plant]);
 
   const show = (id: string | null) => {
     setOpen(id);
@@ -62,8 +64,8 @@ export default function SharedTrials({ token }: { token: string }) {
         <div className="mx-auto flex max-w-5xl items-center gap-3 px-4 py-3">
           <span className="rounded-md bg-[#fff] px-2 py-1"><img src="/atlas-axillia.png" alt="Atlas Axillia" className="h-7 w-auto" /></span>
           <div className="min-w-0 flex-1">
-            <h1 className="text-base font-semibold text-ink">Completed R&amp;D trials</h1>
-            <p className="text-xs text-slate-500">Read only. Open a trial to see its form, signatures and attachments.</p>
+            <h1 className="text-base font-semibold text-ink">{plant ? `R&D trials · ${plantName}` : "Completed R&D trials"}</h1>
+            <p className="text-xs text-slate-500">Read only. {plant ? "Every trial for this plant. " : ""}Open a trial to see its form, signatures and attachments.</p>
           </div>
         </div>
       </header>
@@ -73,7 +75,7 @@ export default function SharedTrials({ token }: { token: string }) {
           <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search trials" className="pl-9" aria-label="Search trials" />
         </div>
         {!list.length ? (
-          <p className="rounded-xl bg-white p-6 text-center text-sm text-slate-500 ring-1 ring-line">{rows.length ? "No trials match." : "No completed trials yet."}</p>
+          <p className="rounded-xl bg-white p-6 text-center text-sm text-slate-500 ring-1 ring-line">{rows.length ? "No trials match." : plant ? "No trials for this plant yet." : "No completed trials yet."}</p>
         ) : (
           <ul className="divide-y divide-line-soft overflow-hidden rounded-xl bg-white ring-1 ring-line">
             {list.map((r) => (
@@ -89,6 +91,7 @@ export default function SharedTrials({ token }: { token: string }) {
                   </div>
                   {r.signed > 0 && <span className="hidden items-center gap-1 text-xs text-slate-500 sm:flex" title="Signatures"><PenLine className="size-3.5" />{r.signed}</span>}
                   {r.files > 0 && <span className="hidden items-center gap-1 text-xs text-slate-500 sm:flex" title="Attachments"><Paperclip className="size-3.5" />{r.files}</span>}
+                  {r.status && r.status !== "done" && <span className={cx("shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1", TRIAL_STATUS_STYLE[r.status])}>{TRIAL_STATUS_LABEL[r.status]}</span>}
                   {r.result && <span className={cx("shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold", TRIAL_RESULT_STYLE[r.result])}>{TRIAL_RESULT_LABEL[r.result]}</span>}
                   <ChevronRight className="size-4 shrink-0 text-slate-400" />
                 </button>
@@ -97,18 +100,18 @@ export default function SharedTrials({ token }: { token: string }) {
           </ul>
         )}
       </main>
-      {open && <SharedForm token={token} id={open} onClose={() => show(null)} />}
+      {open && <SharedForm token={token} plant={plant} id={open} onClose={() => show(null)} />}
     </div>
   );
 }
 
-function SharedForm({ token, id, onClose }: { token: string; id: string; onClose: () => void }) {
+function SharedForm({ token, plant, id, onClose }: { token: string; plant?: boolean; id: string; onClose: () => void }) {
   const db = visitorClient();
   const [b, setB] = useState<TrialBundle | null | false>(null);
   const load = useCallback(async () => {
-    const { data, error } = await db.rpc("shared_trial", { p_token: token, p_trial: id });
+    const { data, error } = await db.rpc(plant ? "shared_plant_trial" : "shared_trial", { p_token: token, p_trial: id });
     setB(error || !data ? false : (data as TrialBundle));
-  }, [db, token, id]);
+  }, [db, token, id, plant]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -116,7 +119,7 @@ function SharedForm({ token, id, onClose }: { token: string; id: string; onClose
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  const d = useMemo(() => (b ? formWithDefaults(b.trial, b.owner_name, b.project) : {}), [b]);
+  const d = useMemo(() => (b ? formWithDefaults(b.trial, b.owner_name, b.project, b.plant) : {}), [b]);
   const urls = useSignedUrls(db, b ? [...(d.photos ?? []).map((p) => p.path), ...b.files.map((f) => f.path)] : []);
   const noop = () => {};
   const close = <IconButton label="Close" onClick={onClose}><X className="size-5" /></IconButton>;

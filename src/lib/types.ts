@@ -43,6 +43,14 @@ export interface Category {
   short_code: string;
 }
 
+/** A plant a trial is for (INM/BLO, ASS…). Managed in the Admin panel. */
+export interface Plant {
+  id: string;
+  name: string;
+  description: string;
+  sort_order: number;
+}
+
 export interface Project {
   id: string;
   code: string;
@@ -105,6 +113,8 @@ export interface TimeEntry {
 export interface Collaborator {
   task_id: string;
   user_id: string;
+  /** Which intern, when user_id is a shared Intern login ("" otherwise). */
+  intern_name: string;
 }
 
 export interface Dependency {
@@ -165,6 +175,8 @@ export interface Trial {
   trial_no: string;
   /** The trial's category (its letters start the trial number). */
   category_id: string | null;
+  /** The plant the trial is for (each plant can have its own view-only link). */
+  plant_id: string | null;
   request_date: string;
   planned_date: string | null;
   actual_date: string | null;

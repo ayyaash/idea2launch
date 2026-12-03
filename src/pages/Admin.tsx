@@ -12,8 +12,10 @@ import { ROLES, ROLE_HELP, ROLE_LABEL, SWATCHES, fmtDate } from "../lib/format";
 import type { Category, Profile, Role } from "../lib/types";
 import { Avatar, Button, Card, ColorPicker, Field, IconButton, Input, Modal, PageHeader, Select, Spinner, Tabs, cx, useConfirm } from "../components/ui";
 import { useToast } from "../components/Toast";
+import { PlantsAdmin } from "../components/PlantsAdmin";
+import { Factory } from "lucide-react";
 
-type Tab = "people" | "categories" | "settings" | "roles";
+type Tab = "people" | "categories" | "plants" | "settings" | "roles";
 
 async function callAdmin(body: Record<string, unknown>): Promise<{ ok?: boolean; error?: string; id?: string }> {
   const { data, error } = await supabase.functions.invoke("admin-users", { body });
@@ -38,21 +40,24 @@ export default function Admin() {
   const { me } = useAuth();
   const [params, setParams] = useSearchParams();
   const admin = me?.role === "admin";
-  const tab: Tab = admin ? ((params.get("tab") as Tab) || "people") : "categories";
+  const asked = params.get("tab") as Tab | null;
+  const tab: Tab = admin ? (asked || "people") : asked === "plants" ? "plants" : "categories";
   if (!store.ready) return <Spinner />;
   const tabs: { id: Tab; label: string; icon: React.ReactNode }[] = admin ? [
     { id: "people", label: "People", icon: <Users className="size-4" /> },
     { id: "categories", label: "Categories", icon: <Tags className="size-4" /> },
+    { id: "plants", label: "Plants", icon: <Factory className="size-4" /> },
     { id: "settings", label: "Settings", icon: <SlidersHorizontal className="size-4" /> },
     { id: "roles", label: "Roles & access", icon: <ShieldCheck className="size-4" /> },
-  ] : [{ id: "categories", label: "Categories", icon: <Tags className="size-4" /> }];
+  ] : [{ id: "categories", label: "Categories", icon: <Tags className="size-4" /> }, { id: "plants", label: "Plants", icon: <Factory className="size-4" /> }];
   return (
     <div className="mx-auto max-w-[1400px]">
-      <PageHeader icon={admin ? <Settings /> : <Tags />} title={admin ? "Admin panel" : "Categories"} subtitle={admin ? "Manage people, categories and app settings." : "Managers can add and edit project categories."} />
+      <PageHeader icon={admin ? <Settings /> : <Tags />} title={admin ? "Admin panel" : "Categories & plants"} subtitle={admin ? "Manage people, categories, plants and app settings." : "Managers can add and edit project categories and trial plants."} />
       <Tabs value={tab} onChange={(t) => setParams({ tab: t }, { replace: true })} tabs={tabs} />
       <div className="mt-5">
         {tab === "people" && <PeopleAdmin />}
         {tab === "categories" && <CategoriesAdmin />}
+        {tab === "plants" && <PlantsAdmin />}
         {tab === "settings" && <SettingsAdmin />}
         {tab === "roles" && <RolesHelp />}
       </div>

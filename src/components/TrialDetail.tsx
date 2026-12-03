@@ -218,6 +218,8 @@ export function TrialDetail({ trialId: startId, onClose, onChanged, month, mould
             {owner ? <><Avatar person={owner} size={22} /><span className="truncate">{trial.intern_name ? `${trial.intern_name} (${owner.full_name})` : owner.full_name}</span></>
               : <span className="text-slate-400">No one yet</span>}
           </dd>
+          <dt>Plant</dt>
+          <dd className="text-slate-800">{trial.plant_id && store.plantById.get(trial.plant_id) ? store.plantById.get(trial.plant_id)!.name : <span className="text-slate-400">Not set</span>}</dd>
           <dt>Requested</dt>
           <dd className="text-slate-800">{fmtDate(trial.request_date)}</dd>
           <dt>Planned</dt>

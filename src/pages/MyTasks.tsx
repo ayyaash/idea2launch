@@ -19,13 +19,15 @@ export default function MyTasks() {
   const current = useCurrentIntern();
   const [intern, setIntern] = useState(current?.name ?? "");
   const internNames = useMemo(() => me?.role === "intern"
-    ? [...new Set([...(current ? [current.name] : []), ...store.tasks.filter((t) => t.owner_id === me.id && t.intern_name).map((t) => t.intern_name)])].sort()
-    : [], [store.tasks, me, current]);
+    ? [...new Set([...(current ? [current.name] : []), ...store.tasks.filter((t) => t.owner_id === me.id && t.intern_name).map((t) => t.intern_name),
+        ...store.collaborators.filter((c) => c.user_id === me.id && c.intern_name).map((c) => c.intern_name)])].sort()
+    : [], [store.tasks, store.collaborators, me, current]);
 
   const groups = useMemo(() => {
     if (!me) return [];
-    const collabIds = new Set(store.collaborators.filter((c) => c.user_id === me.id).map((c) => c.task_id));
-    const mine = store.tasks.filter((t) => (scope === "owner" ? t.owner_id === me.id : collabIds.has(t.id)) && (!intern || t.intern_name === intern));
+    // on a shared Intern login, collaborations count for the intern named on them
+    const collabIds = new Set(store.collaborators.filter((c) => c.user_id === me.id && (!intern || c.intern_name === intern)).map((c) => c.task_id));
+    const mine = store.tasks.filter((t) => scope === "owner" ? t.owner_id === me.id && (!intern || t.intern_name === intern) : collabIds.has(t.id));
     const t0 = isoToday();
     const week = isoDay(addDays(today(), 7));
     const recent = isoDay(addDays(today(), -14));

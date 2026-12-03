@@ -50,6 +50,7 @@ export function TrialForm({ trial, addTrial, month, moulds, internNames = [], pr
     purpose: trial?.purpose ?? "",
     project_id: trial?.project_id ?? projectId ?? "",
     category_id: trial?.category_id ?? (projectId ? store.projectById.get(projectId)?.category_id ?? "" : ""),
+    plant_id: trial?.plant_id ?? "",
     owner_id: trial?.owner_id ?? (me && canContribute(me) ? me.id : ""),
     intern_name: trial?.intern_name ?? "",
     status: trial?.status ?? ("planned" as TrialStatus),
@@ -99,6 +100,7 @@ export function TrialForm({ trial, addTrial, month, moulds, internNames = [], pr
     if (d.planned_date && d.planned_date < d.request_date) { setErr("The planned date can't be before the request date."); return; }
     if (d.actual_date && !d.planned_date) { setErr("Add the planned date before the actual date."); return; }
     if (!d.category_id) { setErr("Choose the category. Its letters start the trial number."); return; }
+    if (!d.plant_id && store.plants.length && (!trial || !trial.parent_id)) { setErr("Choose the plant this trial is for."); return; }
     if (!d.mould.trim()) { setErr("The product is required."); return; }
     if (!d.purpose.trim()) { setErr("The trial purpose is required."); return; }
     if (ownerIsIntern && !d.intern_name.trim()) { setErr("Which intern is this for? Pick the intern."); return; }
@@ -114,7 +116,7 @@ export function TrialForm({ trial, addTrial, month, moulds, internNames = [], pr
     try {
       const row = {
         request_date: d.request_date, planned_date: d.planned_date || null, actual_date: d.actual_date || null, mould: d.mould.trim(), purpose: d.purpose.trim(),
-        project_id: d.project_id || null, category_id: d.category_id || null, owner_id: d.owner_id || null, intern_name: ownerIsIntern ? d.intern_name.trim().replace(/\s+/g, " ") : "", status: d.status,
+        project_id: d.project_id || null, category_id: d.category_id || null, plant_id: d.plant_id || null, owner_id: d.owner_id || null, intern_name: ownerIsIntern ? d.intern_name.trim().replace(/\s+/g, " ") : "", status: d.status,
         is_mpt: d.is_mpt, form_type: d.is_mpt ? "" : d.form_type,
       };
       const r = trial
@@ -124,15 +126,15 @@ export function TrialForm({ trial, addTrial, month, moulds, internNames = [], pr
       if (!r.data?.length) throw new Error("You don't have permission to change this trial.");
       const id = r.data[0].id as string;
       // the trials inside an MPT share its project, person responsible and request date
-      if (trial?.is_mpt && savedKids.length && (trial.project_id !== row.project_id || trial.category_id !== row.category_id)) {
-        await supabase.from("trials").update({ project_id: row.project_id, category_id: row.category_id }).eq("parent_id", id);
+      if (trial?.is_mpt && savedKids.length && (trial.project_id !== row.project_id || trial.category_id !== row.category_id || (trial.plant_id ?? null) !== row.plant_id)) {
+        await supabase.from("trials").update({ project_id: row.project_id, category_id: row.category_id, plant_id: row.plant_id }).eq("parent_id", id);
       }
       if (added.length) {
         const k = await supabase.from("trials").insert(added.map((k) => ({
           parent_id: id, is_mpt: false, form_type: k.form_type, status: "planned" as TrialStatus,
           mould: k.mould.trim() || row.mould, purpose: k.purpose.trim() || row.purpose,
           request_date: row.request_date, planned_date: k.planned_date || row.planned_date, actual_date: null,
-          project_id: row.project_id, category_id: row.category_id, owner_id: row.owner_id, intern_name: row.intern_name,
+          project_id: row.project_id, category_id: row.category_id, plant_id: row.plant_id, owner_id: row.owner_id, intern_name: row.intern_name,
         })));
         if (k.error) {
           // the MPT itself is saved: keep the form open on it so the trials can be added again
@@ -196,7 +198,14 @@ export function TrialForm({ trial, addTrial, month, moulds, internNames = [], pr
               {store.categories.map((c) => <option key={c.id} value={c.id}>{categoryCode(c)} · {c.name}</option>)}
             </Select>
           </Field>
-          <Field label="Project (optional)">
+          <Field label="Plant" hint={trial?.parent_id ? "The MPT's plant" : !store.plants.length ? "Add plants in the Admin panel" : undefined}>
+            <Select required={!!store.plants.length} value={d.plant_id} onChange={(e) => set("plant_id", e.target.value)} disabled={!!trial?.parent_id || !store.plants.length}
+              title={trial?.parent_id ? "A trial inside an MPT has the MPT's plant" : undefined}>
+              <option value="" disabled={!trial}>{trial && !d.plant_id ? "No plant" : "Choose the plant…"}</option>
+              {store.plants.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </Select>
+          </Field>
+          <Field label="Project (optional)" className="sm:col-span-2">
             <ProjectSearchSelect value={d.project_id} onChange={(v) => set("project_id", v)} disabled={!editable} />
           </Field>
         </div>
@@ -228,7 +237,7 @@ export function TrialForm({ trial, addTrial, month, moulds, internNames = [], pr
             <div className="flex items-center gap-2">
               <span className="flex-1 text-[13px] font-medium text-slate-600">Trials in this MPT{kids.length ? ` · ${kids.length}` : ""}</span>
             </div>
-            <p className="mt-0.5 text-xs text-slate-500">Each one is a full trial with its own number, form and signatures. They take this MPT's category, project, person responsible and request date.</p>
+            <p className="mt-0.5 text-xs text-slate-500">Each one is a full trial with its own number, form and signatures. They take this MPT's category, plant, project, person responsible and request date.</p>
             {kids.length > 0 && (
               <ul className="mt-2 space-y-2">
                 {kids.map((k, i) => k.id ? (
