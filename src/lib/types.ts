@@ -113,6 +113,8 @@ export interface TimeEntry {
 export interface Collaborator {
   task_id: string;
   user_id: string;
+  /** Which intern, when user_id is a shared Intern login ("" otherwise). */
+  intern_name: string;
 }
 
 export interface Dependency {

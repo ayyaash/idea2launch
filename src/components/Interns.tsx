@@ -86,7 +86,10 @@ export function MyInterns() {
   const loginPick = login || (logins.length === 1 ? logins[0].id : "");
   if (!me || !canContribute(me)) return null;
   const taken = (n: string, except?: string) => store.interns.find((i) => i.id !== except && i.name.toLowerCase() === n.toLowerCase());
-  const openTasks = (i: Intern) => store.tasks.filter((t) => t.intern_name === i.name && t.status !== "done").length;
+  const openTasks = (i: Intern) => {
+    const collab = new Set(store.collaborators.filter((c) => c.intern_name === i.name).map((c) => c.task_id));
+    return store.tasks.filter((t) => (t.intern_name === i.name || collab.has(t.id)) && t.status !== "done").length;
+  };
 
   async function add() {
     const n = cleanName(name);
