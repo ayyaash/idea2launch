@@ -16,6 +16,7 @@ const MyTasks = lazy(() => import("./pages/MyTasks"));
 const Todos = lazy(() => import("./pages/Todos"));
 const Workload = lazy(() => import("./pages/Workload"));
 const Trials = lazy(() => import("./pages/Trials"));
+const Payments = lazy(() => import("./pages/Payments"));
 const Events = lazy(() => import("./pages/Events"));
 const Admin = lazy(() => import("./pages/Admin"));
 const Account = lazy(() => import("./pages/Account"));
@@ -49,6 +50,7 @@ function Gate() {
             <Route path="todos" element={<Todos />} />
             <Route path="workload" element={<Workload />} />
             <Route path="trials" element={<Trials />} />
+            <Route path="payments" element={me.role === "intern" ? <Navigate to="/" replace /> : <Payments />} />
             <Route path="events" element={<Events />} />
             <Route path="birthdays" element={<Navigate to="/events" replace />} />
             <Route path="admin" element={me.role === "admin" || me.role === "manager" ? <Admin /> : <Navigate to="/" replace />} />

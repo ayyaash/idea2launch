@@ -231,3 +231,35 @@ export interface TaskTrial {
   kind: "predecessor" | "subtask";
   trial: Trial;
 }
+
+export type PrCategory = "local" | "capex" | "import";
+export type PrStatus = "pending" | "done" | "cancelled";
+/** One asset line of a purchase request. */
+export interface PrItem { description: string; old_asset: string; new_asset: string; order_no: string }
+/** An R&D purchase request (Payment tracking). */
+export interface PurchaseRequest {
+  id: string;
+  /** 1, 2, 3… within the financial year. */
+  seq: number;
+  /** Year the financial year starts (2026 = 2026/27). */
+  fy: number;
+  /** yyyy-MM-01 */
+  month: string;
+  category: PrCategory;
+  responsible_id: string | null;
+  cost_center: string;
+  gl: string;
+  usd_amount: number | null;
+  pr_value: number | null;
+  pr_date: string | null;
+  pr_no: string;
+  pr_status: PrStatus;
+  po_no: string;
+  grn_status: PrStatus | "";
+  items: PrItem[];
+  notes: string;
+  project_id: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
