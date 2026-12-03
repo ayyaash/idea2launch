@@ -252,20 +252,8 @@ export default function Dashboard() {
           )}
         </Card>
 
-        {/* right column */}
+        {/* right column: project summary first, then task lists */}
         <div className="space-y-5">
-          <Card>
-            <div className="flex items-center gap-1 border-b border-line-soft p-1.5">
-              {(["overdue", "week"] as const).map((m) => (
-                <button key={m} onClick={() => setListMode(m)} aria-pressed={listMode === m}
-                  className={cx("flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-[13px] font-medium", listMode === m ? "bg-slate-100 text-ink" : "text-slate-500 hover:bg-slate-50 hover:text-ink")}>
-                  {m === "overdue" ? <AlertTriangle className="size-4" /> : <CalendarClock className="size-4" />}{m === "overdue" ? `Overdue · ${kpis.overdue.length}` : `Due this week · ${kpis.dueWeek.length}`}
-                </button>
-              ))}
-            </div>
-            <MiniTaskList tasks={listMode === "overdue" ? kpis.overdue : kpis.dueWeek} empty={listMode === "overdue" ? "Nothing overdue" : "Nothing else due this week"} />
-          </Card>
-
           <Card className="p-4">
             <h3 className="mb-3 flex items-center gap-2 text-[15px] font-semibold"><PieChart className="size-[18px] text-slate-400" aria-hidden />Projects by status</h3>
             <div className="mb-3 flex h-2 gap-0.5 overflow-hidden rounded-full bg-slate-100">
@@ -283,6 +271,18 @@ export default function Dashboard() {
                 </li>
               ))}
             </ul>
+          </Card>
+
+          <Card>
+            <div className="flex items-center gap-1 border-b border-line-soft p-1.5">
+              {(["overdue", "week"] as const).map((m) => (
+                <button key={m} onClick={() => setListMode(m)} aria-pressed={listMode === m}
+                  className={cx("flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-[13px] font-medium", listMode === m ? "bg-slate-100 text-ink" : "text-slate-500 hover:bg-slate-50 hover:text-ink")}>
+                  {m === "overdue" ? <AlertTriangle className="size-4" /> : <CalendarClock className="size-4" />}{m === "overdue" ? `Overdue · ${kpis.overdue.length}` : `Due this week · ${kpis.dueWeek.length}`}
+                </button>
+              ))}
+            </div>
+            <MiniTaskList tasks={listMode === "overdue" ? kpis.overdue : kpis.dueWeek} empty={listMode === "overdue" ? "Nothing overdue" : "Nothing else due this week"} />
           </Card>
 
           <Card>
