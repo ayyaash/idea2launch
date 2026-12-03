@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { addDays } from "date-fns";
-import { ChevronLeft, ChevronRight, ChevronDown, FolderKanban, Download, Plus, Filter, LayoutDashboard, AlertTriangle, CalendarClock, CheckCircle2, CalendarRange, PieChart, CalendarDays } from "lucide-react";
+import { ChevronLeft, ChevronRight, ChevronDown, FolderKanban, Download, Plus, Filter, LayoutDashboard, AlertTriangle, CalendarClock, CheckCircle2, CalendarRange, CalendarDays, Lightbulb, PauseCircle } from "lucide-react";
 import { useStore } from "../lib/store";
 import { useAuth } from "../lib/auth";
 import { PROJECT_STATUSES, PROJECT_STATUS_BAR, PROJECT_STATUS_LABEL, PROJECT_STATUS_STYLE, fmtShort, isoDay } from "../lib/format";
-import { inYear, isOverdue, isoToday, monthRange, progressOf, today, weekRange, timelineWindow, scrollWindow, windowBar, type Window } from "../lib/metrics";
+import { inYear, isOverdue, isoToday, progressOf, today, weekRange, timelineWindow, scrollWindow, windowBar, type Window } from "../lib/metrics";
 import { canCreateProject } from "../lib/perms";
 import { PendingApprovals } from "../components/Approval";
 import { exportToExcel } from "../lib/excel";
@@ -43,26 +43,24 @@ export default function Dashboard() {
   const headerRef = useRef<HTMLDivElement>(null);
   const changeYear = (y: number) => setYear(y);
 
-  const yearProjects = useMemo(() => store.projects
+  // every filter except status, so the status cards keep their counts while one of them is picked
+  const baseProjects = useMemo(() => store.projects
     .filter((p) => p.approval !== "pending" && p.approval !== "rejected")
     .filter((p) => inYear(p, year))
     .filter((p) => !category || (category === "none" ? !p.category_id : p.category_id === category))
-    .filter((p) => !status || p.status === status)
     .filter((p) => !lead || p.lead_id === lead)
     .sort((a, b) => (a.start_date ?? "").localeCompare(b.start_date ?? "") || a.code.localeCompare(b.code)),
-  [store.projects, year, category, status, lead]);
+  [store.projects, year, category, lead]);
+  const yearProjects = useMemo(() => baseProjects.filter((p) => !status || p.status === status), [baseProjects, status]);
 
   const kpis = useMemo(() => {
     const ids = new Set(yearProjects.map((p) => p.id));
     const tasks = store.tasks.filter((t) => ids.has(t.project_id));
     const wk = weekRange(today(), store.settings.week_starts_on);
-    const mo = monthRange(today());
     const ws = isoDay(wk.start), we = isoDay(wk.end);
     return {
-      active: yearProjects.filter((p) => p.status === "active").length,
       overdue: tasks.filter(isOverdue),
       dueWeek: tasks.filter((t) => t.status !== "done" && t.due_date && t.due_date >= isoToday() && t.due_date >= ws && t.due_date <= we),
-      doneMonth: tasks.filter((t) => t.completed_at && new Date(t.completed_at) >= mo.start && new Date(t.completed_at) <= mo.end),
     };
   }, [yearProjects, store.tasks, store.settings.week_starts_on]);
 
@@ -132,7 +130,8 @@ export default function Dashboard() {
 
   const now = new Date();
   const todayPos = now >= win.start && now < win.end ? (now.getTime() - win.start.getTime()) / (win.end.getTime() - win.start.getTime()) : null;
-  const statusCounts = PROJECT_STATUSES.map((s) => ({ s, n: yearProjects.filter((p) => p.status === s).length }));
+  const countOf = (s: ProjectStatus) => baseProjects.filter((p) => p.status === s).length;
+  const pickStatus = (s: ProjectStatus) => setStatus(status === s ? "" : s);
   const leads = store.profiles.filter((p) => store.projects.some((x) => x.lead_id === p.id));
   const upcoming = store.tasks
     .filter((t) => t.status !== "done" && t.due_date && t.due_date >= isoToday() && t.due_date <= isoDay(addDays(today(), 14)))
@@ -183,10 +182,10 @@ export default function Dashboard() {
 
       {/* KPIs */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
-        <Kpi icon={<FolderKanban />} tone="green" label="Active projects" note={`of ${yearProjects.length} in ${year}`} value={kpis.active} onClick={() => setStatus(status === "active" ? "" : "active")} />
-        <Kpi icon={<AlertTriangle />} tone="red" alertable label="Overdue tasks" note="past their due date" value={kpis.overdue.length} onClick={() => setListMode("overdue")} active={listMode === "overdue"} />
-        <Kpi icon={<CalendarClock />} tone="amber" label="Due this week" note="still open" value={kpis.dueWeek.length} onClick={() => setListMode("week")} active={listMode === "week"} />
-        <Kpi icon={<CheckCircle2 />} tone="indigo" label="Done this month" note={`in ${MONTHS[now.getMonth()]}`} value={kpis.doneMonth.length} />
+        <Kpi icon={<FolderKanban />} tone="green" label="Active projects" note={`of ${baseProjects.length} in ${year}`} value={countOf("active")} onClick={() => pickStatus("active")} active={status === "active"} />
+        <Kpi icon={<Lightbulb />} tone="sky" label="Planning" note="not started yet" value={countOf("planning")} onClick={() => pickStatus("planning")} active={status === "planning"} />
+        <Kpi icon={<PauseCircle />} tone="amber" label="On hold" note="paused for now" value={countOf("on_hold")} onClick={() => pickStatus("on_hold")} active={status === "on_hold"} />
+        <Kpi icon={<CheckCircle2 />} tone="indigo" label="Completed" note={`in ${year}`} value={countOf("completed")} onClick={() => pickStatus("completed")} active={status === "completed"} />
       </div>
 
       <div className="mt-5 grid grid-cols-[minmax(0,1fr)] gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
@@ -252,27 +251,8 @@ export default function Dashboard() {
           )}
         </Card>
 
-        {/* right column: project summary first, then task lists */}
+        {/* right column */}
         <div className="space-y-5">
-          <Card className="p-4">
-            <h3 className="mb-3 flex items-center gap-2 text-[15px] font-semibold"><PieChart className="size-[18px] text-slate-400" aria-hidden />Projects by status</h3>
-            <div className="mb-3 flex h-2 gap-0.5 overflow-hidden rounded-full bg-slate-100">
-              {statusCounts.filter((x) => x.n).map(({ s, n }) => (
-                <div key={s} style={{ width: `${(n / Math.max(1, yearProjects.length)) * 100}%`, background: PROJECT_STATUS_BAR[s] }} title={`${PROJECT_STATUS_LABEL[s]}: ${n}`} />
-              ))}
-            </div>
-            <ul className="space-y-1.5">
-              {statusCounts.map(({ s, n }) => (
-                <li key={s}>
-                  <button onClick={() => setStatus(status === s ? "" : s)} className="flex w-full items-center justify-between rounded-md px-1 py-0.5 text-[13px] text-slate-700 hover:bg-slate-50 hover:text-ink">
-                    <span className="flex items-center gap-2"><span className="size-2.5 rounded-sm" style={{ background: PROJECT_STATUS_BAR[s] }} />{PROJECT_STATUS_LABEL[s]}</span>
-                    <span className="font-medium tabular-nums">{n}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </Card>
-
           <Card>
             <div className="flex items-center gap-1 border-b border-line-soft p-1.5">
               {(["overdue", "week"] as const).map((m) => (
@@ -297,7 +277,7 @@ export default function Dashboard() {
   );
 }
 
-const KPI_TONE = { green: "bg-emerald-50 text-emerald-600", red: "bg-red-50 text-red-600", amber: "bg-amber-50 text-amber-600", indigo: "bg-indigo-50 text-indigo-600" };
+const KPI_TONE = { green: "bg-emerald-50 text-emerald-600", red: "bg-red-50 text-red-600", amber: "bg-amber-50 text-amber-600", indigo: "bg-indigo-50 text-indigo-600", sky: "bg-sky-50 text-sky-600" };
 function Kpi({ icon, tone, label, note, value, alertable, onClick, active }: { icon: React.ReactNode; tone: keyof typeof KPI_TONE; label: string; note: string; value: number; alertable?: boolean; onClick?: () => void; active?: boolean }) {
   const alert = alertable && value > 0;
   return (
