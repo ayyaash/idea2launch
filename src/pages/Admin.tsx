@@ -289,8 +289,8 @@ function CategoriesAdmin() {
     const r = await store.mutate(() => supabase.from("categories").insert({ name: name.trim(), color, sort_order: sort, short_code: code }), { success: "Category added" });
     if (r) { setName(""); setShort(""); }
   }
-  /** Drag a row by its grip to change the order (mouse or touch). */
-  const [drag, setDrag] = useState<{ id: string; overId: string | null; before: boolean } | null>(null);
+  /** Drag a row to change the order (mouse, or the grip on a phone). The row follows the pointer and the others slide out of its way. */
+  const [drag, setDrag] = useState<{ id: string; from: number; to: number; dy: number; h: number } | null>(null);
   const [order, setOrder] = useState<string[] | null>(null);
   const shown = order ? order.map((id) => cats.find((c) => c.id === id)).filter((c): c is Category => !!c) : cats;
   function startDrag(e: React.PointerEvent, id: string) {
@@ -299,26 +299,32 @@ function CategoriesAdmin() {
     // on a phone only the grip drags, so the list still scrolls
     if (e.pointerType !== "mouse" && !(e.target as HTMLElement).closest("[data-grip]")) return;
     e.preventDefault();
+    const rects = cats.map((c) => document.querySelector(`[data-cat-id="${c.id}"]`)!.getBoundingClientRect());
+    const from = cats.findIndex((c) => c.id === id);
+    if (from < 0) return;
+    const h = rects[from].height;
+    const top = rects[0].top, bottom = rects[rects.length - 1].bottom;
+    const startY = e.clientY;
     document.body.classList.add("cursor-grabbing", "select-none");
-    let cur: { id: string; overId: string | null; before: boolean } = { id, overId: null, before: true };
+    let cur = { id, from, to: from, dy: 0, h };
     setDrag(cur);
     const onMove = (ev: PointerEvent) => {
-      const row = (document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null)?.closest<HTMLElement>("[data-cat-id]");
-      if (!row) return;
-      const r = row.getBoundingClientRect();
-      cur = { id, overId: row.dataset.catId!, before: ev.clientY < r.top + r.height / 2 };
+      // keep the row inside the list
+      const dy = Math.min(Math.max(ev.clientY - startY, top - rects[from].top), bottom - rects[from].bottom);
+      const mid = rects[from].top + h / 2 + dy;
+      const to = rects.filter((r, i) => i !== from && r.top + r.height / 2 < mid).length;
+      cur = { ...cur, dy, to };
       setDrag(cur);
     };
     const onUp = async () => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
       document.body.classList.remove("cursor-grabbing", "select-none");
       setDrag(null);
-      if (!cur.overId || cur.overId === id) return;
+      if (cur.to === from) return;
       const ids = cats.map((c) => c.id).filter((x) => x !== id);
-      const at = ids.indexOf(cur.overId) + (cur.before ? 0 : 1);
-      ids.splice(at, 0, id);
-      if (ids.every((x, i) => x === cats[i].id)) return;
+      ids.splice(cur.to, 0, id);
       setOrder(ids);
       const res = await Promise.all(ids.map((x, i) => cats.find((c) => c.id === x)!.sort_order === i ? null : supabase.from("categories").update({ sort_order: i }).eq("id", x)));
       const bad = res.find((x) => x?.error);
@@ -328,20 +334,29 @@ function CategoriesAdmin() {
     };
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
   }
+  /** How far a row slides while another is dragged: the dragged row follows the pointer, the rows it passes move one place. */
+  const slide = (i: number, id: string) => {
+    if (!drag) return undefined;
+    if (id === drag.id) return `0 ${drag.dy}px`;
+    if (drag.from < drag.to && i > drag.from && i <= drag.to) return `0 ${-drag.h}px`;
+    if (drag.from > drag.to && i >= drag.to && i < drag.from) return `0 ${drag.h}px`;
+    return "0 0";
+  };
 
   return (
     <div className="grid gap-5 lg:grid-cols-[1fr_340px]">
       <Card className="overflow-hidden">
         {cats.length === 0 && <p className="px-4 py-8 text-center text-sm text-slate-500">No categories yet. Add your first one.</p>}
-        {shown.map((c) => (
+        {shown.map((c, i) => (
           <div key={c.id} data-cat-id={c.id} onPointerDown={(e) => startDrag(e, c.id)} title="Drag up or down to change the order"
-            className={cx("group/cat relative flex items-center gap-3 border-b border-line-soft px-4 py-2.5 transition-colors duration-150 ease-out last:border-0 [&_button]:cursor-pointer",
-              drag ? "cursor-grabbing" : "cursor-grab hover:bg-slate-50",
-              drag?.id === c.id && "cat-emboss z-10 rounded-lg bg-white ring-1 ring-brand-300",
-            drag && drag.overId === c.id && drag.id !== c.id && (drag.before
-              ? "before:absolute before:inset-x-0 before:-top-px before:z-10 before:h-0.5 before:bg-brand-500"
-              : "after:absolute after:inset-x-0 after:-bottom-px after:z-10 after:h-0.5 after:bg-brand-500"))}>
+            style={{ translate: slide(i, c.id) }}
+            className={cx("group/cat relative flex items-center gap-3 border-b border-line-soft px-4 py-2.5 last:border-0 [&_button]:cursor-pointer",
+              drag ? "cursor-grabbing" : "cursor-grab transition-colors duration-150 ease-out hover:bg-slate-50",
+              // the rows being passed slide smoothly; the dragged one stays right under the pointer
+              drag && drag.id !== c.id && "transition-[translate] duration-200 ease-out motion-reduce:transition-none",
+              drag?.id === c.id && "cat-emboss z-10 rounded-lg bg-white ring-1 ring-brand-300")}>
             <span aria-hidden data-grip className={cx("-ml-1 flex shrink-0 touch-none items-center transition-[color,transform] duration-150 ease-out motion-reduce:transition-colors",
               drag?.id === c.id ? "scale-110 text-brand-600" : "text-slate-300 group-hover/cat:scale-110 group-hover/cat:text-brand-500")}>
               <GripVertical className="size-4" />
