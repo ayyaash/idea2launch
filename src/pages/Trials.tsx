@@ -25,6 +25,8 @@ const STATUS_STYLE = TRIAL_STATUS_STYLE;
 
 const isLate = (t: Trial) => !!t.actual_date && !!t.planned_date && t.actual_date > t.planned_date;
 const isOverdue = (t: Trial) => t.status === "planned" && !!t.planned_date && t.planned_date < format(new Date(), "yyyy-MM-dd");
+/** The person filter's key for a trial: its responsible person, or the intern on a shared Intern login. */
+const personKey = (t: Pick<Trial, "owner_id" | "intern_name">) => (t.owner_id ? (t.intern_name ? `${t.owner_id}|${t.intern_name}` : t.owner_id) : "none");
 const lateDays = (t: Trial) => Math.round((parseISO(t.actual_date!).getTime() - parseISO(t.planned_date!).getTime()) / 86400000);
 
 export default function Trials() {
@@ -36,6 +38,8 @@ export default function Trials() {
   const [q, setQ] = useState("");
   const [project, setProject] = useState("");
   const [category, setCategory] = useState("");
+  const [plant, setPlant] = useState("");
+  const [person, setPerson] = useState("");
   const [status, setStatus] = useState<"" | TrialStatus>("");
   const [adding, setAdding] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -109,20 +113,38 @@ export default function Trials() {
   const match = useCallback((t: Trial) => {
     if (project && (project === "none" ? t.project_id : t.project_id !== project)) return false;
     if (category && t.category_id !== category) return false;
+    if (plant && (plant === "none" ? t.plant_id : t.plant_id !== plant)) return false;
+    if (person && personKey(t) !== person) return false;
     if (status && t.status !== status) return false;
     if (q) {
       const s = q.toLowerCase();
       const p = t.project_id ? store.projectById.get(t.project_id) : undefined;
-      if (![t.trial_no ?? "", t.mould, t.purpose, t.feedback, t.intern_name, p?.code ?? "", p?.name ?? "", ...(notes.get(t.id) ?? []).map((x) => x.body)].some((x) => x.toLowerCase().includes(s))) return false;
+      const pl = t.plant_id ? store.plantById.get(t.plant_id)?.name ?? "" : "";
+      if (![t.trial_no ?? "", pl, t.mould, t.purpose, t.feedback, t.intern_name, p?.code ?? "", p?.name ?? "", ...(notes.get(t.id) ?? []).map((x) => x.body)].some((x) => x.toLowerCase().includes(s))) return false;
     }
     return true;
-  }, [project, category, status, q, store.projectById, notes]);
+  }, [project, category, plant, person, status, q, store.projectById, store.plantById, notes]);
   /** Top-level rows: trials inside an MPT on screen are listed under it. An MPT shows when it or one of its trials matches. */
   const shown = useMemo(() => {
     const ids = new Set((rows ?? []).map((t) => t.id));
     return (rows ?? []).filter((t) => !(t.parent_id && ids.has(t.parent_id)) && (match(t) || (kidsOf.get(t.id) ?? []).some(match)));
   }, [rows, kidsOf, match]);
-  const filtering = !!(q || project || category || status);
+  const filtering = !!(q || project || category || plant || person || status);
+  /** Everyone responsible for a trial on screen (interns on a shared login one by one), for the person filter. */
+  const people = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const t of [...(rows ?? []), ...[...kidsOf.values()].flat()]) {
+      if (!t.owner_id) continue;
+      const o = store.profileById.get(t.owner_id);
+      m.set(personKey(t), t.intern_name ? `${t.intern_name} (Intern)` : o?.full_name ?? "Former member");
+    }
+    // keep the chosen person in the list when moving to a month where they have no trials
+    if (person && person !== "none" && !m.has(person)) {
+      const [id, intern] = person.split("|");
+      m.set(person, intern ? `${intern} (Intern)` : store.profileById.get(id)?.full_name ?? "Former member");
+    }
+    return [...m].sort((a, b) => a[1].localeCompare(b[1]));
+  }, [rows, kidsOf, person, store.profileById]);
   const toggle = (id: string) => setExpanded((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
   const counts = useMemo(() => {
@@ -143,14 +165,14 @@ export default function Trials() {
     const s = (v: string | null | undefined) => (v ? { value: v, type: String } : null);
     const d = (v: string | null) => (v ? { value: parseISO(v), type: Date, format: "yyyy-mm-dd" } : null);
     const data = [
-      ["Trial No", "Category", "In MPT", "Request date", "Planned date", "Actual date", "Product", "Purpose", "Project", "Responsible", "Status", "Result", "Late (days)", "Document links", "Feedback"].map(h),
+      ["Trial No", "Category", "Plant", "In MPT", "Request date", "Planned date", "Actual date", "Product", "Purpose", "Project", "Responsible", "Status", "Result", "Late (days)", "Document links", "Feedback"].map(h),
       // only the trials that match the filters on screen (all of them when nothing is filtered)
       ...[...new Map(shown.flatMap((t) => [t, ...(kidsOf.get(t.id) ?? [])]).filter(match).map((t) => [t.id, t])).values()].map((t) => {
         const c = t.category_id ? store.categoryById.get(t.category_id) : undefined;
         const p = t.project_id ? store.projectById.get(t.project_id) : undefined;
         const late = isLate(t) ? lateDays(t) : 0;
         return [
-          s(t.trial_no), s(c ? `${categoryCode(c)} · ${c.name}` : ""), s(t.parent_id ? (rows?.find((x) => x.id === t.parent_id) ?? parents.get(t.parent_id))?.trial_no : ""), d(t.request_date), d(t.planned_date), d(t.actual_date), s(t.mould), s(t.purpose), s(p ? `${p.code} · ${p.name}` : ""),
+          s(t.trial_no), s(c ? `${categoryCode(c)} · ${c.name}` : ""), s(t.plant_id ? store.plantById.get(t.plant_id)?.name : ""), s(t.parent_id ? (rows?.find((x) => x.id === t.parent_id) ?? parents.get(t.parent_id))?.trial_no : ""), d(t.request_date), d(t.planned_date), d(t.actual_date), s(t.mould), s(t.purpose), s(p ? `${p.code} · ${p.name}` : ""),
           s(t.owner_id ? (t.intern_name ? `${t.intern_name} (${store.profileById.get(t.owner_id)?.full_name ?? "Intern"})` : store.profileById.get(t.owner_id)?.full_name) : ""), s(STATUS_LABEL[t.status]),
           s(t.result ? TRIAL_RESULT_LABEL[t.result] : ""),
           late ? { value: late, type: Number } : null,
@@ -159,7 +181,7 @@ export default function Trials() {
         ];
       }),
     ];
-    await writeExcelFile([{ data, sheet: format(month, "MMM yyyy"), columns: [13, 22, 13, 12, 12, 12, 20, 36, 30, 20, 11, 16, 10, 40, 60].map((width) => ({ width })) }] as never)
+    await writeExcelFile([{ data, sheet: format(month, "MMM yyyy"), columns: [13, 22, 12, 13, 12, 12, 12, 20, 36, 30, 20, 11, 16, 10, 40, 60].map((width) => ({ width })) }] as never)
       .toFile(`R&D trials ${format(month, "yyyy-MM")}${filtering ? " (filtered)" : ""}.xlsx`);
   }
 
@@ -200,6 +222,18 @@ export default function Trials() {
             <option value="">All categories</option>
             {store.categories.map((c) => <option key={c.id} value={c.id}>{categoryCode(c)} · {c.name}</option>)}
           </Select>
+          {store.plants.length > 0 && (
+            <Select aria-label="Plant" value={plant} onChange={(e) => setPlant(e.target.value)} className="w-auto">
+              <option value="">All plants</option>
+              <option value="none">No plant</option>
+              {store.plants.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </Select>
+          )}
+          <Select aria-label="Person" value={person} onChange={(e) => setPerson(e.target.value)} className="w-auto">
+            <option value="">Everyone</option>
+            {people.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+            <option value="none">No one responsible</option>
+          </Select>
           <Select aria-label="Project" value={project} onChange={(e) => setProject(e.target.value)} className="w-auto">
             <option value="">All projects</option>
             <option value="none">No project</option>
@@ -209,7 +243,7 @@ export default function Trials() {
             <option value="">Any status</option>
             {(Object.keys(STATUS_LABEL) as TrialStatus[]).map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
           </Select>
-          {filtering && <Button size="sm" variant="ghost" icon={<X className="size-4" />} onClick={() => { setQ(""); setProject(""); setCategory(""); setStatus(""); }}>Clear</Button>}
+          {filtering && <Button size="sm" variant="ghost" icon={<X className="size-4" />} onClick={() => { setQ(""); setProject(""); setCategory(""); setPlant(""); setPerson(""); setStatus(""); }}>Clear</Button>}
         </div>
 
         {rows === null ? <Spinner /> : shown.length === 0 ? (
@@ -298,6 +332,7 @@ function TrialRow({ t, carried, notes, sign, child, kids, open, onToggle, parent
   const late = isLate(t);
   const overdue = isOverdue(t);
   const links = store.taskTrials.filter((l) => l.trial_id === t.id);
+  const plantName = t.plant_id ? store.plantById.get(t.plant_id)?.name : "";
   return (
     <tr className={cx("cursor-pointer align-top", carried ? "bg-red-50 hover:bg-red-100/70 [&>td:first-child]:border-l-4 [&>td:first-child]:border-red-500" : child ? "bg-slate-50/70 hover:bg-slate-100/70" : "hover:bg-slate-50")} onClick={onOpen}>
       <td className="whitespace-nowrap px-4 py-2.5 text-slate-700">{fmtDate(t.request_date, "d MMM")}</td>
@@ -313,7 +348,7 @@ function TrialRow({ t, carried, notes, sign, child, kids, open, onToggle, parent
         {late && <span className="block text-[11px] font-semibold text-amber-700">{lateDays(t)} days late</span>}</td>
       <td className={cx("max-w-52 px-2 py-2.5 font-medium text-ink", child && "pl-6")}>
         <div className={cx(child && "border-l-2 border-brand-200 pl-2.5")}>
-          <span className="block font-mono text-[11px] font-normal text-slate-500">{t.trial_no}</span>
+          <span className="block whitespace-nowrap font-mono text-[11px] font-normal text-slate-500">{t.trial_no}{plantName && <span className="font-sans"> · {plantName}</span>}</span>
           <span className="line-clamp-2">{t.mould || <span className="text-slate-300">–</span>}</span>
           {t.is_mpt && (kids ? (
             <button type="button" onClick={(e) => { e.stopPropagation(); onToggle?.(); }} aria-expanded={open}

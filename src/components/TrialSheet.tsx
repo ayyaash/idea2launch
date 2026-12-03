@@ -25,10 +25,11 @@ export function canFillTrialForm(me: Profile | null, t: Trial) {
 export const SheetCtx = createContext<{ headers: TrialBundle["headers"]; signoffs: Signoff[] }>({ headers: {}, signoffs: [] });
 
 /** The saved form, with the header filled from the trial where it is still empty. */
-export function formWithDefaults(trial: Trial, ownerName: string, project?: { code: string; name: string } | null): FormData {
+export function formWithDefaults(trial: Trial, ownerName: string, project?: { code: string; name: string } | null, plant?: string): FormData {
   const saved = (trial.form_data ?? {}) as FormData;
   const defaults = headerDefaults(trial, ownerName);
   if (trial.is_mpt && project) defaults.project_name = `${project.code} · ${project.name}`;
+  if (trial.is_mpt && plant) defaults.plant = plant;
   return { ...saved, header: { ...defaults, ...(saved.header ?? {}) } };
 }
 
@@ -88,7 +89,7 @@ export function TrialSheet({ trial, onClose, onSaved }: { trial: Trial; onClose:
   const editable = canFill && !signed;
 
   const initial = useMemo<FormData>(
-    () => formWithDefaults(trial, trial.intern_name || owner?.full_name || "", project),
+    () => formWithDefaults(trial, trial.intern_name || owner?.full_name || "", project, trial.plant_id ? store.plantById.get(trial.plant_id)?.name : undefined),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [trial.id],
   );

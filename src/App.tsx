@@ -24,8 +24,9 @@ const SharedTrials = lazy(() => import("./pages/SharedTrials"));
 
 /** Sign links and the share link open without login. */
 function publicPage() {
-  const [, kind, token] = window.location.pathname.split("/");
+  const [, kind, token, plantToken] = window.location.pathname.split("/");
   if (kind === "sign" && token) return <SignTrial token={token} />;
+  if (kind === "shared" && token === "plant" && plantToken) return <SharedTrials token={plantToken} plant />;
   if (kind === "shared" && token) return <SharedTrials token={token} />;
   return null;
 }

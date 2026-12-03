@@ -43,7 +43,7 @@ function Gone() {
 
 function SignView({ b, token, reload }: { b: SignBundle; token: string; reload: () => Promise<void> }) {
   const db = visitorClient();
-  const d = useMemo(() => formWithDefaults(b.trial, b.owner_name, b.project), [b]);
+  const d = useMemo(() => formWithDefaults(b.trial, b.owner_name, b.project, b.plant), [b]);
   const urls = useSignedUrls(db, [...(d.photos ?? []).map((p) => p.path), ...b.files.map((f) => f.path)]);
   const signed = b.signoffs.find((s) => s.id === b.me.id);
   const part = useRef<HTMLDivElement>(null);

@@ -303,6 +303,8 @@ export interface TrialBundle {
   trial: Trial;
   owner_name: string;
   project: { code: string; name: string } | null;
+  /** The trial's plant name ('' when none; missing on an older database). */
+  plant?: string;
   headers: Partial<Record<string, { doc_number?: string; version_number?: string }>>;
   company: string;
   signoffs: Signoff[];
