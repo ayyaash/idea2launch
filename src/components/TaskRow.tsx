@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { CheckCircle2, Circle, ChevronRight, FlaskConical, Lock, ListTree } from "lucide-react";
-import { useStore } from "../lib/store";
+import { useStore, taskPlace } from "../lib/store";
 import { PRIORITIES, PRIORITY_LABEL, PRIORITY_MARK, PRIORITY_STYLE, TASK_STATUSES, TASK_STATUS_LABEL, TASK_STATUS_STYLE, dueLabel, fmtDate, fmtRange, fmtShort } from "../lib/format";
 import type { Task, Trial } from "../lib/types";
 import { TRIAL_STATUS_LABEL, TRIAL_STATUS_STYLE, trialName, trialWhen } from "../lib/trials";
@@ -21,7 +21,6 @@ export function TaskRow({ task, canEdit, showProject, depth = 0, expanded, onTog
   const store = useStore();
   const openTask = useOpenTask();
   const changeStatus = useStatusChange();
-  const project = store.projectById.get(task.project_id);
   const subs = store.tasks.filter((t) => t.parent_id === task.id);
   const trialSubs = store.taskTrials.filter((l) => l.task_id === task.id && l.kind === "subtask");
   const blocked = task.status !== "done" && (() => { const b = store.blockersOf(task.id); return b.tasks.length + b.trials.length > 0; })();
@@ -64,7 +63,7 @@ export function TaskRow({ task, canEdit, showProject, depth = 0, expanded, onTog
           </span>
           {(showProject || parent) && (
             <span className="block truncate text-xs text-slate-500">
-              {project?.code} · {project?.name}{parent ? ` › ${parent.title}` : ""}
+              {taskPlace(store, task)}{parent ? ` › ${parent.title}` : ""}
             </span>
           )}
         </button>
@@ -147,7 +146,7 @@ export function TaskWithSubtasks({ task, canEdit, showProject }: { task: Task; c
 
 /** A trial linked to a task as a subtask, shown under the task when it is expanded. Click to open the trial. */
 export function TrialSubtaskRow({ trial, projectId, depth = 1, gripSpace }: {
-  trial: Trial; projectId: string; depth?: number;
+  trial: Trial; projectId: string | null; depth?: number;
   /** Leave room for a drag grip so the row lines up with draggable task rows. */
   gripSpace?: boolean;
 }) {

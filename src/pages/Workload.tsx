@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { addDays, addMonths, addWeeks, endOfDay, endOfMonth, format, isSameDay, isSameMonth, isSameWeek, isWeekend, parseISO, startOfMonth } from "date-fns";
 import { ChevronLeft, ChevronRight, AlertTriangle, CalendarDays, FlaskConical, Info, X, Users } from "lucide-react";
-import { useStore } from "../lib/store";
+import { useStore, taskHref, taskPlace } from "../lib/store";
 import { useAuth } from "../lib/auth";
 import { PRIORITIES, PRIORITY_LABEL, ROLES, ROLE_LABEL, TASK_STATUS_LABEL } from "../lib/format";
 import { overlaps, taskWindow, today, weekRange, isOverdue, isoToday } from "../lib/metrics";
@@ -94,7 +94,7 @@ export default function Workload() {
     if (f.status && t.status !== f.status) return false;
     if (f.priority && t.priority !== f.priority) return false;
     if (f.project && t.project_id !== f.project) return false;
-    if (f.category && store.projectById.get(t.project_id)?.category_id !== f.category) return false;
+    if (f.category && (t.project_id ? store.projectById.get(t.project_id)?.category_id : t.category_id) !== f.category) return false;
     return true;
   }), [store.tasks, store.projectById, f.kinds, f.status, f.priority, f.project, f.category]);
   // Trials have no status of the task kind, no priority and no collaborators, so those filters leave them out.
@@ -410,14 +410,13 @@ function WorkList({ items, person, onOpenTrial }: { items: Item[]; person: strin
 
 function SelRow({ t, collab }: { t: Task; collab: boolean }) {
   const store = useStore();
-  const p = store.projectById.get(t.project_id);
   const parent = t.parent_id ? store.taskById.get(t.parent_id) : undefined;
   return (
     <li>
-      <Link to={`/projects/${t.project_id}?task=${t.id}`} className="flex items-center gap-3 px-5 py-2 hover:bg-slate-50">
+      <Link to={taskHref(t)} className="flex items-center gap-3 px-5 py-2 hover:bg-slate-50">
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-medium">{t.title}</span>
-          <span className="block truncate text-xs text-slate-500">{parent ? `Subtask of ${parent.title} · ` : ""}{p?.code} · {p?.name}{collab ? " · collaborator" : ""}</span>
+          <span className="block truncate text-xs text-slate-500">{parent ? `Subtask of ${parent.title} · ` : ""}{taskPlace(store, t)}{collab ? " · collaborator" : ""}</span>
         </span>
         <DueBadge task={t} />
       </Link>

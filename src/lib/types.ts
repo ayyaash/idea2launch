@@ -58,6 +58,8 @@ export interface Project {
   description: string;
   category_id: string | null;
   status: ProjectStatus;
+  /** High / Medium / Low; project lists sort by it. */
+  priority: Priority;
   lead_id: string | null;
   start_date: string | null;
   end_date: string | null;
@@ -77,7 +79,10 @@ export interface ProjectMember {
 
 export interface Task {
   id: string;
-  project_id: string;
+  /** null: a task without a project (it then has a category). */
+  project_id: string | null;
+  /** Only used when the task has no project. */
+  category_id: string | null;
   parent_id: string | null;
   section_id: string | null;
   title: string;

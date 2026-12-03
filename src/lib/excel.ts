@@ -14,7 +14,7 @@ const num = (v: number): Cell => ({ value: v, type: Number });
 interface Lookups {
   profileById: Map<string, Profile>;
   categoryById: Map<string, Category>;
-  projectById: Map<string, Project>;
+  projectById: Map<string | null, Project>;
 }
 
 export async function exportToExcel(fileName: string, projects: Project[], tasks: Task[], lk: Lookups) {
@@ -23,13 +23,13 @@ export async function exportToExcel(fileName: string, projects: Project[], tasks
   const taskById = new Map(tasks.map((t) => [t.id, t]));
 
   const projectRows: Cell[][] = [
-    head(["Code", "Project", "Category", "Status", "Lead", "Start", "End", "Tasks", "Done", "Progress %", "Description"]),
+    head(["Code", "Project", "Category", "Status", "Priority", "Lead", "Start", "End", "Tasks", "Done", "Progress %", "Description"]),
     ...projects.map((p) => {
       const pt = tasks.filter((t) => t.project_id === p.id);
       const done = pt.filter((t) => t.status === "done").length;
       return [
         text(p.code), text(p.name), text(p.category_id ? lk.categoryById.get(p.category_id)?.name : ""),
-        text(PROJECT_STATUS_LABEL[p.status]), text(name(p.lead_id)), date(p.start_date), date(p.end_date),
+        text(PROJECT_STATUS_LABEL[p.status]), text(PRIORITY_LABEL[p.priority ?? "medium"]), text(name(p.lead_id)), date(p.start_date), date(p.end_date),
         num(pt.length), num(done), num(pt.length ? Math.round((done / pt.length) * 100) : 0),
         text(p.description),
       ];

@@ -48,7 +48,7 @@ export function TaskTrialRows({ task, kind, canEdit, adding, onAddingChange }: {
         <TrialDetail trialId={open.id} onClose={() => setOpen(null)} onChanged={() => store.refresh()} />
       )}
       {open === "new" && (
-        <TrialForm trial={null} projectId={task.project_id}
+        <TrialForm trial={null} projectId={task.project_id ?? undefined}
           onClose={() => setOpen(null)}
           onSaved={async (id) => { setOpen(null); await link(id); }} />
       )}
@@ -91,7 +91,8 @@ function TrialPicker({ task, kind, onPick, onNew, onClose }: {
     return () => document.removeEventListener("mousedown", out);
   }, [onClose]);
   useEffect(() => {
-    supabase.from("trials").select("*").or(`project_id.eq.${task.project_id},project_id.is.null`)
+    const q0 = supabase.from("trials").select("*");
+    (task.project_id ? q0.or(`project_id.eq.${task.project_id},project_id.is.null`) : q0.is("project_id", null))
       .order("list_date", { ascending: false }).limit(500)
       .then(({ data }) => setRows((data ?? []) as Trial[]));
   }, [task.project_id]);
@@ -103,8 +104,8 @@ function TrialPicker({ task, kind, onPick, onNew, onClose }: {
     const list = (rows ?? []).filter((t) => !linkedHere.has(t.id) && !(kind === "subtask" && subtaskElsewhere.has(t.id))
       && (!needle || [t.mould, t.purpose, t.intern_name].some((x) => x.toLowerCase().includes(needle))));
     return [
-      { label: "This project's trials", rows: list.filter((t) => t.project_id === task.project_id) },
-      { label: "Trials with no project yet (picking one adds it to this project)", rows: list.filter((t) => !t.project_id) },
+      ...(task.project_id ? [{ label: "This project's trials", rows: list.filter((t) => t.project_id === task.project_id) }] : []),
+      { label: task.project_id ? "Trials with no project yet (picking one adds it to this project)" : "Trials with no project", rows: list.filter((t) => !t.project_id) },
     ].filter((g) => g.rows.length);
   }, [rows, q, store.taskTrials, task.id, task.project_id, kind]);
   const flat = groups.flatMap((g) => g.rows);
