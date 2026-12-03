@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { LayoutDashboard, FolderKanban, ListChecks, Users, Settings, LogOut, Menu, X, UserCircle, ChevronDown, Tags, Repeat, Sun, Moon, Monitor, FlaskConical, CalendarDays, ListTodo, FileStack } from "lucide-react";
+import { LayoutDashboard, FolderKanban, ListChecks, Users, Settings, LogOut, Menu, X, UserCircle, ChevronDown, Tags, Repeat, Sun, Moon, Monitor, FlaskConical, CalendarDays, ListTodo, FileStack, Wallet } from "lucide-react";
 import { useTheme, type ThemePref } from "../lib/theme";
 import { useAuth } from "../lib/auth";
 import { useStore } from "../lib/store";
@@ -42,6 +42,7 @@ export function Layout() {
     { to: "/templates", label: "Project Templates", icon: FileStack },
     { to: "/workload", label: "Workload", icon: Users },
     { to: "/trials", label: "R&D Trials", icon: FlaskConical },
+    ...(me && me.role !== "intern" ? [{ to: "/payments", label: "Payment tracking", icon: Wallet }] : []),
     { to: "/events", label: "R&D Events", icon: CalendarDays },
     ...(me?.role === "admin" ? [{ to: "/admin", label: "Admin panel", icon: Settings }]
       : me?.role === "manager" ? [{ to: "/admin", label: "Categories & plants", icon: Tags }] : []),

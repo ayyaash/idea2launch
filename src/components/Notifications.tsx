@@ -35,6 +35,7 @@ export function NotificationsBell() {
     setOpen(false);
     if (eventId || kind?.startsWith("event_")) nav(eventId ? `/events?event=${eventId}` : "/events");
     else if (projectId) nav(`/projects/${projectId}${taskId ? `?task=${taskId}` : ""}`);
+    else if (taskId) nav(`/my-tasks?task=${taskId}`);
   }
 
   return (

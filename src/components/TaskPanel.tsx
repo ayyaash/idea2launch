@@ -9,7 +9,7 @@ import { supabase, errorText } from "../lib/supabase";
 import {
   PRIORITIES, PRIORITY_LABEL, PRIORITY_MARK, TASK_STATUSES, TASK_STATUS_LABEL, TASK_STATUS_DOT, fmtBytes, fmtDate, timeAgo, dueLabel,
 } from "../lib/format";
-import { canApprove, canDeleteTask, canEditProject, canContribute, internOnTask, isManager } from "../lib/perms";
+import { canApprove, canDeleteTask, canEditTask, canContribute, internOnTask, isManager } from "../lib/perms";
 import { addDays, differenceInCalendarDays, format, parseISO } from "date-fns";
 import type { Attachment, Comment, Task, TaskStatus } from "../lib/types";
 import { Avatar, Button, IconButton, Input, Select, Textarea, cx, useConfirm, useWeekendCheck } from "./ui";
@@ -83,7 +83,7 @@ function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => void })
   const task = store.taskById.get(taskId);
   const project = task ? store.projectById.get(task.project_id) : undefined;
   const members = project ? store.membersOf(project.id) : new Set<string>();
-  const canEdit = canEditProject(me, project, members);
+  const canEdit = canEditTask(me, task, project, members);
   const canStatus = canEdit || (!!task && internOnTask(me, task, store.collaborators.filter((c) => c.task_id === task.id).map((c) => c.user_id)));
   const [comments, setComments] = useState<Comment[]>([]);
   const [files, setFiles] = useState<Attachment[]>([]);
@@ -110,7 +110,7 @@ function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => void })
   }, [onClose]);
 
   if (!store.ready) return null;
-  if (!task || !project) {
+  if (!task || (task.project_id && !project)) {
     return (
       <PanelShell onClose={onClose}>
         <div className="p-8 text-center text-sm text-slate-500">This task no longer exists.</div>
@@ -187,9 +187,16 @@ function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => void })
 
       <div className="flex-1 overflow-y-auto px-5 pt-4 pb-8 scroll-thin sm:px-6">
         <div className="mb-1 flex flex-wrap items-center gap-1 text-xs text-slate-500">
-          <Link to={`/${project.is_template ? "templates" : "projects"}/${project.id}`} className="font-medium hover:text-navy-700" onClick={() => nav(`/${project.is_template ? "templates" : "projects"}/${project.id}?task=${task.id}`)}>
-            {project.is_template ? "Template" : <span className="font-mono text-xs">{project.code}</span>} · {project.name}
-          </Link>
+          {project ? (
+            <Link to={`/${project.is_template ? "templates" : "projects"}/${project.id}`} className="font-medium hover:text-navy-700" onClick={() => nav(`/${project.is_template ? "templates" : "projects"}/${project.id}?task=${task.id}`)}>
+              {project.is_template ? "Template" : <span className="font-mono text-xs">{project.code}</span>} · {project.name}
+            </Link>
+          ) : (
+            <span className="flex items-center gap-1.5 font-medium">
+              <span className="size-2 rounded-full" style={{ background: store.categoryById.get(task.category_id ?? "")?.color ?? "#94A3B8" }} />
+              {store.categoryById.get(task.category_id ?? "")?.name ?? "No category"} · no project
+            </span>
+          )}
           {parent && (<><ArrowRight className="size-3" /><button className="hover:text-brand-600" onClick={() => openTask(parent.id)}>{parent.title}</button></>)}
         </div>
 
@@ -228,8 +235,18 @@ function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => void })
               {PRIORITIES.map((p) => <option key={p} value={p} className="text-ink">{PRIORITY_MARK[p]}  {PRIORITY_LABEL[p]}</option>)}
             </Select>
           </dd>
+          {!task.project_id && !parent && (<>
+            <dt className="text-slate-500">Category</dt>
+            <dd>
+              <Select aria-label="Category" value={task.category_id ?? ""} disabled={!canEdit} className="field-quiet max-w-60"
+                onChange={(e) => e.target.value && patch({ category_id: e.target.value })}>
+                {!task.category_id && <option value="">Pick a category</option>}
+                {store.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </Select>
+            </dd>
+          </>)}
           <dt className="text-slate-500">Owner</dt>
-          <dd className="max-w-60"><OwnerQuickPick field value={task.owner_id} internName={task.intern_name} projectId={project.id} disabled={!canEdit} onChange={(owner_id, intern_name) => patch({ owner_id, intern_name })} /></dd>
+          <dd className="max-w-60"><OwnerQuickPick field value={task.owner_id} internName={task.intern_name} projectId={task.project_id} disabled={!canEdit} onChange={(owner_id, intern_name) => patch({ owner_id, intern_name })} /></dd>
           <dt className="self-start pt-1 text-slate-500">Collaborators</dt>
           <dd className="flex min-h-9 flex-wrap items-center gap-1.5 px-2 py-1">
             {collabRows.map((c) => (
@@ -300,9 +317,9 @@ function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => void })
               <li className="flex items-center gap-2 px-3 py-1.5">
                 <div className="min-w-0 flex-1">
                   <QuickAdd placeholder="Add a subtask and press Enter"
-                    onAdd={(title) => store.mutate(() => supabase.from("tasks").insert({ project_id: project.id, parent_id: task.id, title, owner_id: project.is_template ? null : me?.id ?? null }))} />
+                    onAdd={(title) => store.mutate(() => supabase.from("tasks").insert({ project_id: task.project_id, category_id: task.category_id, parent_id: task.id, title, owner_id: project?.is_template ? null : me?.id ?? null }))} />
                 </div>
-                {!addingTrialSub && !project.is_template && (
+                {!addingTrialSub && !project?.is_template && (
                   <button onClick={() => setAddingTrialSub(true)} className="flex shrink-0 items-center gap-1 text-sm font-semibold text-cta hover:text-cta-hover">
                     <FlaskConical className="size-4" /> Add trial
                   </button>
@@ -316,7 +333,7 @@ function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => void })
 
         {/* dependencies */}
         <Section title="Predecessors" icon={<Link2 className="size-4" />}>
-          <DependencyEditor task={task} waitingOn={waitingOn} blocking={blocking} canEdit={canEdit} template={!!project.is_template} />
+          <DependencyEditor task={task} waitingOn={waitingOn} blocking={blocking} canEdit={canEdit} template={!!project?.is_template} />
         </Section>
 
         {/* attachments */}
@@ -594,8 +611,9 @@ function PredecessorPicker({ task, exclude, onPick, onClose }: { task: Task; exc
     const byProject = new Map<string, Task[]>();
     for (const t of store.tasks) {
       if (t.project_id !== task.project_id || skip.has(t.id) || t.parent_id === task.id) continue;
-      if (!byProject.has(t.project_id)) byProject.set(t.project_id, []);
-      byProject.get(t.project_id)!.push(t);
+      const k = t.project_id ?? "";
+      if (!byProject.has(k)) byProject.set(k, []);
+      byProject.get(k)!.push(t);
     }
     const order = [...byProject.keys()].sort((a, b) => (a === task.project_id ? -1 : b === task.project_id ? 1
       : (store.projectById.get(a)?.code ?? "").localeCompare(store.projectById.get(b)?.code ?? "")));
@@ -612,7 +630,7 @@ function PredecessorPicker({ task, exclude, onPick, onClose }: { task: Task; exc
       const rows = needle
         ? ordered.filter(({ t }) => t.title.toLowerCase().includes(needle) || (proj?.code ?? "").toLowerCase().includes(needle) || (proj?.name ?? "").toLowerCase().includes(needle))
         : ordered;
-      if (rows.length) out.push({ project: pid, label: `${proj?.code ?? ""} · ${proj?.name ?? ""}`, rows });
+      if (rows.length) out.push({ project: pid, label: proj ? `${proj.code} · ${proj.name}` : "Tasks without a project", rows });
     }
     return out;
   }, [store.tasks, store.projectById, task, exclude, q]);
@@ -683,7 +701,7 @@ function Attachments({ task, files, canEdit, reload }: { task: Task; files: Atta
         continue;
       }
       const safe = file.name.replace(/[^\w.\-() ]+/g, "_");
-      const path = `${task.project_id}/${task.id}/${crypto.randomUUID().slice(0, 8)}-${safe}`;
+      const path = `${task.project_id ?? "no-project"}/${task.id}/${crypto.randomUUID().slice(0, 8)}-${safe}`;
       const up = await supabase.storage.from("attachments").upload(path, file, { contentType: file.type || undefined });
       if (up.error) { toast.error(`${file.name}: ${errorText(up.error)}`); continue; }
       const { error } = await supabase.from("attachments").insert({

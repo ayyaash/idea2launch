@@ -1,20 +1,24 @@
 import { useMemo, useState } from "react";
 import { addDays } from "date-fns";
-import { ListChecks } from "lucide-react";
+import { ListChecks, Plus } from "lucide-react";
 import { useStore } from "../lib/store";
 import { useAuth } from "../lib/auth";
 import { isoDay } from "../lib/format";
 import { isoToday, today } from "../lib/metrics";
-import { canEditProject } from "../lib/perms";
+import { canContribute, canEditTask } from "../lib/perms";
 import { useCurrentIntern } from "../lib/interns";
 import type { Task } from "../lib/types";
-import { Card, EmptyState, PageHeader, Select, Spinner, Tabs } from "../components/ui";
+import { Button, Card, EmptyState, PageHeader, Select, Spinner, Tabs } from "../components/ui";
+import { NewTaskModal } from "../components/NewTaskModal";
+import { useOpenTask } from "../components/TaskPanel";
 import { TaskWithSubtasks, TaskTableHeader } from "../components/TaskRow";
 
 export default function MyTasks() {
   const store = useStore();
   const { me } = useAuth();
   const [scope, setScope] = useState<"owner" | "collab">("owner");
+  const [newOpen, setNewOpen] = useState(false);
+  const openTask = useOpenTask();
   // shared intern logins: start on the signed-in intern's tasks; the others stay a pick away
   const current = useCurrentIntern();
   const [intern, setIntern] = useState(current?.name ?? "");
@@ -47,7 +51,8 @@ export default function MyTasks() {
 
   return (
     <div className="mx-auto max-w-[1400px]">
-      <PageHeader icon={<ListChecks />} title={intern ? `${intern}'s tasks` : "My tasks"} subtitle={`${total} open`} />
+      <PageHeader icon={<ListChecks />} title={intern ? `${intern}'s tasks` : "My tasks"} subtitle={`${total} open`}
+        actions={canContribute(me) && <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setNewOpen(true)}>New task</Button>} />
       <div className="flex flex-wrap items-end justify-between gap-3">
         <Tabs value={scope} onChange={setScope} tabs={[{ id: "owner", label: "I own" }, { id: "collab", label: "I'm collaborating on" }]} />
         {internNames.length > 0 && (
@@ -70,12 +75,13 @@ export default function MyTasks() {
               <TaskTableHeader />
               {g.tasks.map((t) => {
                 const p = store.projectById.get(t.project_id);
-                return <TaskWithSubtasks key={t.id} task={t} showProject canEdit={canEditProject(me, p, store.membersOf(t.project_id))} />;
+                return <TaskWithSubtasks key={t.id} task={t} showProject canEdit={canEditTask(me, t, p, store.membersOf(t.project_id))} />;
               })}
             </Card>
           </section>
         ))}
       </div>
+      <NewTaskModal open={newOpen} onClose={() => setNewOpen(false)} onCreated={(id) => { setScope("owner"); openTask(id); }} />
     </div>
   );
 }

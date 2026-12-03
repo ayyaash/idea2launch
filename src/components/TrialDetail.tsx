@@ -4,7 +4,7 @@ import { format } from "date-fns";
 import {
   ArrowLeft, CheckCircle2, ChevronRight, Circle, ClipboardList, Layers, ExternalLink, FlaskConical, Link2, ListTree, Lock, MessageSquare, Pencil, Plus, X,
 } from "lucide-react";
-import { useStore } from "../lib/store";
+import { useStore, taskHref } from "../lib/store";
 import { useAuth } from "../lib/auth";
 import { supabase, errorText } from "../lib/supabase";
 import { canApprove, canContribute } from "../lib/perms";
@@ -241,7 +241,7 @@ export function TrialDetail({ trialId: startId, onClose, onChanged, month, mould
                 const task = store.taskById.get(l.task_id);
                 if (!task) return null;
                 return (
-                  <Link key={l.task_id} to={`/projects/${task.project_id}?task=${task.id}`} onClick={onClose}
+                  <Link key={l.task_id} to={taskHref(task)} onClick={onClose}
                     className="flex min-w-0 items-center gap-1.5 text-slate-700 hover:text-brand-600">
                     {l.kind === "predecessor" ? <Lock className="size-3.5 shrink-0 text-slate-400" /> : <ListTree className="size-3.5 shrink-0 text-slate-400" />}
                     <span className="truncate"><span className="text-slate-500">{l.kind === "predecessor" ? "Must finish before" : "Subtask of"}</span> {task.title}</span>

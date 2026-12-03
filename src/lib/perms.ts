@@ -41,3 +41,8 @@ export function canAddTask(me: Profile | null, project: Project | undefined, mem
 export function canDeleteTask(me: Profile | null) {
   return canApprove(me);
 }
+/** A task without a project: anyone who adds work can change it. Otherwise the project's rule. */
+export function canEditTask(me: Profile | null, task: Task | undefined, project: Project | undefined, memberIds: Set<string>) {
+  if (task && !task.project_id) return canContribute(me);
+  return canEditProject(me, project, memberIds);
+}

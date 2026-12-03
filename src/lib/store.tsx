@@ -37,12 +37,13 @@ interface Store extends Data {
   /** Tasks and subtasks of the templates. */
   templateTasks: Task[];
   profileById: Map<string, Profile>;
-  projectById: Map<string, Project>;
+  /** Looking up a null project (a task without one) gives undefined. */
+  projectById: Map<string | null, Project>;
   categoryById: Map<string, Category>;
   plantById: Map<string, Plant>;
   taskById: Map<string, Task>;
   internById: Map<string, Intern>;
-  membersOf: (projectId: string) => Set<string>;
+  membersOf: (projectId: string | null) => Set<string>;
   /** Predecessors of a task that aren't Done yet: tasks and linked trials. */
   blockersOf: (taskId: string) => { tasks: Task[]; trials: Trial[] };
   refresh: () => Promise<void>;
@@ -197,11 +198,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const store = useMemo<Store>(() => {
     const templates = data.projects.filter((p) => p.is_template);
     const templateIds = new Set(templates.map((p) => p.id));
-    const templateTasks = data.tasks.filter((t) => templateIds.has(t.project_id));
+    const templateTasks = data.tasks.filter((t) => !!t.project_id && templateIds.has(t.project_id));
     const projects = inTemplates || !templates.length ? data.projects : data.projects.filter((p) => !p.is_template);
-    const tasks = inTemplates || !templateTasks.length ? data.tasks : data.tasks.filter((t) => !templateIds.has(t.project_id));
+    const tasks = inTemplates || !templateTasks.length ? data.tasks : data.tasks.filter((t) => !t.project_id || !templateIds.has(t.project_id));
     const profileById = new Map(data.profiles.map((p) => [p.id, p]));
-    const projectById = new Map(data.projects.map((p) => [p.id, p]));
+    const projectById = new Map<string | null, Project>(data.projects.map((p) => [p.id, p]));
     const categoryById = new Map(data.categories.map((c) => [c.id, c]));
     const plantById = new Map(data.plants.map((p) => [p.id, p]));
     const taskById = new Map(data.tasks.map((t) => [t.id, t]));
@@ -219,7 +220,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     });
     return {
       ...data, projects, tasks, templates, templateTasks, profileById, projectById, categoryById, plantById, taskById, internById, blockersOf,
-      membersOf: (id: string) => memberMap.get(id) ?? empty,
+      membersOf: (id: string | null) => (id && memberMap.get(id)) || empty,
       refresh, refreshNotifications, mutate, patchTask, patchProject, reorderTasks,
     };
   }, [data, inTemplates, refresh, refreshNotifications, mutate, patchTask, patchProject, reorderTasks]);
@@ -231,4 +232,17 @@ export function useStore() {
   const ctx = useContext(StoreContext);
   if (!ctx) throw new Error("useStore outside StoreProvider");
   return ctx;
+}
+
+/** Where a task lives, for one-line labels: "RD-26-PN-01 · Pen refill", or "Pens · no project". */
+export function taskPlace(store: Pick<Store, "projectById" | "categoryById">, t: Task): string {
+  const p = store.projectById.get(t.project_id);
+  if (p) return `${p.code} · ${p.name}`;
+  const c = t.category_id ? store.categoryById.get(t.category_id) : undefined;
+  return `${c?.name ?? "No category"} · no project`;
+}
+
+/** Link that opens a task: on its project page, or on My tasks when it has no project. */
+export function taskHref(t: Pick<Task, "id" | "project_id">): string {
+  return t.project_id ? `/projects/${t.project_id}?task=${t.id}` : `/my-tasks?task=${t.id}`;
 }

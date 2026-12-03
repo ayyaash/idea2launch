@@ -142,7 +142,7 @@ export function PersonChip({ person, internName, onRemove }: { person?: Profile;
 
 /** Owner shown as a button; clicking opens a searchable list to (re)assign right there. */
 export function OwnerQuickPick({ value, internName = "", projectId, onChange, disabled, compact, field }: {
-  value: string | null; projectId: string; disabled?: boolean; compact?: boolean;
+  value: string | null; projectId: string | null; disabled?: boolean; compact?: boolean;
   /** Which intern a task on a shared intern account is for. */
   internName?: string;
   /** internName is "" unless the picked account is an intern account. */

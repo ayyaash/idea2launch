@@ -825,3 +825,34 @@ test("project templates: no approval, no notifications, can't become a project, 
   const keep = ok(await people.tess.from("projects").delete().eq("id", pid).select("id"));
   assert.equal(keep.length, 0);
 });
+
+test("projects have a priority (default medium)", async () => {
+  const p = ok(await people.mia.from("projects").insert({ code: "PRI" + run, name: "Priority " + run, priority: "high" }).select().single());
+  assert.equal(p.priority, "high");
+  const q = ok(await people.mia.from("projects").insert({ code: "PRJ" + run, name: "Default " + run }).select().single());
+  assert.equal(q.priority, "medium");
+  assert.ok((await people.mia.from("projects").update({ priority: "urgent" }).eq("id", q.id)).error, "only high/medium/low");
+});
+
+test("a task can have no project, but then needs a category", async () => {
+  assert.ok((await people.mo.from("tasks").insert({ title: "Loose, no category" })).error, "category required");
+  const t = ok(await people.mo.from("tasks").insert({ title: "Loose " + run, category_id: ids.cat }).select().single());
+  assert.equal(t.project_id, null);
+  // subtasks take the category; any contributor can work on it; viewers can't
+  const s = ok(await people.cora.from("tasks").insert({ title: "Sub", parent_id: t.id }).select().single());
+  assert.equal(s.category_id, ids.cat);
+  assert.equal(ok(await people.cora.from("tasks").update({ status: "in_progress" }).eq("id", t.id).select()).length, 1);
+  assert.equal(ok(await people.vic.from("tasks").update({ title: "nope" }).eq("id", t.id).select()).length, 0);
+  assert.ok((await people.vic.from("tasks").insert({ title: "V", category_id: ids.cat })).error, "viewers can't add");
+  // collaborators, copies and files work without a project
+  const { data: miaUser } = await people.mia.auth.getUser();
+  ok(await people.mo.from("task_collaborators").insert({ task_id: t.id, user_id: miaUser.user.id }));
+  const copy = ok(await people.mo.rpc("copy_task", { p_task: t.id }));
+  const c = ok(await people.mo.from("tasks").select("project_id, category_id").eq("id", copy).single());
+  assert.deepEqual(c, { project_id: null, category_id: ids.cat });
+  const up = await people.mo.storage.from("attachments").upload(`no-project/${t.id}/a.txt`, new Blob(["x"]), { contentType: "text/plain" });
+  assert.ifError(up.error);
+  assert.ok((await people.vic.storage.from("attachments").upload(`no-project/${t.id}/b.txt`, new Blob(["x"]))).error);
+  // clearing the category of a project-less main task is refused
+  assert.ok((await people.mo.from("tasks").update({ category_id: null }).eq("id", t.id)).error);
+});

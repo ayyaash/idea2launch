@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState, useEffect } from "react";
 import { Search, FolderKanban, CheckSquare } from "lucide-react";
 import { useNavigate } from "react-router-dom";
-import { useStore } from "../lib/store";
+import { useStore, taskHref } from "../lib/store";
 
 export function SearchBox() {
   const { projects, tasks, projectById } = useStore();
@@ -44,9 +44,9 @@ export function SearchBox() {
             </button>
           ))}
           {results.t.map((t) => (
-            <button key={t.id} onClick={() => go(`/projects/${t.project_id}?task=${t.id}`)} className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm hover:bg-slate-50">
+            <button key={t.id} onClick={() => go(taskHref(t))} className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm hover:bg-slate-50">
               <CheckSquare className="size-4 text-brand-500" /><span className="truncate">{t.title}</span>
-              <span className="ml-auto shrink-0 text-xs text-slate-400">{projectById.get(t.project_id)?.code}</span>
+              <span className="ml-auto shrink-0 text-xs text-slate-400">{projectById.get(t.project_id)?.code ?? "No project"}</span>
             </button>
           ))}
         </div>

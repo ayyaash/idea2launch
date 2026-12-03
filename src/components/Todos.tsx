@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { addDays, format, parseISO, subDays } from "date-fns";
 import { CalendarDays, CheckCircle2, ChevronRight, Circle, CircleDot, ExternalLink, FolderKanban, ListTree, Lock, StickyNote, Trash2 } from "lucide-react";
-import { useStore } from "../lib/store";
+import { useStore, taskPlace } from "../lib/store";
 import { useAuth } from "../lib/auth";
 import { supabase, errorText } from "../lib/supabase";
 import { canAddTask } from "../lib/perms";
@@ -144,7 +144,7 @@ export function TodoLink({ item }: { item: TodoItem }) {
       className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-brand-50 hover:text-brand-700">
       {parent ? <ListTree className="size-3 shrink-0" /> : <FolderKanban className="size-3 shrink-0" />}
       <span className="truncate">
-        {parent ? <>Subtask of {parent.title}</> : <>Task in {project ? `${project.code} · ${project.name}` : "a project"}</>}
+        {parent ? <>Subtask of {parent.title}</> : <>Task in {project ? `${project.code} · ${project.name}` : taskPlace(store, item.task)}</>}
       </span>
     </button>
   );

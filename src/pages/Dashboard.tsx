@@ -2,9 +2,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { addDays } from "date-fns";
 import { ChevronLeft, ChevronRight, ChevronDown, FolderKanban, Download, Plus, Filter, LayoutDashboard, AlertTriangle, CalendarClock, CheckCircle2, CalendarRange, CalendarDays, Lightbulb, PauseCircle } from "lucide-react";
-import { useStore } from "../lib/store";
+import { useStore, taskHref, taskPlace } from "../lib/store";
 import { useAuth } from "../lib/auth";
-import { PROJECT_STATUSES, PROJECT_STATUS_BAR, PROJECT_STATUS_LABEL, PROJECT_STATUS_STYLE, fmtShort, isoDay } from "../lib/format";
+import { PROJECT_STATUSES, PROJECT_STATUS_BAR, PROJECT_STATUS_LABEL, PROJECT_STATUS_STYLE, PRIORITY_LABEL, PRIORITY_MARK, PRIORITY_MARK_COLOR, byPriority, fmtShort, isoDay } from "../lib/format";
 import { inYear, isOverdue, isoToday, progressOf, today, weekRange, timelineWindow, scrollWindow, windowBar, type Window } from "../lib/metrics";
 import { canCreateProject } from "../lib/perms";
 import { PendingApprovals } from "../components/Approval";
@@ -49,13 +49,13 @@ export default function Dashboard() {
     .filter((p) => inYear(p, year))
     .filter((p) => !category || (category === "none" ? !p.category_id : p.category_id === category))
     .filter((p) => !lead || p.lead_id === lead)
-    .sort((a, b) => (a.start_date ?? "").localeCompare(b.start_date ?? "") || a.code.localeCompare(b.code)),
+    .sort((a, b) => byPriority(a, b) || (a.start_date ?? "").localeCompare(b.start_date ?? "") || a.code.localeCompare(b.code)),
   [store.projects, year, category, lead]);
   const yearProjects = useMemo(() => baseProjects.filter((p) => !status || p.status === status), [baseProjects, status]);
 
   const kpis = useMemo(() => {
     const ids = new Set(yearProjects.map((p) => p.id));
-    const tasks = store.tasks.filter((t) => ids.has(t.project_id));
+    const tasks = store.tasks.filter((t) => ids.has(t.project_id ?? ""));
     const wk = weekRange(today(), store.settings.week_starts_on);
     const ws = isoDay(wk.start), we = isoDay(wk.end);
     return {
@@ -110,8 +110,24 @@ export default function Dashboard() {
   const firstKey = `${year}|${span}|${win.start.getTime()}|${fit.start.getTime()}`;
   useEffect(() => {
     const now0 = new Date();
-    const target = year === now0.getFullYear() && now0 >= fit.start ? new Date(now0.getFullYear(), now0.getMonth() - 1, 1) : fit.start;
-    requestAnimationFrame(() => { scrollToMonth(target < fit.start ? fit.start : target, false); requestAnimationFrame(measureSeen); });
+    const raw = year === now0.getFullYear() && now0 >= fit.start ? new Date(now0.getFullYear(), now0.getMonth() - 1, 1) : fit.start;
+    const target = raw < fit.start ? fit.start : raw;
+    const place = () => { scrollToMonth(target, false); requestAnimationFrame(measureSeen); };
+    requestAnimationFrame(place);
+    // The timeline can still change width after the first paint (fonts, the right column, the data
+    // arriving in steps), which used to leave it parked at January. Keep it on the target month until
+    // the person scrolls it themselves.
+    const el = scroller.current;
+    const track = el?.firstElementChild;
+    if (!el || !track || typeof ResizeObserver === "undefined") return;
+    let touched = false;
+    const stop = () => { touched = true; };
+    const events = ["wheel", "pointerdown", "touchstart", "keydown"] as const;
+    events.forEach((e) => el.addEventListener(e, stop, { passive: true }));
+    const ro = new ResizeObserver(() => { if (!touched) place(); });
+    ro.observe(track); ro.observe(el);
+    const done = window.setTimeout(() => ro.disconnect(), 4000);
+    return () => { ro.disconnect(); window.clearTimeout(done); events.forEach((e) => el.removeEventListener(e, stop)); };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- re-place only when the year, zoom or span changes
   }, [firstKey, yearProjects.length > 0]);
   // A mouse wheel over the month header scrolls through time.
@@ -139,7 +155,7 @@ export default function Dashboard() {
 
   async function exportYear() {
     const ids = new Set(yearProjects.map((p) => p.id));
-    await exportToExcel(`Idea2Launch-${year}.xlsx`, yearProjects, store.tasks.filter((t) => ids.has(t.project_id)), store);
+    await exportToExcel(`Idea2Launch-${year}.xlsx`, yearProjects, store.tasks.filter((t) => ids.has(t.project_id ?? "")), store);
   }
 
   return (
@@ -182,8 +198,8 @@ export default function Dashboard() {
 
       {/* KPIs */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
+        <Kpi icon={<Lightbulb />} tone="sky" label="Forecasted" note="not started yet" value={countOf("planning")} onClick={() => pickStatus("planning")} active={status === "planning"} />
         <Kpi icon={<FolderKanban />} tone="green" label="Active projects" note={`of ${baseProjects.length} in ${year}`} value={countOf("active")} onClick={() => pickStatus("active")} active={status === "active"} />
-        <Kpi icon={<Lightbulb />} tone="sky" label="Planning" note="not started yet" value={countOf("planning")} onClick={() => pickStatus("planning")} active={status === "planning"} />
         <Kpi icon={<PauseCircle />} tone="amber" label="On hold" note="paused for now" value={countOf("on_hold")} onClick={() => pickStatus("on_hold")} active={status === "on_hold"} />
         <Kpi icon={<CheckCircle2 />} tone="indigo" label="Completed" note={`in ${year}`} value={countOf("completed")} onClick={() => pickStatus("completed")} active={status === "completed"} />
       </div>
@@ -309,6 +325,7 @@ function TimelineRow({ p, win, seen, todayPos, tasks, onOpen }: { p: Project; wi
         <span className="min-w-0">
           <span title={p.name} className="block text-sm leading-snug font-medium break-words text-ink group-hover:text-brand-700">{p.name}</span>
           <span className="flex items-center gap-1.5 text-xs text-slate-500">
+            <span className={cx("font-semibold", PRIORITY_MARK_COLOR[p.priority ?? "medium"])} title={`${PRIORITY_LABEL[p.priority ?? "medium"]} priority`}>{PRIORITY_MARK[p.priority ?? "medium"]}</span>
             <span className="font-mono text-[11px]">{p.code}</span>·<span>{prog.pct}%</span>
           </span>
         </span>
@@ -346,11 +363,11 @@ function MiniTaskList({ tasks, empty }: { tasks: Task[]; empty: string }) {
         const p = store.projectById.get(t.project_id);
         return (
           <li key={t.id}>
-            <Link to={`/projects/${t.project_id}?task=${t.id}`} className="flex items-center gap-2.5 px-4 py-2.5 hover:bg-slate-50">
+            <Link to={taskHref(t)} className="flex items-center gap-2.5 px-4 py-2.5 hover:bg-slate-50">
               <Avatar person={t.owner_id ? store.profileById.get(t.owner_id) : undefined} size={24} />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-medium">{t.title}</span>
-                <span className="block truncate text-xs text-slate-500"><span className="font-mono text-[11px]">{p?.code}</span> · {p?.name}</span>
+                <span className="block truncate text-xs text-slate-500">{p ? <><span className="font-mono text-[11px]">{p.code}</span> · {p.name}</> : taskPlace(store, t)}</span>
               </span>
               <DueBadge task={t} />
             </Link>

@@ -5,14 +5,14 @@ import { useStore } from "../lib/store";
 import { useAuth } from "../lib/auth";
 import { supabase } from "../lib/supabase";
 import { canApprove } from "../lib/perms";
-import { PROJECT_STATUSES, PROJECT_STATUS_LABEL } from "../lib/format";
-import type { Project, ProjectStatus } from "../lib/types";
+import { PRIORITIES, PRIORITY_LABEL, PRIORITY_MARK, PROJECT_STATUSES, PROJECT_STATUS_LABEL } from "../lib/format";
+import type { Priority, Project, ProjectStatus } from "../lib/types";
 import { Button, Field, Input, Modal, Select, Textarea, cx } from "./ui";
 import { Copy, FileStack, FolderKanban, Square } from "lucide-react";
 import { PersonSelect, ProjectSearchSelect } from "./pickers";
 import { suggestCode } from "../lib/projectCode";
 
-type Draft = Pick<Project, "code" | "name" | "description" | "category_id" | "status" | "lead_id" | "start_date" | "end_date">;
+type Draft = Pick<Project, "code" | "name" | "description" | "category_id" | "status" | "priority" | "lead_id" | "start_date" | "end_date">;
 
 type Source = "blank" | "template" | "project";
 
@@ -50,7 +50,7 @@ export function ProjectForm({ open, onClose, project, fromTemplate }: { open: bo
     const today = new Date().toISOString().slice(0, 10);
     const blank: Draft = {
       code: suggestCode(store.projectCodes, store.categories[0], today), name: "", description: "", category_id: store.categories[0]?.id ?? null,
-      status: "planning", lead_id: me && me.role !== "admin" && me.role !== "manager" ? me.id : null,
+      status: "planning", priority: "medium", lead_id: me && me.role !== "admin" && me.role !== "manager" ? me.id : null,
       start_date: today, end_date: null,
     };
     setD(project ? { ...project } : blank);
@@ -113,7 +113,7 @@ export function ProjectForm({ open, onClose, project, fromTemplate }: { open: bo
       }), { success: `Project created from the ${template.is_template ? "template" : "copy"}${canApprove(me) ? "" : " and sent for approval"}` });
       if (newId) {
         // the copy starts from the template's details; apply what was chosen in this form
-        await supabase.from("projects").update({ category_id: d.category_id, status: d.status, end_date: d.end_date, description: d.description }).eq("id", newId);
+        await supabase.from("projects").update({ category_id: d.category_id, status: d.status, priority: d.priority, end_date: d.end_date, description: d.description }).eq("id", newId);
         await store.refresh();
       }
       setBusy(false);
@@ -173,11 +173,18 @@ export function ProjectForm({ open, onClose, project, fromTemplate }: { open: bo
             {store.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </Select>
         </Field>
-        <Field label="Status">
-          <Select value={d.status} onChange={(e) => set("status", e.target.value as ProjectStatus)}>
-            {PROJECT_STATUSES.map((s) => <option key={s} value={s}>{PROJECT_STATUS_LABEL[s]}</option>)}
-          </Select>
-        </Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Status">
+            <Select value={d.status} onChange={(e) => set("status", e.target.value as ProjectStatus)}>
+              {PROJECT_STATUSES.map((s) => <option key={s} value={s}>{PROJECT_STATUS_LABEL[s]}</option>)}
+            </Select>
+          </Field>
+          <Field label="Priority">
+            <Select value={d.priority ?? "medium"} onChange={(e) => set("priority", e.target.value as Priority)}>
+              {PRIORITIES.map((p) => <option key={p} value={p}>{PRIORITY_MARK[p]}  {PRIORITY_LABEL[p]}</option>)}
+            </Select>
+          </Field>
+        </div>
         <Field label="Project lead"><PersonSelect value={d.lead_id} onChange={(v) => set("lead_id", v)} placeholder="No lead yet" /></Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Start date"><Input type="date" value={d.start_date ?? ""} onChange={(e) => set("start_date", e.target.value || null)} /></Field>
