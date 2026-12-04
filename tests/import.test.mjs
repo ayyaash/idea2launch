@@ -75,3 +75,12 @@ test("leaving tasks out drops their subtasks and the links that point to them", 
   assert.equal(b.tasks.length, 5);
   assert.equal(b.droppedLinks, 0);
 });
+
+test("names after a comma in the owner column become collaborators", () => {
+  const csv = ["Task,Resource Names", "Design,\"Asha, Ravi\"", "Build,Ravi[50%];Asha"].join("\n");
+  const plan = buildPlan(rowsFromSheet(parseCsv(csv)), "CSV", { projectCode: "X", profiles: people, existing: [], skipExisting: false });
+  assert.equal(plan.tasks[0].ownerId, "u1");
+  assert.deepEqual(plan.tasks[0].collaboratorIds, ["u2"]);
+  assert.equal(plan.tasks[1].ownerId, "u2");
+  assert.deepEqual(plan.tasks[1].collaboratorIds, ["u1"]);
+});

@@ -135,11 +135,11 @@ export function ImportPreview({ plan, excluded, onExcluded, maxHeight = "46vh" }
         <button type="button" className="font-medium text-brand-600 hover:text-brand-700 disabled:text-slate-400" disabled={onCount === 0} onClick={() => setAll(false)}>Select none</button>
       </div>
       <div className="mt-2 overflow-auto rounded-lg ring-1 ring-line scroll-thin" style={{ maxHeight }}>
-        <table className="w-full min-w-[660px] text-sm">
+        <table className="w-full min-w-[760px] text-sm">
           <thead className="sticky top-0 z-[1] bg-slate-50 text-left text-xs text-slate-500">
             <tr>
               <th className="w-9 py-2 pl-3"><TickBox label="Select all tasks" checked={all} mixed={!all && onCount > 0} onChange={setAll} /></th>
-              <th className="px-2 py-2 font-medium">Task</th><th className="px-2 py-2 font-medium">Owner</th><th className="px-2 py-2 font-medium">Dates</th><th className="px-2 py-2 font-medium">Priority</th><th className="px-2 py-2 font-medium">Status</th><th className="px-2 py-2 font-medium">Waits on</th>
+              <th className="px-2 py-2 font-medium">Task</th><th className="px-2 py-2 font-medium">Owner</th><th className="px-2 py-2 font-medium">Collaborators</th><th className="px-2 py-2 font-medium">Dates</th><th className="px-2 py-2 font-medium">Priority</th><th className="px-2 py-2 font-medium">Status</th><th className="px-2 py-2 font-medium">Waits on</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-line-soft">
@@ -155,6 +155,8 @@ export function ImportPreview({ plan, excluded, onExcluded, maxHeight = "46vh" }
                   </td>
                   <td className={cx("max-w-64 truncate px-2 py-1.5", t.parentRef ? "pl-7 text-slate-600" : "font-medium text-ink")} title={t.title}>{t.title}</td>
                   <td className="truncate px-2 py-1.5 text-slate-600">{t.ownerId ? store.profileById.get(t.ownerId)?.full_name : <span className="text-slate-300">–</span>}</td>
+                  <td className="max-w-44 truncate px-2 py-1.5 text-slate-600" title={t.collaboratorIds.map((id) => store.profileById.get(id)?.full_name).join(", ")}>
+                    {t.collaboratorIds.length ? t.collaboratorIds.map((id) => store.profileById.get(id)?.full_name.split(" ")[0]).join(", ") : <span className="text-slate-300">–</span>}</td>
                   <td className="whitespace-nowrap px-2 py-1.5 text-slate-600">{t.start || t.due ? `${fmtDate(t.start) || "?"} – ${fmtDate(t.due) || "?"}` : <span className="text-slate-300">–</span>}</td>
                   <td className="px-2 py-1.5 text-slate-600">{PRIORITY_LABEL[t.priority]}</td>
                   <td className="whitespace-nowrap px-2 py-1.5 text-slate-600">{TASK_STATUS_LABEL[t.status]}</td>

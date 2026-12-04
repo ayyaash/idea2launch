@@ -31,7 +31,10 @@ export async function insertPlan(projectId: string, plan: Plan, afterOrder = 0) 
     }
   }
   const collabs = plan.tasks.flatMap((t) => t.collaboratorIds.map((u) => ({ task_id: idOf.get(t.ref)!, user_id: u }))).filter((c) => c.task_id);
-  if (collabs.length) await supabase.from("task_collaborators").insert(collabs);
+  if (collabs.length) {
+    const { error } = await supabase.from("task_collaborators").insert(collabs);
+    if (error) for (const c of collabs) await supabase.from("task_collaborators").insert(c); // add the ones that can be added
+  }
   const deps = plan.tasks.flatMap((t) => [
     ...t.predecessorRefs.map((p) => ({ task_id: idOf.get(t.ref)!, depends_on_id: idOf.get(p)! })),
     ...t.existingPredecessorIds.map((p) => ({ task_id: idOf.get(t.ref)!, depends_on_id: p })),

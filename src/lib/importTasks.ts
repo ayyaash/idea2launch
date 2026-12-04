@@ -223,6 +223,9 @@ export function parseCsv(text: string): string[][] {
 
 /* ------------------------------ Microsoft Project XML ------------------------------ */
 
+/** "Nimal, Sara; Ravi" -> ["Nimal", "Sara", "Ravi"] */
+const splitNames = (v: string) => v.split(/[,;\n]/).map((x) => x.trim()).filter(Boolean);
+
 export function rowsFromProjectXml(xml: string): SourceRow[] {
   const doc = new DOMParser().parseFromString(xml, "application/xml");
   if (doc.getElementsByTagName("parsererror").length) throw new Error("This XML file couldn't be read.");
@@ -241,6 +244,14 @@ export function rowsFromProjectXml(xml: string): SourceRow[] {
     const t = val(a, "TaskUID");
     assigned.set(t, [...(assigned.get(t) ?? []), name]);
   }
+  // Custom text columns renamed in Project (e.g. Text1 shown as "Responsible") are saved as extended
+  // attributes: the project lists each field's alias, and each task holds values by field ID.
+  const defs = all("ExtendedAttribute").filter((e) => e.parentElement?.localName === "ExtendedAttributes");
+  const fieldOf = (re: RegExp) => defs.filter((e) => re.test(val(e, "Alias").toLowerCase())).map((e) => val(e, "FieldID"))[0];
+  const ownerField = fieldOf(/responsib|owner|in charge|assigned|^pic$|lead/);
+  const collabField = fieldOf(/collaborat|support|helper|team/);
+  const custom = (t: Element, field: string | undefined) =>
+    (field && kids(t, "ExtendedAttribute").filter((e) => val(e, "FieldID") === field).map((e) => val(e, "Value"))[0]) || "";
 
   const out: SourceRow[] = [];
   for (const t of kids(tasksEl, "Task")) {
@@ -248,14 +259,17 @@ export function rowsFromProjectXml(xml: string): SourceRow[] {
     const name = val(t, "Name");
     const level = parseInt(val(t, "OutlineLevel") || "1", 10);
     if (!name || val(t, "IsNull") === "1" || level === 0 || uid === "0") continue;
-    const people = assigned.get(uid) ?? [];
+    // "Responsible" column first (its first name is the owner), then the assigned resources;
+    // every name after the first becomes a collaborator
+    const people = [...splitNames(custom(t, ownerField)), ...(assigned.get(uid) ?? []).flatMap(splitNames), ...splitNames(val(t, "Contact"))]
+      .filter((n, i, a) => a.findIndex((m) => m.toLowerCase() === n.toLowerCase()) === i);
     out.push({
       key: uid,
       title: name,
       level,
       parentName: "",
       owner: people[0] ?? "",
-      collaborators: people.slice(1).join(", "),
+      collaborators: [...people.slice(1), ...splitNames(custom(t, collabField))].join(", "),
       start: dateOf(val(t, "Start").slice(0, 10)),
       due: dateOf(val(t, "Finish").slice(0, 10)),
       priority: priorityOf(val(t, "Priority")),
