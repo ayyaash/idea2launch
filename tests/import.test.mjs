@@ -2,7 +2,7 @@
 // Run: npm run test:unit
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildPlan, parseCsv, rowsFromSheet } from "../src/lib/importTasks.ts";
+import { buildPlan, childrenOf, choosePlan, parseCsv, rowsFromSheet } from "../src/lib/importTasks.ts";
 
 const people = [
   { id: "u1", full_name: "Asha Perera", username: "asha", is_active: true, role: "member" },
@@ -49,4 +49,29 @@ test("tasks already in the project are skipped; their new subtasks move under th
 
 test("a sheet without a task column is refused", () => {
   assert.throws(() => rowsFromSheet([["Owner", "Due"], ["Asha", "2026-01-01"]]), /column for task names/);
+});
+
+test("leaving tasks out drops their subtasks and the links that point to them", () => {
+  const csv = [
+    "ID,Task,Main task,Predecessors",
+    "1,Design,,",
+    "2,Sketches,Design,",
+    "3,Tooling,,1",
+    "4,Trial run,,3",
+    "5,Report,,2",
+  ].join("\n");
+  const plan = buildPlan(rowsFromSheet(parseCsv(csv)), "CSV", { projectCode: "X", profiles: people, existing: [], skipExisting: false });
+  const ref = (title) => plan.tasks.find((t) => t.title === title).ref;
+  assert.deepEqual(childrenOf(plan).get(ref("Design")), [ref("Sketches")]);
+  // leaving out the main task Design also leaves out its subtask Sketches
+  const a = choosePlan(plan, new Set([ref("Design")]));
+  assert.deepEqual(a.tasks.map((t) => t.title), ["Tooling", "Trial run", "Report"]);
+  // Tooling waited on Design and Report on Sketches: both links are dropped, Trial run -> Tooling stays
+  assert.equal(a.droppedLinks, 2);
+  assert.deepEqual(a.tasks.find((t) => t.title === "Tooling").predecessorRefs, []);
+  assert.deepEqual(a.tasks.find((t) => t.title === "Trial run").predecessorRefs, [ref("Tooling")]);
+  // nothing left out: the plan is unchanged
+  const b = choosePlan(plan, new Set());
+  assert.equal(b.tasks.length, 5);
+  assert.equal(b.droppedLinks, 0);
 });
