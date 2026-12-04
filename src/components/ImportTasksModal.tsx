@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, FileSpreadsheet, Link2, Upload } from "lucide-react";
 import { useStore } from "../lib/store";
 import { errorText } from "../lib/supabase";
-import { buildPlan, childrenOf, choosePlan, readTaskFile, type FileProjectInfo, type Plan, type SourceRow } from "../lib/importTasks";
+import { buildPlan, childrenOf, choosePlan, depthsOf, readTaskFile, type FileProjectInfo, type Plan, type SourceRow } from "../lib/importTasks";
 import { importedText, insertPlan } from "../lib/importInsert";
 import { PRIORITY_LABEL, TASK_STATUS_LABEL, fmtDate } from "../lib/format";
 import type { Project } from "../lib/types";
@@ -52,7 +52,7 @@ export function TaskFileDrop({ reading, err, onPick, compact }: { reading: boole
         onChange={(e) => { onPick(e.target.files?.[0]); e.target.value = ""; }} />
       {err && <p className="mt-3 flex items-start gap-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800 ring-1 ring-red-200"><AlertTriangle className="mt-0.5 size-4 shrink-0" />{err}</p>}
       <div className="mt-3 space-y-2 text-sm text-slate-600">
-        <p><b>Microsoft Project:</b> choose File › Save As › "XML Format (*.xml)", then upload it. Summary tasks become main tasks, the tasks under them become subtasks, and links become predecessors. A Project export to Excel also works.</p>
+        <p><b>Microsoft Project:</b> choose File › Save As › "XML Format (*.xml)", then upload it. The outline is kept up to 4 levels (1.1.1.1; deeper tasks go in at level 4), and links become predecessors. A Project export to Excel also works.</p>
         {!compact && <p><b>Excel or CSV:</b> one row per task. Columns are found by their headings: Task, Main task (for subtasks), Owner, Collaborators, Start date, Due date, Priority, Status, Predecessors, Description. Only Task is required.</p>}
         {!compact && <p>Owners are matched by username or full name. Predecessors can be the ID numbers from the file (like "2, 4" or "3FS+2d") or task names.</p>}
         <button type="button" onClick={downloadSample} className="inline-flex items-center gap-1.5 font-medium text-brand-600 hover:text-brand-700"><FileSpreadsheet className="size-4" /> Download a sample Excel file</button>
@@ -95,22 +95,25 @@ export function ImportPreview({ plan, excluded, onExcluded, maxHeight = "46vh" }
 }) {
   const store = useStore();
   const kids = useMemo(() => childrenOf(plan), [plan]);
+  const depth = useMemo(() => depthsOf(plan), [plan]);
   const byRef = useMemo(() => new Map(plan.tasks.map((t) => [t.ref, t])), [plan]);
-  const isOn = (ref: string) => {
-    const t = byRef.get(ref);
-    return !excluded.has(ref) && !(t?.parentRef && excluded.has(t.parentRef));
+  const ancestors = (ref: string) => {
+    const out: string[] = [];
+    for (let p = byRef.get(ref)?.parentRef; p && byRef.has(p); p = byRef.get(p)?.parentRef) out.push(p);
+    return out;
   };
+  const descendants = (ref: string): string[] => (kids.get(ref) ?? []).flatMap((k) => [k, ...descendants(k)]);
+  const isOn = (ref: string) => !excluded.has(ref) && !ancestors(ref).some((a) => excluded.has(a));
   const onCount = plan.tasks.filter((t) => isOn(t.ref)).length;
   const all = onCount === plan.tasks.length;
 
   function toggle(ref: string, on: boolean) {
     const next = new Set(excluded);
-    const t = byRef.get(ref);
-    const subs = kids.get(ref) ?? [];
+    const subs = descendants(ref);
     if (on) {
       next.delete(ref);
       subs.forEach((s) => next.delete(s));
-      if (t?.parentRef) next.delete(t.parentRef); // a subtask needs its main task
+      ancestors(ref).forEach((a) => next.delete(a)); // a subtask needs the tasks above it
     } else {
       next.add(ref);
       subs.forEach((s) => next.add(s));
@@ -145,15 +148,16 @@ export function ImportPreview({ plan, excluded, onExcluded, maxHeight = "46vh" }
           <tbody className="divide-y divide-line-soft">
             {shown.map((t) => {
               const on = isOn(t.ref);
-              const subs = kids.get(t.ref) ?? [];
+              const subs = descendants(t.ref);
               const subsOn = subs.filter((s) => !excluded.has(s)).length;
+              const lvl = depth.get(t.ref) ?? 1;
               const w = on ? waits(t) : [];
               return (
                 <tr key={t.ref} className={cx("cursor-pointer hover:bg-slate-50", !on && "opacity-50")} onClick={() => toggle(t.ref, !on)}>
                   <td className="w-9 py-1.5 pl-3" onClick={(e) => e.stopPropagation()}>
                     <TickBox label={`Import ${t.title}`} checked={on} mixed={on && subs.length > 0 && subsOn < subs.length} onChange={(v) => toggle(t.ref, v)} />
                   </td>
-                  <td className={cx("max-w-64 truncate px-2 py-1.5", t.parentRef ? "pl-7 text-slate-600" : "font-medium text-ink")} title={t.title}>{t.title}</td>
+                  <td className={cx("max-w-64 truncate px-2 py-1.5", lvl > 1 ? "text-slate-600" : "font-medium text-ink")} style={lvl > 1 ? { paddingLeft: 8 + (lvl - 1) * 18 } : undefined} title={t.title}>{t.title}</td>
                   <td className="truncate px-2 py-1.5 text-slate-600">{t.ownerId ? store.profileById.get(t.ownerId)?.full_name : <span className="text-slate-300">–</span>}</td>
                   <td className="max-w-44 truncate px-2 py-1.5 text-slate-600" title={t.collaboratorIds.map((id) => store.profileById.get(id)?.full_name).join(", ")}>
                     {t.collaboratorIds.length ? t.collaboratorIds.map((id) => store.profileById.get(id)?.full_name.split(" ")[0]).join(", ") : <span className="text-slate-300">–</span>}</td>

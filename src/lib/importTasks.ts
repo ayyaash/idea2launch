@@ -284,6 +284,9 @@ export function rowsFromProjectXml(xml: string): SourceRow[] {
 
 /* ------------------------------ fitting to the app ------------------------------ */
 
+/** Tasks nest up to 4 levels in the app (1, 1.1, 1.1.1, 1.1.1.1). */
+export const MAX_DEPTH = 4;
+
 interface Ctx {
   projectCode: string;
   profiles: Profile[];
@@ -323,25 +326,34 @@ export function buildPlan(rows: SourceRow[], source: string, ctx: Ctx): Plan {
   };
   const people = (raw: string) => raw.split(/[,;]/).map(person).filter(Boolean) as string[];
 
-  // hierarchy: the app has main tasks and one level of subtasks
+  // hierarchy: tasks nest up to MAX_DEPTH levels (1, 1.1, 1.1.1, 1.1.1.1); deeper ones fold into the last level
   const levels = rows.map((r) => r.level).filter((l): l is number => l !== null);
   const top = levels.length ? Math.min(...levels) : 1;
   let deep = 0;
   const titleCount = new Map<string, number>();
   const planned: (PlannedTask & { key: string; preds: string[] })[] = [];
-  let lastMain: string | null = null;
+  const depthOf = new Map<string, number>();
+  const path: string[] = []; // path[d - 1] = the latest task at depth d
   rows.forEach((r, i) => {
     const ref = `r${i}`;
     let parentRef: string | null = null;
     if (r.parentName) {
-      const p = [...planned].reverse().find((x) => !x.parentRef && x.title.toLowerCase() === r.parentName.toLowerCase());
-      if (p) parentRef = p.ref;
-      else note(`Main task "${r.parentName}" wasn't found, so "${r.title}" is added as a main task.`);
-    } else if (r.level !== null && r.level > top && lastMain) {
-      parentRef = lastMain;
-      if (r.level > top + 1) deep++;
+      const p = [...planned].reverse().find((x) => x.title.toLowerCase() === r.parentName.toLowerCase());
+      if (p) {
+        // under a task at the deepest level: go next to it instead
+        parentRef = depthOf.get(p.ref)! < MAX_DEPTH ? p.ref : p.parentRef;
+        if (parentRef !== p.ref) deep++;
+      } else note(`Main task "${r.parentName}" wasn't found, so "${r.title}" is added as a main task.`);
+    } else if (r.level !== null && r.level > top) {
+      const want = Math.min(r.level - top + 1, MAX_DEPTH);
+      if (r.level - top + 1 > MAX_DEPTH) deep++;
+      // the nearest task above it at a shallower depth (a skipped level in the file attaches higher up)
+      for (let d = Math.min(want - 1, path.length); d >= 1 && !parentRef; d--) parentRef = path[d - 1] ?? null;
     }
-    if (!parentRef) lastMain = ref;
+    const depth = parentRef ? depthOf.get(parentRef)! + 1 : 1;
+    depthOf.set(ref, depth);
+    path.length = depth - 1;
+    path[depth - 1] = ref;
     const ids = r.owner.split(/[,;]/).map((s) => s.trim()).filter(Boolean);
     const ownerId = ids.length ? person(ids[0]) : null;
     const collab = [...ids.slice(1).map(person).filter(Boolean) as string[], ...people(r.collaborators)].filter((id) => id !== ownerId);
@@ -354,7 +366,7 @@ export function buildPlan(rows: SourceRow[], source: string, ctx: Ctx): Plan {
       description: r.description, predecessorRefs: [], existingPredecessorIds: [],
     });
   });
-  if (deep) note(`${deep} task(s) were more than two levels deep. The app has main tasks and subtasks only, so they were added as subtasks of their top-level task.`);
+  if (deep) note(`${deep} task(s) were more than ${MAX_DEPTH} levels deep. Tasks nest up to ${MAX_DEPTH} levels (like 1.1.1.1), so they were added at level ${MAX_DEPTH}.`);
   if (unknown.size) note(`No one in the app matches ${[...unknown].slice(0, 8).map((n) => `"${n}"`).join(", ")}${unknown.size > 8 ? ` and ${unknown.size - 8} more` : ""}. Those tasks are added without that person.`);
 
   // subtask dates must sit inside their main task's dates
@@ -471,8 +483,12 @@ async function readRows(file: File): Promise<{ rows: SourceRow[]; source: string
  * predecessor links to tasks that are left out are dropped (counted in droppedLinks).
  */
 export function choosePlan(plan: Plan, excluded: ReadonlySet<string>): Plan & { droppedLinks: number } {
-  const off = (t: PlannedTask) => excluded.has(t.ref) || (!!t.parentRef && !t.parentRef.startsWith("existing:") && excluded.has(t.parentRef));
-  const tasks = plan.tasks.filter((t) => !off(t));
+  const parent = new Map(plan.tasks.map((t) => [t.ref, t.parentRef]));
+  const off = (ref: string) => {
+    for (let r: string | null | undefined = ref, n = 0; r && !r.startsWith("existing:") && n < 20; r = parent.get(r), n++) if (excluded.has(r)) return true;
+    return false;
+  };
+  const tasks = plan.tasks.filter((t) => !off(t.ref));
   const kept = new Set(tasks.map((t) => t.ref));
   let droppedLinks = 0;
   const out = tasks.map((t) => {
@@ -483,9 +499,24 @@ export function choosePlan(plan: Plan, excluded: ReadonlySet<string>): Plan & { 
   return { ...plan, tasks: out, droppedLinks };
 }
 
-/** Subtasks of each main task in the plan (by ref). */
+/** Direct subtasks of each task in the plan (by ref). */
 export function childrenOf(plan: Plan): Map<string, string[]> {
   const m = new Map<string, string[]>();
   for (const t of plan.tasks) if (t.parentRef && !t.parentRef.startsWith("existing:")) m.set(t.parentRef, [...(m.get(t.parentRef) ?? []), t.ref]);
+  return m;
+}
+
+/** Depth of each planned task: 1 for a main task (or one under a task already in the project: 2). */
+export function depthsOf(plan: Plan): Map<string, number> {
+  const parent = new Map(plan.tasks.map((t) => [t.ref, t.parentRef]));
+  const m = new Map<string, number>();
+  const get = (ref: string): number => {
+    if (m.has(ref)) return m.get(ref)!;
+    const p = parent.get(ref);
+    const d = !p ? 1 : p.startsWith("existing:") ? 2 : get(p) + 1;
+    m.set(ref, d);
+    return d;
+  };
+  plan.tasks.forEach((t) => get(t.ref));
   return m;
 }
