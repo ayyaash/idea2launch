@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { addDays, differenceInCalendarDays, eachWeekOfInterval, format, max as maxDate, min as minDate, startOfDay } from "date-fns";
 import { List, KanbanSquare, GanttChart, Users, Pencil, Trash2, Download, ArrowLeft, CalendarRange, X, Lock, ChevronLeft, ChevronRight, Copy as CopyIcon, GripVertical, Upload, Plus, ChevronDown, FileStack, Rocket, ListTree } from "lucide-react";
@@ -21,7 +21,7 @@ import { useToast } from "../components/Toast";
 import { planDays } from "./Templates";
 import { CopyProjectModal } from "../components/CopyProjectModal";
 import { ImportTasksModal } from "../components/ImportTasksModal";
-import { CreatedBy, TaskNumber, TaskRow, TaskTableHeader, TrialSubtaskRow } from "../components/TaskRow";
+import { TaskNumber, TaskRow, TaskTableHeader, TrialSubtaskRow } from "../components/TaskRow";
 import { DueBadge, QuickAdd, useOpenTask, useStatusChange } from "../components/TaskPanel";
 import { PeoplePicker } from "../components/pickers";
 
@@ -282,6 +282,26 @@ function ListView({ projectId, tasks, canEdit, canAdd, template }: { projectId: 
   const drag = useTaskReorder(projectId);
   const setMode = (m: "none" | "status") => { setGroupBy(m); try { localStorage.setItem("i2l-group", m); } catch { /* ignore */ } };
 
+  // a task row, then (when opened) its subtasks and trials linked as subtasks, at every level
+  const renderTree = (t: Task, depth: number): ReactNode => {
+    const subs = tasks.filter((s) => s.parent_id === t.id);
+    const trialSubs = store.taskTrials.filter((l) => l.task_id === t.id && l.kind === "subtask");
+    const hasSubs = subs.length + trialSubs.length > 0;
+    const open = hasSubs && expanded.has(t.id);
+    return (
+      <div key={t.id}>
+        <div {...drag.rowProps(t)}>
+          <TaskRow task={t} canEdit={canEdit} depth={depth} expanded={open} dragHandle={canEdit && drag.handle(t)}
+            onToggleExpand={hasSubs ? () => toggle(expanded, t.id, setExpanded) : undefined} />
+        </div>
+        {open && subs.map((s) => renderTree(s, depth + 1))}
+        {open && trialSubs.map((l) => (
+          <TrialSubtaskRow key={l.trial_id} trial={l.trial} projectId={projectId} depth={depth + 1} gripSpace={canEdit} />
+        ))}
+      </div>
+    );
+  };
+
   const groups: Group[] = groupBy === "status"
     ? TASK_STATUSES.map((st) => ({ key: st, title: TASK_STATUS_LABEL[st], dot: TASK_STATUS_DOT[st], status: st, tasks: topLevel.filter((t) => t.status === st) }))
     : [{ key: "all", title: "Tasks", tasks: topLevel }];
@@ -318,28 +338,7 @@ function ListView({ projectId, tasks, canEdit, canAdd, template }: { projectId: 
               )}
               {!isCollapsed && (
                 <>
-                  {g.tasks.map((t) => {
-                    const subs = tasks.filter((s) => s.parent_id === t.id);
-                    const trialSubs = store.taskTrials.filter((l) => l.task_id === t.id && l.kind === "subtask");
-                    const hasSubs = subs.length + trialSubs.length > 0;
-                    const open = hasSubs && expanded.has(t.id);
-                    return (
-                      <div key={t.id}>
-                        <div {...drag.rowProps(t)}>
-                          <TaskRow task={t} canEdit={canEdit} expanded={open} dragHandle={canEdit && drag.handle(t)}
-                            onToggleExpand={hasSubs ? () => toggle(expanded, t.id, setExpanded) : undefined} />
-                        </div>
-                        {open && subs.map((s) => (
-                          <div key={s.id} {...drag.rowProps(s)}>
-                            <TaskRow task={s} canEdit={canEdit} depth={1} dragHandle={canEdit && drag.handle(s)} />
-                          </div>
-                        ))}
-                        {open && trialSubs.map((l) => (
-                          <TrialSubtaskRow key={l.trial_id} trial={l.trial} projectId={projectId} gripSpace={canEdit} />
-                        ))}
-                      </div>
-                    );
-                  })}
+                  {g.tasks.map((t) => renderTree(t, 0))}
                   {groupBy === "none" && g.tasks.length === 0 && (
                     <p className="px-4 pt-6 pb-3 text-center text-sm text-slate-500">No tasks yet.{canAdd ? " Type the first task's name below and press Enter." : ""}</p>
                   )}
@@ -482,7 +481,6 @@ function BoardView({ projectId, tasks, canEdit, canAdd }: { projectId: string; t
                         <Pill className={PRIORITY_STYLE[t.priority]}><span className="mr-1 font-semibold tracking-tight">{PRIORITY_MARK[t.priority]}</span>{PRIORITY_LABEL[t.priority]}</Pill>
                         {blocked && <Pill className="bg-amber-50 text-amber-800 ring-amber-200"><Lock className="size-3" />Waiting</Pill>}
                         {subs.length > 0 && <span className="text-xs text-slate-500">{subs.filter((s) => s.status === "done").length}/{subs.length} subtasks</span>}
-                        <CreatedBy task={t} className="ml-auto inline-flex" />
                       </div>
                       <div className="mt-2 flex items-center justify-between">
                         <DueBadge task={t} />

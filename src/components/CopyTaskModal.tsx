@@ -5,6 +5,7 @@ import { supabase } from "../lib/supabase";
 import { canEditProject } from "../lib/perms";
 import type { Task } from "../lib/types";
 import { Button, Field, Input, Modal, Select } from "./ui";
+import { descendantsOf } from "../lib/taskNumbers";
 
 export function CopyTaskModal({ open, task, onClose, onCopied }: {
   open: boolean; task: Task; onClose: () => void; onCopied: (newId: string) => void;
@@ -23,7 +24,7 @@ export function CopyTaskModal({ open, task, onClose, onCopied }: {
   }, [open, task.id]);
 
   const targets = store.projects.filter((p) => canEditProject(me, p, store.membersOf(p.id)));
-  const subCount = store.tasks.filter((t) => t.parent_id === task.id).length;
+  const subCount = descendantsOf(task.id, store.tasks).length;
 
   async function copy() {
     setBusy(true);
