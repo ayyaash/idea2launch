@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { addDays } from "date-fns";
-import { ChevronLeft, ChevronRight, ChevronDown, FolderKanban, Download, Plus, Filter, LayoutDashboard, AlertTriangle, CalendarClock, CheckCircle2, CalendarRange, CalendarDays, Lightbulb, PauseCircle } from "lucide-react";
+import { ChevronLeft, ChevronRight, ChevronDown, FolderKanban, Download, Plus, Filter, LayoutDashboard, AlertTriangle, CalendarClock, CheckCircle2, CalendarRange, CalendarDays, Lightbulb, PauseCircle, X } from "lucide-react";
 import { useStore, taskHref, taskPlace } from "../lib/store";
 import { useAuth } from "../lib/auth";
 import { PROJECT_STATUSES, PROJECT_STATUS_BAR, PROJECT_STATUS_LABEL, PROJECT_STATUS_STYLE, PRIORITY_LABEL, PRIORITY_MARK, PRIORITY_MARK_COLOR, byPriority, fmtShort, isoDay } from "../lib/format";
@@ -208,7 +208,18 @@ export default function Dashboard() {
         {/* Year timeline */}
         <Card className="min-w-0 overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-soft px-4 py-3">
-            <h2 className="flex items-center gap-2 text-[15px] font-semibold"><CalendarRange className="size-[18px] text-slate-400" aria-hidden />Projects in {year} <span className="text-sm font-normal text-slate-400 tabular-nums">{yearProjects.length}</span></h2>
+            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
+              <h2 className="flex items-center gap-2 text-[15px] font-semibold"><CalendarRange className="size-[18px] shrink-0 text-slate-400" aria-hidden />{status ? `${PROJECT_STATUS_LABEL[status]} projects` : "Projects"} in {year} <span className="text-sm font-normal text-slate-400 tabular-nums">{yearProjects.length}</span></h2>
+              {(status || category || lead) && (
+                <div className="flex flex-wrap items-center gap-1.5" aria-label="Filters applied">
+                  {category && <FilterChip label={category === "none" ? "No category" : store.categoryById.get(category)?.name ?? "Category"} onClear={() => setCategory("")} />}
+                  {lead && <FilterChip label={`Lead: ${store.profiles.find((p) => p.id === lead)?.full_name ?? "Unknown"}`} onClear={() => setLead("")} />}
+                  {(status || (category && lead)) && (
+                    <button className="inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-xs font-medium text-slate-500 hover:bg-slate-100 hover:text-ink" onClick={() => { setCategory(""); setStatus(""); setLead(""); }}><X className="size-3" />Show all</button>
+                  )}
+                </div>
+              )}
+            </div>
             <div className="flex flex-wrap items-center gap-2">
               <Select aria-label="Months shown" value={span} className="h-8 w-auto py-1 text-[13px]"
                 onChange={(e) => { const v = Number(e.target.value) as Span; setSpan(v); try { localStorage.setItem("i2l.timelineSpan", String(v)); } catch { /* ignore */ } }}>
@@ -380,4 +391,13 @@ function MiniTaskList({ tasks, empty }: { tasks: Task[]; empty: string }) {
 
 export function ProjectStatusPill({ status }: { status: ProjectStatus }) {
   return <Pill className={PROJECT_STATUS_STYLE[status]}>{PROJECT_STATUS_LABEL[status]}</Pill>;
+}
+
+function FilterChip({ label, onClear }: { label: string; onClear: () => void }) {
+  return (
+    <span className="inline-flex max-w-[16rem] items-center gap-1 rounded-full bg-brand-50 py-0.5 pl-2.5 pr-1 text-xs font-medium text-brand-700 ring-1 ring-inset ring-brand-200">
+      <span className="truncate">{label}</span>
+      <button aria-label={`Remove filter ${label}`} title="Remove filter" className="rounded-full p-0.5 hover:bg-brand-100" onClick={onClear}><X className="size-3" /></button>
+    </span>
+  );
 }
