@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLocation } from "react-router-dom";
+import { numberTasks } from "./taskNumbers";
 import { supabase, fetchAll, errorText } from "./supabase";
 import { useAuth } from "./auth";
 import { setAvatarOrder } from "./format";
@@ -42,6 +43,8 @@ interface Store extends Data {
   categoryById: Map<string, Category>;
   plantById: Map<string, Plant>;
   taskById: Map<string, Task>;
+  /** Outline number of each project task: main tasks 1, 2, 3 in list order, subtasks 1.1, 1.2, deeper 1.1.1. Tasks without a project have none. */
+  taskNumber: Map<string, string>;
   internById: Map<string, Intern>;
   membersOf: (projectId: string | null) => Set<string>;
   /** Predecessors of a task that aren't Done yet: tasks and linked trials. */
@@ -207,6 +210,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const plantById = new Map(data.plants.map((p) => [p.id, p]));
     const taskById = new Map(data.tasks.map((t) => [t.id, t]));
     const internById = new Map(data.interns.map((i) => [i.id, i]));
+    const taskNumber = numberTasks(data.tasks);
     const memberMap = new Map<string, Set<string>>();
     for (const m of data.members) {
       if (!memberMap.has(m.project_id)) memberMap.set(m.project_id, new Set());
@@ -219,7 +223,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       trials: data.taskTrials.filter((l) => l.task_id === id && l.kind === "predecessor" && l.trial.status !== "done").map((l) => l.trial),
     });
     return {
-      ...data, projects, tasks, templates, templateTasks, profileById, projectById, categoryById, plantById, taskById, internById, blockersOf,
+      ...data, projects, tasks, templates, templateTasks, profileById, projectById, categoryById, plantById, taskById, taskNumber, internById, blockersOf,
       membersOf: (id: string | null) => (id && memberMap.get(id)) || empty,
       refresh, refreshNotifications, mutate, patchTask, patchProject, reorderTasks,
     };

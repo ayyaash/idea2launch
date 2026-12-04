@@ -120,6 +120,7 @@ function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => void })
 
   const parent = task.parent_id ? store.taskById.get(task.parent_id) : undefined;
   const subtasks = store.tasks.filter((t) => t.parent_id === task.id);
+  const creator = task.created_by ? store.profileById.get(task.created_by) : undefined;
   const collabRows = store.collaborators.filter((c) => c.task_id === task.id);
   const collaborators = collabRows.map((c) => c.user_id);
   const waitingOn = store.dependencies.filter((d) => d.task_id === task.id).map((d) => store.taskById.get(d.depends_on_id)).filter(Boolean) as Task[];
@@ -198,6 +199,11 @@ function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => void })
             </span>
           )}
           {parent && (<><ArrowRight className="size-3" /><button className="hover:text-brand-600" onClick={() => openTask(parent.id)}>{parent.title}</button></>)}
+          {store.taskNumber.get(task.id) && (
+            <span className="ml-1 rounded-md bg-slate-100 px-1.5 py-0.5 font-medium text-slate-600 tabular-nums" title="Task number in this project">
+              Task {store.taskNumber.get(task.id)}
+            </span>
+          )}
         </div>
 
         <EditableTitle value={task.title} disabled={!canEdit} onSave={(title) => patch({ title })} done={done} />
@@ -247,6 +253,14 @@ function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => void })
           </>)}
           <dt className="text-slate-500">Owner</dt>
           <dd className="max-w-60"><OwnerQuickPick field value={task.owner_id} internName={task.intern_name} projectId={task.project_id} disabled={!canEdit} onChange={(owner_id, intern_name) => patch({ owner_id, intern_name })} /></dd>
+          {creator && (<>
+            <dt className="text-slate-500">Created by</dt>
+            <dd className="flex min-h-9 items-center gap-2 px-2 text-sm text-slate-700">
+              <Avatar person={creator} size={22} />
+              <span className="truncate">{creator.full_name || creator.username}</span>
+              <span className="shrink-0 text-xs text-slate-400">· {fmtDate(task.created_at, "d MMM yyyy")}</span>
+            </dd>
+          </>)}
           <dt className="self-start pt-1 text-slate-500">Collaborators</dt>
           <dd className="flex min-h-9 flex-wrap items-center gap-1.5 px-2 py-1">
             {collabRows.map((c) => (
@@ -307,7 +321,7 @@ function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => void })
                   {s.status === "done" ? <CheckCircle2 className="size-[18px] text-emerald-600" /> : <Circle className="size-[18px] text-slate-400 hover:text-emerald-600" />}
                 </button>
                 <button className={cx("flex-1 truncate text-left text-sm hover:text-brand-600", s.status === "done" && "text-slate-400 line-through")}
-                  onClick={() => openTask(s.id)}>{s.title}</button>
+                  onClick={() => openTask(s.id)}>{store.taskNumber.get(s.id) && <span className="mr-1.5 text-slate-400 tabular-nums">{store.taskNumber.get(s.id)}</span>}{s.title}</button>
                 <DueBadge task={s} />
                 {s.owner_id && <Avatar person={store.profileById.get(s.owner_id)} size={22} />}
               </li>

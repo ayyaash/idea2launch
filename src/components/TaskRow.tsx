@@ -59,7 +59,7 @@ export function TaskRow({ task, canEdit, showProject, depth = 0, expanded, onTog
         </button>
         <button onClick={() => openTask(task.id)} className="min-w-0 flex-1 text-left">
           <span className={cx("block truncate text-sm", done ? "text-slate-400 line-through" : "font-medium text-ink")}>
-            {task.title}
+            <TaskNumber id={task.id} />{task.title}
           </span>
           {(showProject || parent) && (
             <span className="block truncate text-xs text-slate-500">
@@ -67,6 +67,7 @@ export function TaskRow({ task, canEdit, showProject, depth = 0, expanded, onTog
             </span>
           )}
         </button>
+        <CreatedBy task={task} className="hidden lg:inline-flex" />
         {blocked && <Lock className="size-3.5 shrink-0 text-amber-600" aria-label="Waiting on a predecessor" />}
         {subs.length + trialSubs.length > 0 && (
           <span className="flex shrink-0 items-center gap-0.5 text-xs text-slate-500" title={trialSubs.length ? `Subtasks, including ${trialSubs.length} trial${trialSubs.length > 1 ? "s" : ""}` : "Subtasks"}>
@@ -124,6 +125,27 @@ export function TaskRow({ task, canEdit, showProject, depth = 0, expanded, onTog
         </QuickPopover>
       </div>
     </div>
+  );
+}
+
+/** The task's outline number (1, 1.2, 1.2.1) in front of its name. Tasks without a project have none. */
+export function TaskNumber({ id, className }: { id: string; className?: string }) {
+  const n = useStore().taskNumber.get(id);
+  if (!n) return null;
+  return <span className={cx("mr-1.5 font-normal text-slate-400 tabular-nums", className)}>{n}</span>;
+}
+
+/** Small "by Kasun" tag: who created the task. */
+export function CreatedBy({ task, className }: { task: Task; className?: string }) {
+  const store = useStore();
+  const who = task.created_by ? store.profileById.get(task.created_by) : undefined;
+  if (!who) return null;
+  const name = who.full_name || who.username;
+  return (
+    <span title={`Created by ${name}`}
+      className={cx("max-w-28 shrink-0 items-center rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-500", className)}>
+      <span className="truncate">by {name.split(" ")[0]}</span>
+    </span>
   );
 }
 

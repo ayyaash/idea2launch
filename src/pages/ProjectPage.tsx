@@ -21,7 +21,7 @@ import { useToast } from "../components/Toast";
 import { planDays } from "./Templates";
 import { CopyProjectModal } from "../components/CopyProjectModal";
 import { ImportTasksModal } from "../components/ImportTasksModal";
-import { TaskRow, TaskTableHeader, TrialSubtaskRow } from "../components/TaskRow";
+import { CreatedBy, TaskNumber, TaskRow, TaskTableHeader, TrialSubtaskRow } from "../components/TaskRow";
 import { DueBadge, QuickAdd, useOpenTask, useStatusChange } from "../components/TaskPanel";
 import { PeoplePicker } from "../components/pickers";
 
@@ -477,11 +477,12 @@ function BoardView({ projectId, tasks, canEdit, canAdd }: { projectId: string; t
                     <article key={t.id} draggable={canEdit} onDragStart={() => setDragId(t.id)} onDragEnd={() => { setDragId(null); setOver(null); }}
                       onClick={() => openTask(t.id)} aria-label={t.title}
                       className={cx("cursor-pointer rounded-xl bg-white p-3 shadow-card ring-1 ring-line hover:shadow-md hover:ring-slate-300", dragId === t.id && "opacity-50")}>
-                      <p className={cx("text-sm font-medium", t.status === "done" && "text-slate-400 line-through")}>{t.title}</p>
+                      <p className={cx("text-sm font-medium", t.status === "done" && "text-slate-400 line-through")}><TaskNumber id={t.id} />{t.title}</p>
                       <div className="mt-2 flex flex-wrap items-center gap-1.5">
                         <Pill className={PRIORITY_STYLE[t.priority]}><span className="mr-1 font-semibold tracking-tight">{PRIORITY_MARK[t.priority]}</span>{PRIORITY_LABEL[t.priority]}</Pill>
                         {blocked && <Pill className="bg-amber-50 text-amber-800 ring-amber-200"><Lock className="size-3" />Waiting</Pill>}
                         {subs.length > 0 && <span className="text-xs text-slate-500">{subs.filter((s) => s.status === "done").length}/{subs.length} subtasks</span>}
+                        <CreatedBy task={t} className="ml-auto inline-flex" />
                       </div>
                       <div className="mt-2 flex items-center justify-between">
                         <DueBadge task={t} />
@@ -655,7 +656,7 @@ function TimelineView({ tasks, range }: { tasks: Task[]; range?: { start: string
                   onMouseEnter={() => setHover(t.id)} onMouseLeave={() => setHover(null)}>
                   <button onClick={() => openTask(t.id)} className="sticky left-0 z-[4] flex min-w-0 items-center gap-2 border-r border-line bg-white px-3 text-left sm:px-4">
                     {locked ? <Lock className="size-3 shrink-0 text-red-500" /> : <span className={cx("size-2 shrink-0 rounded-full", TASK_STATUS_DOT[t.status])} />}
-                    <span className={cx("truncate text-sm", t.parent_id && "pl-3 text-slate-600", dim && "opacity-50")}>{t.title}</span>
+                    <span className={cx("truncate text-sm", t.parent_id && "pl-3 text-slate-600", dim && "opacity-50")}><TaskNumber id={t.id} />{t.title}</span>
                   </button>
                   <div className="relative">
                     {weeks.map((w) => <div key={w.toISOString()} className={cx("absolute inset-y-0 border-l", w.getDate() <= 7 ? "border-line" : "border-line-soft")} style={{ left: px(w) }} />)}
