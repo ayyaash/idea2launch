@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { addDays, differenceInCalendarDays, eachWeekOfInterval, format, max as maxDate, min as minDate, startOfDay } from "date-fns";
+import { addDays, differenceInCalendarDays, eachMonthOfInterval, eachWeekOfInterval, format, max as maxDate, min as minDate, startOfDay } from "date-fns";
 import { List, KanbanSquare, GanttChart, Users, Pencil, Trash2, Download, ArrowLeft, CalendarRange, X, Lock, ChevronLeft, ChevronRight, Copy as CopyIcon, GripVertical, Upload, Plus, ChevronDown, FileStack, Rocket, ListTree } from "lucide-react";
 import { useStore } from "../lib/store";
 import { useAuth } from "../lib/auth";
@@ -509,7 +509,9 @@ function BoardView({ projectId, tasks, canEdit, canAdd }: { projectId: string; t
 
 /* ------------------------------ Timeline ------------------------------ */
 const ROW_H = 34;
-const DAY_W = 18;
+/** Time frames for the project timeline: how many months fit on screen (the rest scrolls). */
+type Frame = 1 | 3 | 6 | 12;
+const FRAMES: Frame[] = [1, 3, 6, 12];
 /** Scrolls through time like the dashboard timeline: it covers the whole project and keeps going to the right. */
 function TimelineView({ tasks, range }: { tasks: Task[]; range?: { start: string | null; end: string | null } }) {
   const store = useStore();
@@ -525,6 +527,21 @@ function TimelineView({ tasks, range }: { tasks: Task[]; range?: { start: string
   const [more, setMore] = useState(0);
   // which part of the track (in px) is on screen, so bars scrolled out of view can leave a hint
   const [view, setView] = useState({ l: 0, r: 0 });
+  // time frame: how many months fit on screen (remembered on this device)
+  const [frame, setFrame] = useState<Frame>(() => { try { const v = Number(localStorage.getItem("i2l.projectTimelineFrame")); return (FRAMES.includes(v as Frame) ? v : 3) as Frame; } catch { return 3; } });
+  // main tasks (and subtasks with their own subtasks) folded away, remembered on this device
+  const [folded, setFolded] = useState<Set<string>>(() => { try { return new Set(JSON.parse(localStorage.getItem("i2l.timelineFolded") || "[]") as string[]); } catch { return new Set(); } });
+  const saveFolded = (next: Set<string>) => { setFolded(next); try { localStorage.setItem("i2l.timelineFolded", JSON.stringify([...next])); } catch { /* ignore */ } };
+  const toggleFold = (id: string) => { const next = new Set(folded); if (next.has(id)) next.delete(id); else next.add(id); saveFolded(next); };
+  const viewW = view.r - view.l;
+  const DAY_W = viewW > 0 ? Math.max(1.5, viewW / (frame * 30.44)) : 18;
+  // Keep the same date at the left edge when the time frame (or the screen width) changes.
+  // (Remembered in days, because the browser clamps the scroll position as soon as the track shrinks.)
+  const leftDays = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (el && leftDays.current !== null) el.scrollLeft = leftDays.current * DAY_W;
+  }, [DAY_W]);
   const measure = () => {
     const el = scroller.current; if (!el) return;
     const l = el.scrollLeft, r = el.scrollLeft + el.clientWidth - NAME_COL;
@@ -532,8 +549,9 @@ function TimelineView({ tasks, range }: { tasks: Task[]; range?: { start: string
   };
   const onScroll = () => {
     const el = scroller.current; if (!el) return;
+    leftDays.current = el.scrollLeft / DAY_W;
     measure();
-    if (el.scrollLeft + el.clientWidth > el.scrollWidth - 8 * 7 * DAY_W && more < 520) setMore((m) => m + 26);
+    if (el.scrollLeft + el.clientWidth > el.scrollWidth - Math.max(8 * 7 * DAY_W, el.clientWidth) && more < 520) setMore((m) => m + 26);
   };
   useEffect(() => {
     const el = scroller.current; if (!el) return;
@@ -562,7 +580,7 @@ function TimelineView({ tasks, range }: { tasks: Task[]; range?: { start: string
   const ws = store.settings.week_starts_on;
   const projStart = toDate(range?.start ?? null), projEnd = toDate(range?.end ?? null);
   const from = startOfDay(addDays(minDate([...starts, today(), ...(projStart ? [projStart] : [])]), -28));
-  const to = startOfDay(addDays(maxDate([...ends, today(), ...(projEnd ? [projEnd] : [])]), 7 * (12 + more)));
+  const to = startOfDay(addDays(maxDate([...ends, today(), ...(projEnd ? [projEnd] : [])]), 7 * (12 + more) + 31 * frame));
   const weeks = eachWeekOfInterval({ start: from, end: to }, { weekStartsOn: ws });
   const first = weeks[0];
   const totalDays = differenceInCalendarDays(addDays(weeks[weeks.length - 1], 7), first);
@@ -570,12 +588,17 @@ function TimelineView({ tasks, range }: { tasks: Task[]; range?: { start: string
   const px = (d: Date) => differenceInCalendarDays(d, first) * DAY_W;
   const scrollToDate = (d: Date, smooth = true) => scroller.current?.scrollTo({ left: Math.max(0, px(addDays(d, -7))), behavior: smooth ? "smooth" : "auto" });
   const scrollWeeks = (n: number) => scroller.current?.scrollBy({ left: n * 7 * DAY_W, behavior: "smooth" });
+  const stepWeeks = frame === 1 ? 1 : frame * 2;
+  // at wide time frames the week labels would crowd, so only months are named
+  const weekLabels = 7 * DAY_W >= 40;
+  const weekLines = 7 * DAY_W >= 20;
   // open the timeline at this week, not at the earliest task
   const firstKey = first.getTime();
   useEffect(() => {
     if (placed.current || !dated.length) return;
     placed.current = true;
     scrollToDate(today(), false);
+    leftDays.current = Math.max(0, differenceInCalendarDays(addDays(today(), -7), first));
     requestAnimationFrame(measure);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- place once, when the track first exists
   }, [firstKey, dated.length > 0]);
@@ -583,9 +606,45 @@ function TimelineView({ tasks, range }: { tasks: Task[]; range?: { start: string
   if (!dated.length) {
     return <EmptyState icon={<GanttChart className="size-8" />} title="No dated tasks yet" text="Give tasks a start or due date to see them on the timeline." />;
   }
-  const months = weeks.filter((w, i) => i === 0 || w.getMonth() !== weeks[i - 1].getMonth());
+  const months = eachMonthOfInterval({ start: first, end: addDays(first, totalDays - 1) });
 
-  const rowOf = new Map(dated.map((t, i) => [t.id, i]));
+  // Rows follow the task tree: each main task, then its subtasks (sorted by date), which fold away under a chevron.
+  const ids = new Set(tasks.map((t) => t.id));
+  const kidsOf = new Map<string | null, Task[]>();
+  for (const t of tasks) {
+    const k = t.parent_id && ids.has(t.parent_id) ? t.parent_id : null;
+    if (!kidsOf.has(k)) kidsOf.set(k, []);
+    kidsOf.get(k)!.push(t);
+  }
+  const sortKey = (t: Task) => t.start_date ?? t.due_date ?? "9999";
+  for (const list of kidsOf.values()) list.sort((a, b) => sortKey(a).localeCompare(sortKey(b)));
+  // the dated span of a task and everything under it (null when nothing under it has dates)
+  const treeSpan = new Map<string, { s: Date; e: Date } | null>();
+  const spanOfTree = (t: Task): { s: Date; e: Date } | null => {
+    if (treeSpan.has(t.id)) return treeSpan.get(t.id)!;
+    let r: { s: Date; e: Date } | null = t.start_date || t.due_date ? { s: toDate(t.start_date ?? t.due_date)!, e: toDate(t.due_date ?? t.start_date)! } : null;
+    for (const k of kidsOf.get(t.id) ?? []) {
+      const c = spanOfTree(k);
+      if (c) r = r ? { s: minDate([r.s, c.s]), e: maxDate([r.e, c.e]) } : c;
+    }
+    treeSpan.set(t.id, r);
+    return r;
+  };
+  const rows: { t: Task; depth: number; kids: number }[] = [];
+  const walk = (parent: string | null, depth: number) => {
+    for (const t of kidsOf.get(parent) ?? []) {
+      if (!spanOfTree(t)) continue;
+      const kids = (kidsOf.get(t.id) ?? []).filter((k) => spanOfTree(k)).length;
+      rows.push({ t, depth, kids });
+      if (kids && !folded.has(t.id)) walk(t.id, depth + 1);
+    }
+  };
+  walk(null, 0);
+  const hiddenUndated = undated.filter((t) => !spanOfTree(t)).length;
+  const parents = tasks.filter((t) => (kidsOf.get(t.id) ?? []).some((k) => spanOfTree(k)));
+  const allFolded = parents.length > 0 && parents.every((t) => folded.has(t.id));
+  const isDated = (t: Task) => !!(t.start_date || t.due_date);
+  const rowOf = new Map(rows.map((r, i) => [r.t.id, i] as const).filter(([, i]) => isDated(rows[i].t)));
   const span = (t: Task) => ({ s: toDate(t.start_date ?? t.due_date)!, e: toDate(t.due_date ?? t.start_date)! });
   const preds = (id: string) => store.dependencies.filter((d) => d.task_id === id).map((d) => store.taskById.get(d.depends_on_id)).filter(Boolean) as Task[];
   const isLocked = (t: Task) => t.status !== "done" && (preds(t.id).some((p) => p.status !== "done") || store.blockersOf(t.id).trials.length > 0);
@@ -612,10 +671,22 @@ function TimelineView({ tasks, range }: { tasks: Task[]; range?: { start: string
           <span className="flex items-center gap-1 text-red-600"><svg width="22" height="8"><path d="M0 4h16" stroke="#ef4444" strokeWidth="1.8" strokeDasharray="4 3" /><path d="M15 0l6 4-6 4z" fill="#ef4444" /></svg>starts before its predecessor ends</span>
         </>}
         <span className="flex items-center gap-1"><span className="inline-block h-3 w-5 rounded-sm bg-stripes" /><Lock className="size-3" /> locked until predecessors are Done</span>
-        <div className="ml-auto flex h-8 items-center rounded-lg bg-white ring-1 ring-slate-300">
-          <button aria-label="Earlier weeks" className="p-1.5 text-slate-500 hover:text-ink" onClick={() => scrollWeeks(-4)}><ChevronLeft className="size-4" /></button>
-          <button className="px-1.5 text-[13px] font-medium text-slate-700 hover:text-ink" onClick={() => scrollToDate(today())}>Today</button>
-          <button aria-label="Later weeks" className="p-1.5 text-slate-500 hover:text-ink" onClick={() => scrollWeeks(4)}><ChevronRight className="size-4" /></button>
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+          {parents.length > 0 && (
+            <button className="flex h-8 items-center gap-1 rounded-lg bg-white px-2 text-[13px] font-medium whitespace-nowrap text-slate-700 ring-1 ring-slate-300 hover:text-ink"
+              onClick={() => saveFolded(allFolded ? new Set() : new Set(parents.map((t) => t.id)))}>
+              <ChevronDown className={cx("size-4 transition-transform", allFolded && "-rotate-90")} />{allFolded ? "Expand all" : "Collapse all"}
+            </button>
+          )}
+          <Select aria-label="Time frame" value={frame} className="h-8 w-auto py-1 text-[13px]"
+            onChange={(e) => { const v = Number(e.target.value) as Frame; setFrame(v); try { localStorage.setItem("i2l.projectTimelineFrame", String(v)); } catch { /* ignore */ } }}>
+            {FRAMES.map((f) => <option key={f} value={f}>{f} month{f === 1 ? "" : "s"}</option>)}
+          </Select>
+          <div className="flex h-8 items-center rounded-lg bg-white ring-1 ring-slate-300">
+            <button aria-label="Earlier" className="p-1.5 text-slate-500 hover:text-ink" onClick={() => scrollWeeks(-stepWeeks)}><ChevronLeft className="size-4" /></button>
+            <button className="px-1.5 text-[13px] font-medium text-slate-700 hover:text-ink" onClick={() => scrollToDate(today())}>Today</button>
+            <button aria-label="Later" className="p-1.5 text-slate-500 hover:text-ink" onClick={() => scrollWeeks(stepWeeks)}><ChevronRight className="size-4" /></button>
+          </div>
         </div>
       </div>
       <div ref={scroller} onScroll={onScroll} className="overflow-x-auto scroll-thin">
@@ -627,40 +698,62 @@ function TimelineView({ tasks, range }: { tasks: Task[]; range?: { start: string
                 {months.map((m, i) => (
                   // the month's name sticks to the left edge while any of its weeks are on screen
                   <div key={m.toISOString()} className={cx("absolute inset-y-0 border-l border-line leading-7", today().getFullYear() === m.getFullYear() && today().getMonth() === m.getMonth() ? "text-cta" : "text-slate-600")}
-                    style={{ left: px(m), width: (i + 1 < months.length ? px(months[i + 1]) : trackW) - px(m) }}>
-                    <span className="sticky inline-block px-1.5 whitespace-nowrap" style={{ left: NAME_COL }}>{format(m, "MMMM yyyy")}</span>
+                    style={{ left: Math.max(0, px(m)), width: (i + 1 < months.length ? px(months[i + 1]) : trackW) - Math.max(0, px(m)) }}>
+                    <span className="sticky inline-block px-1.5 whitespace-nowrap" style={{ left: NAME_COL }}>{format(m, (i + 1 < months.length ? px(months[i + 1]) : trackW) - px(m) < 110 ? (m.getMonth() === 0 || i === 0 ? "MMM yy" : "MMM") : "MMMM yyyy")}</span>
                   </div>
                 ))}
               </div>
-              <div className="relative h-7 font-medium">
+              {weekLabels && <div className="relative h-7 font-medium">
                 {weeks.map((w) => (
                   <div key={w.toISOString()} className="absolute inset-y-0 border-l border-line pl-1.5 leading-7 whitespace-nowrap" style={{ left: px(w) }}>{format(w, "d MMM")}</div>
                 ))}
-              </div>
+              </div>}
             </div>
           </div>
           <div className="relative">
-            {dated.map((t) => {
-              const { s, e } = span(t);
+            {rows.map(({ t, depth, kids }) => {
+              const own = isDated(t);
+              const tree = spanOfTree(t)!;
+              const { s, e } = own ? span(t) : tree;
+              const isFolded = kids > 0 && folded.has(t.id);
               const owner = t.owner_id ? store.profileById.get(t.owner_id) : undefined;
               const late = t.status !== "done" && e < today() && !store.projectById.get(t.project_id)?.is_template;
               const locked = isLocked(t);
               const waits = preds(t.id);
               const dim = hoverSet && !hoverSet.has(t.id);
               const x1 = px(s), x2 = px(addDays(e, 1));
+              // a folded task (or a main task without its own dates) shows the span of everything under it
+              const showTree = kids > 0 && (!own || (isFolded && (tree.s < s || tree.e > e)));
+              const tx1 = px(tree.s), tx2 = px(addDays(tree.e, 1));
               // the bar is off screen: leave a small hint at that edge that jumps to it
               const hint = view.r > view.l ? (x2 < view.l ? "left" : x1 > view.r ? "right" : null) : null;
               return (
                 <div key={t.id} className="grid border-b border-line-soft hover:bg-slate-50" style={{ height: ROW_H, gridTemplateColumns: `${NAME_COL}px ${trackW}px` }}
                   onMouseEnter={() => setHover(t.id)} onMouseLeave={() => setHover(null)}>
-                  <button onClick={() => openTask(t.id)} className="sticky left-0 z-[4] flex min-w-0 items-center gap-2 border-r border-line bg-white px-3 text-left sm:px-4">
-                    {locked ? <Lock className="size-3 shrink-0 text-red-500" /> : <span className={cx("size-2 shrink-0 rounded-full", TASK_STATUS_DOT[t.status])} />}
-                    <span className={cx("truncate text-sm", t.parent_id && "pl-3 text-slate-600", dim && "opacity-50")}><TaskNumber id={t.id} />{t.title}</span>
-                  </button>
+                  <div className="sticky left-0 z-[4] flex min-w-0 items-center gap-1 border-r border-line bg-white pr-3 sm:pr-4" style={{ paddingLeft: (NAME_COL < 200 ? 6 : 10) + depth * 14 }}>
+                    {kids > 0
+                      ? <button aria-label={isFolded ? `Show ${kids} subtask${kids === 1 ? "" : "s"}` : "Hide subtasks"} title={isFolded ? `Show ${kids} subtask${kids === 1 ? "" : "s"}` : "Hide subtasks"}
+                          onClick={() => toggleFold(t.id)} className="shrink-0 rounded text-slate-400 hover:text-slate-700">
+                          <ChevronRight className={cx("size-4 transition-transform", !isFolded && "rotate-90")} />
+                        </button>
+                      : <span className="w-4 shrink-0" />}
+                    <button onClick={() => openTask(t.id)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
+                      {locked ? <Lock className="size-3 shrink-0 text-red-500" /> : <span className={cx("size-2 shrink-0 rounded-full", TASK_STATUS_DOT[t.status])} />}
+                      <span className={cx("truncate text-sm", depth > 0 && "text-slate-600", kids > 0 && "font-medium", dim && "opacity-50")}><TaskNumber id={t.id} />{t.title}</span>
+                      {isFolded && <span className="shrink-0 rounded-full bg-slate-100 px-1.5 text-[11px] text-slate-500">{kids}</span>}
+                    </button>
+                  </div>
                   <div className="relative">
-                    {weeks.map((w) => <div key={w.toISOString()} className={cx("absolute inset-y-0 border-l", w.getDate() <= 7 ? "border-line" : "border-line-soft")} style={{ left: px(w) }} />)}
+                    {weekLines
+                      ? weeks.map((w) => <div key={w.toISOString()} className={cx("absolute inset-y-0 border-l", w.getDate() <= 7 ? "border-line" : "border-line-soft")} style={{ left: px(w) }} />)
+                      : months.map((m) => <div key={m.toISOString()} className="absolute inset-y-0 border-l border-line-soft" style={{ left: px(m) }} />)}
                     <div className="absolute inset-y-0 w-0.5 bg-brand-500" style={{ left: todayX }} />
-                    <button onClick={() => openTask(t.id)}
+                    {showTree && (
+                      <div title={`${kids} subtask${kids === 1 ? "" : "s"}: ${format(tree.s, "d MMM")} → ${format(tree.e, "d MMM")}`}
+                        className={cx("absolute rounded-full bg-slate-400", own ? "bottom-1 h-1" : "top-1/2 h-2 -translate-y-1/2", dim && "opacity-40")}
+                        style={{ left: tx1, width: Math.max(tx2 - tx1, 6) }} />
+                    )}
+                    {own && <button onClick={() => openTask(t.id)}
                       title={`${t.title}: ${fmtDate(t.start_date) || "?"} → ${fmtDate(t.due_date) || "?"}${waits.length ? `\nWaits on: ${waits.map((p) => `${p.title}${p.status === "done" ? " (done)" : p.due_date ? ` (due ${fmtDate(p.due_date)})` : ""}`).join(", ")}` : ""}`}
                       className={cx("absolute top-1/2 z-[1] flex h-5 -translate-y-1/2 items-center gap-1 overflow-hidden rounded-md px-1 text-[11px] font-medium text-on-accent transition-opacity",
                         locked ? "bg-stripes text-slate-700" : t.status === "done" ? "bg-emerald-500" : late ? "bg-red-500" : t.status === "in_progress" ? "bg-blue-500" : t.status === "review" ? "bg-violet-500" : "bg-navy-400",
@@ -668,7 +761,7 @@ function TimelineView({ tasks, range }: { tasks: Task[]; range?: { start: string
                         dim && "opacity-40")}
                       style={{ left: x1, width: Math.max(x2 - x1, 8) }}>
                       {owner && <Avatar person={owner} size={14} />}
-                    </button>
+                    </button>}
                     {hint && (
                       <button onClick={() => scrollToDate(s)} title={`Go to ${fmtDate(t.start_date ?? t.due_date)}`}
                         className="absolute top-1/2 z-[3] flex -translate-y-1/2 items-center gap-0.5 rounded-md bg-white px-1.5 py-0.5 text-[11px] font-medium whitespace-nowrap text-slate-600 shadow-card ring-1 ring-slate-300 hover:text-ink"
@@ -681,7 +774,7 @@ function TimelineView({ tasks, range }: { tasks: Task[]; range?: { start: string
               );
             })}
             {showLinks && links.length > 0 && (
-              <svg className="pointer-events-none absolute top-0 z-[2] overflow-visible" style={{ left: NAME_COL, width: trackW, height: dated.length * ROW_H }}>
+              <svg className="pointer-events-none absolute top-0 z-[2] overflow-visible" style={{ left: NAME_COL, width: trackW, height: rows.length * ROW_H }}>
                 <defs>
                   <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="var(--color-slate-600)" /></marker>
                   <marker id="arr-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#ef4444" /></marker>
@@ -707,7 +800,7 @@ function TimelineView({ tasks, range }: { tasks: Task[]; range?: { start: string
           </div>
         </div>
       </div>
-      {undated.length > 0 && <p className="border-t border-line px-4 py-2 text-xs text-slate-500">{undated.length} task(s) without dates are not shown.</p>}
+      {hiddenUndated > 0 && <p className="border-t border-line px-4 py-2 text-xs text-slate-500">{hiddenUndated} task(s) without dates are not shown.</p>}
     </Card>
   );
 }
