@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { addDays, differenceInCalendarDays, parseISO } from "date-fns";
 import { useNavigate } from "react-router-dom";
 import { useStore } from "../lib/store";
@@ -8,19 +8,25 @@ import { canApprove } from "../lib/perms";
 import { PRIORITIES, PRIORITY_LABEL, PRIORITY_MARK, PROJECT_STATUSES, PROJECT_STATUS_LABEL } from "../lib/format";
 import type { Priority, Project, ProjectStatus } from "../lib/types";
 import { Button, Field, Input, Modal, Select, Textarea, cx } from "./ui";
-import { Copy, FileStack, FolderKanban, Square } from "lucide-react";
+import { Copy, FileStack, FileUp, FolderKanban, Square } from "lucide-react";
 import { PersonSelect, ProjectSearchSelect } from "./pickers";
 import { suggestCode } from "../lib/projectCode";
+import { buildPlan, choosePlan } from "../lib/importTasks";
+import { importedText, insertPlan } from "../lib/importInsert";
+import { errorText } from "../lib/supabase";
+import { ImportPreview, PlanWarnings, TaskFileDrop, planSummary, useTaskFile, type ReadFile } from "./ImportTasksModal";
+import { useToast } from "./Toast";
 
 type Draft = Pick<Project, "code" | "name" | "description" | "category_id" | "status" | "priority" | "lead_id" | "start_date" | "end_date">;
 
-type Source = "blank" | "template" | "project";
+type Source = "blank" | "template" | "project" | "file";
 
-/** New or edit project. A new project can start from a template or from a copy of another project. */
+/** New or edit project. A new project can start from a template, a copy of another project, or a task file (MS Project XML, Excel, CSV). */
 export function ProjectForm({ open, onClose, project, fromTemplate }: { open: boolean; onClose: () => void; project?: Project; fromTemplate?: string }) {
   const store = useStore();
   const { me } = useAuth();
   const nav = useNavigate();
+  const toast = useToast();
   const [d, setD] = useState<Draft | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -31,6 +37,10 @@ export function ProjectForm({ open, onClose, project, fromTemplate }: { open: bo
   // New project: the code follows the category and start year until someone types their own.
   const [autoCode, setAutoCode] = useState(true);
   const template = templateId ? store.projectById.get(templateId) : undefined;
+  // "Import file": the tasks read from the file, and the ones unticked in the preview
+  const taskFile = useTaskFile();
+  const [excluded, setExcluded] = useState<Set<string>>(new Set());
+  const [fileName, setFileName] = useState(""); // the name filled in from the file, replaced by the next file unless edited
   const shiftEnd = (tpl: Project | undefined, start: string | null) =>
     tpl?.end_date ? (tpl.start_date && start ? addDays(parseISO(tpl.end_date), differenceInCalendarDays(parseISO(start), parseISO(tpl.start_date))).toISOString().slice(0, 10) : tpl.end_date) : null;
 
@@ -47,6 +57,9 @@ export function ProjectForm({ open, onClose, project, fromTemplate }: { open: bo
     setSource("blank");
     setKeepPeople(true);
     setAutoCode(true);
+    taskFile.reset();
+    setExcluded(new Set());
+    setFileName("");
     const today = new Date().toISOString().slice(0, 10);
     const blank: Draft = {
       code: suggestCode(store.projectCodes, store.categories[0], today), name: "", description: "", category_id: store.categories[0]?.id ?? null,
@@ -58,6 +71,11 @@ export function ProjectForm({ open, onClose, project, fromTemplate }: { open: bo
     if (!project && fromTemplate) { setSource("template"); applyTemplate(fromTemplate, blank, true); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, project, fromTemplate, store.projectCodes, store.categories, me]);
+
+  const filePlan = useMemo(() => (taskFile.file ? buildPlan(taskFile.file.rows, taskFile.file.source, {
+    projectCode: d?.code ?? "", profiles: store.profiles, existing: [], skipExisting: false,
+  }) : null), [taskFile.file, d?.code, store.profiles]);
+  const fileChosen = useMemo(() => (filePlan ? choosePlan(filePlan, excluded) : null), [filePlan, excluded]);
 
   if (!d) return null;
   const others = project ? store.projectCodes.filter((c) => c !== project.code) : store.projectCodes;
@@ -85,6 +103,17 @@ export function ProjectForm({ open, onClose, project, fromTemplate }: { open: bo
     setD(!project && recode ? { ...x, code: suggestCode(store.projectCodes, x.category_id ? store.categoryById.get(x.category_id) : null, x.start_date) } : x);
   }
   const pickTemplate = (id: string) => { if (d) applyTemplate(id, d); };
+  async function pickFile(f: File | undefined) {
+    setExcluded(new Set());
+    const r: ReadFile | null = await taskFile.pick(f);
+    if (!r || !d) return;
+    // fill in the name and dates from the file, unless a name was typed already
+    const name = !d.name.trim() || d.name === fileName ? r.info.name : d.name;
+    setFileName(r.info.name);
+    const x: Draft = { ...d, name, start_date: r.info.start ?? d.start_date, end_date: r.info.end ?? d.end_date };
+    if (x.start_date && x.end_date && x.end_date < x.start_date) x.end_date = null;
+    setD(withCode(x));
+  }
   function pickSource(s: Source) {
     if (s === source) return;
     setSource(s);
@@ -95,7 +124,10 @@ export function ProjectForm({ open, onClose, project, fromTemplate }: { open: bo
 
   async function save() {
     if (!d) return;
-    if (!project && source !== "blank" && !template) { setErr(source === "template" ? "Pick a template, or choose Blank." : "Pick the project to copy, or choose Blank."); return; }
+    if (!project && source === "file") {
+      if (!fileChosen) { setErr("Choose a file to import, or choose Blank."); return; }
+      if (!fileChosen.tasks.length) { setErr("Tick at least one task to import, or choose Blank."); return; }
+    } else if (!project && source !== "blank" && !template) { setErr(source === "template" ? "Pick a template, or choose Blank." : "Pick the project to copy, or choose Blank."); return; }
     if (!d.code.trim() || !d.name.trim()) { setErr("Project code and name are required."); return; }
     if (d.start_date && d.end_date && d.end_date < d.start_date) { setErr("The end date must be on or after the start date."); return; }
     setBusy(true);
@@ -118,6 +150,25 @@ export function ProjectForm({ open, onClose, project, fromTemplate }: { open: bo
       }
       setBusy(false);
       if (newId) { onClose(); nav(`/projects/${newId}`); }
+    } else if (source === "file" && fileChosen) {
+      // Tasks can only be added by the project's lead or members, so a Coordinator or Member who
+      // picked someone else as lead creates it as lead, imports, then hands the lead over.
+      const asLead = me && me.role !== "admin" && me.role !== "manager" && d.lead_id !== me.id;
+      const created = await store.mutate(() => supabase.from("projects").insert({ ...payload, lead_id: asLead ? me.id : d.lead_id }).select("id").single());
+      const newId = (created as { id: string } | null)?.id;
+      if (newId) {
+        try {
+          const r = await insertPlan(newId, fileChosen);
+          if (asLead) await supabase.from("projects").update({ lead_id: d.lead_id }).eq("id", newId);
+          toast.success(`Project ${canApprove(me) ? "created" : "sent for approval"} with ${importedText(r)}.`);
+          if (r.failedLinks) toast.error(`${r.failedLinks} predecessor link(s) were left out because they would make a loop.`);
+        } catch (e) {
+          toast.error(`The project was created, but the import stopped: ${errorText(e)}. Open the project and use Import to try again.`);
+        }
+        await store.refresh();
+      }
+      setBusy(false);
+      if (newId) { onClose(); nav(`/projects/${newId}`); }
     } else {
       const created = await store.mutate(() => supabase.from("projects").insert(payload).select("id").single(), { success: canApprove(me) ? "Project created" : "Project sent for approval" });
       setBusy(false);
@@ -126,20 +177,36 @@ export function ProjectForm({ open, onClose, project, fromTemplate }: { open: bo
   }
 
   return (
-    <Modal open={open} onClose={onClose} title={project ? "Edit project" : "New project"} wide
+    <Modal open={open} onClose={onClose} title={project ? "Edit project" : "New project"} wide={!project && source === "file" && taskFile.file ? "xl" : true}
       footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" loading={busy} onClick={save}>{project ? "Save changes" : canApprove(me) ? "Create project" : "Send for approval"}</Button></>}>
       {!project && (
         <div className="mb-4 rounded-lg bg-slate-50 p-3 ring-1 ring-line">
           <p className="mb-1.5 text-sm font-medium text-slate-700">Start from</p>
-          <div className="grid grid-cols-3 gap-1 rounded-lg bg-slate-200/60 p-0.5" role="radiogroup" aria-label="Start from">
-            {([["blank", "Blank", Square], ["template", "Template", FileStack], ["project", "Existing project", FolderKanban]] as [Source, string, typeof Square][]).map(([v, l, Icon]) => (
+          <div className="grid grid-cols-2 gap-1 rounded-lg bg-slate-200/60 p-0.5 sm:grid-cols-4" role="radiogroup" aria-label="Start from">
+            {([["blank", "Blank", Square], ["template", "Template", FileStack], ["project", "Existing project", FolderKanban], ["file", "Import file", FileUp]] as [Source, string, typeof Square][]).map(([v, l, Icon]) => (
               <button key={v} type="button" role="radio" aria-checked={source === v} onClick={() => pickSource(v)}
                 className={cx("flex min-w-0 items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-[13px] font-semibold", source === v ? "bg-white text-ink shadow-card ring-1 ring-line" : "text-slate-600 hover:text-ink")}>
                 <Icon className={cx("size-4 shrink-0 max-sm:hidden", source === v ? "text-brand-500" : "text-slate-400")} /><span className="truncate">{l}</span>
               </button>
             ))}
           </div>
-          {source !== "blank" && (
+          {source === "file" && (
+            <div className="mt-2.5">
+              {!taskFile.file && <TaskFileDrop compact reading={taskFile.reading} err={taskFile.err} onPick={pickFile} />}
+              {taskFile.file && filePlan && fileChosen && (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                    <span className="min-w-0 truncate text-slate-600"><b className="text-ink">{taskFile.file.name}</b> · {filePlan.source}</span>
+                    <button type="button" className="text-brand-600 hover:text-brand-700" onClick={() => { taskFile.reset(); setExcluded(new Set()); }}>Choose another file</button>
+                  </div>
+                  <p className="mt-1.5 text-sm text-slate-700">{planSummary(fileChosen)} Name and dates below are filled in from the file.</p>
+                  <PlanWarnings warnings={filePlan.warnings} />
+                  <ImportPreview plan={filePlan} excluded={excluded} onExcluded={setExcluded} maxHeight="34vh" />
+                </>
+              )}
+            </div>
+          )}
+          {(source === "template" || source === "project") && (
             <div className="mt-2.5">
               <ProjectSearchSelect templates={source === "template"} noneOption={false} value={templateId} onChange={pickTemplate}
                 label={source === "template" ? "Template" : "Project to copy"}

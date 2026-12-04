@@ -400,13 +400,44 @@ export function buildPlan(rows: SourceRow[], source: string, ctx: Ctx): Plan {
   return { tasks: kept.map(({ key: _k, preds: _p, ...t }) => t), warnings, skipped, source };
 }
 
-/** Read any supported file into source rows. */
-export async function readTaskFile(file: File): Promise<{ rows: SourceRow[]; source: string }> {
+/** The project's own name and dates in a Microsoft Project XML file (used to fill in a new project). */
+export function projectInfoFromXml(xml: string): FileProjectInfo {
+  const doc = new DOMParser().parseFromString(xml, "application/xml");
+  const root = doc.documentElement;
+  const val = (name: string) => Array.from(root?.children ?? []).find((c) => c.localName === name)?.textContent?.trim() ?? "";
+  // the outline-level-0 task (UID 0) is the project summary and carries the project's name
+  const summary = Array.from(doc.getElementsByTagNameNS("*", "Task")).find((t) =>
+    Array.from(t.children).some((c) => c.localName === "UID" && c.textContent?.trim() === "0"));
+  const summaryName = summary ? Array.from(summary.children).find((c) => c.localName === "Name")?.textContent?.trim() ?? "" : "";
+  const name = (val("Title") || summaryName || val("Name")).replace(/\.(xml|mpp)$/i, "").trim();
+  return { name, start: dateOf(val("StartDate").slice(0, 10)), end: dateOf(val("FinishDate").slice(0, 10)) };
+}
+
+export interface FileProjectInfo { name: string; start: string | null; end: string | null }
+
+/** Fill in what the file doesn't say: name from the file name, dates from the tasks. */
+function completeInfo(info: Partial<FileProjectInfo>, rows: SourceRow[], fileName: string): FileProjectInfo {
+  const starts = rows.map((r) => r.start ?? r.due).filter(Boolean) as string[];
+  const ends = rows.map((r) => r.due ?? r.start).filter(Boolean) as string[];
+  return {
+    name: info.name || fileName.replace(/\.[^.]+$/, "").replace(/[_]+/g, " ").trim(),
+    start: info.start ?? (starts.length ? starts.reduce((a, b) => (a < b ? a : b)) : null),
+    end: info.end ?? (ends.length ? ends.reduce((a, b) => (a > b ? a : b)) : null),
+  };
+}
+
+/** Read any supported file into source rows, with the project name and dates it suggests. */
+export async function readTaskFile(file: File): Promise<{ rows: SourceRow[]; source: string; info: FileProjectInfo }> {
+  const r = await readRows(file);
+  return { ...r, info: completeInfo(r.info ?? {}, r.rows, file.name) };
+}
+
+async function readRows(file: File): Promise<{ rows: SourceRow[]; source: string; info?: FileProjectInfo }> {
   const name = file.name.toLowerCase();
   if (name.endsWith(".mpp") || name.endsWith(".mpt")) {
     throw new Error("A .mpp file can't be read in the browser. In Microsoft Project, choose File > Save As and pick \"XML Format (*.xml)\" or \"Excel Workbook\", then upload that file.");
   }
-  if (name.endsWith(".xml")) return { rows: rowsFromProjectXml(await file.text()), source: "Microsoft Project XML" };
+  if (name.endsWith(".xml")) { const text = await file.text(); return { rows: rowsFromProjectXml(text), source: "Microsoft Project XML", info: projectInfoFromXml(text) }; }
   if (name.endsWith(".csv") || name.endsWith(".txt")) return { rows: rowsFromSheet(parseCsv(await file.text())), source: "CSV" };
   if (name.endsWith(".xls")) throw new Error("Old .xls files aren't supported. Open it in Excel and save it as .xlsx first.");
   if (name.endsWith(".xlsx") || name.endsWith(".xlsm")) {
@@ -417,4 +448,30 @@ export async function readTaskFile(file: File): Promise<{ rows: SourceRow[]; sou
     return { rows: rowsFromSheet(rows as Raw[][]), source: `Excel (sheet "${pick}")` };
   }
   throw new Error("Choose an Excel (.xlsx), CSV or Microsoft Project XML (.xml) file.");
+}
+
+/* ------------------------------ choosing tasks ------------------------------ */
+
+/**
+ * Keep only the chosen tasks. A subtask whose main task is left out is left out too, and
+ * predecessor links to tasks that are left out are dropped (counted in droppedLinks).
+ */
+export function choosePlan(plan: Plan, excluded: ReadonlySet<string>): Plan & { droppedLinks: number } {
+  const off = (t: PlannedTask) => excluded.has(t.ref) || (!!t.parentRef && !t.parentRef.startsWith("existing:") && excluded.has(t.parentRef));
+  const tasks = plan.tasks.filter((t) => !off(t));
+  const kept = new Set(tasks.map((t) => t.ref));
+  let droppedLinks = 0;
+  const out = tasks.map((t) => {
+    const refs = t.predecessorRefs.filter((r) => kept.has(r));
+    droppedLinks += t.predecessorRefs.length - refs.length;
+    return refs.length === t.predecessorRefs.length ? t : { ...t, predecessorRefs: refs };
+  });
+  return { ...plan, tasks: out, droppedLinks };
+}
+
+/** Subtasks of each main task in the plan (by ref). */
+export function childrenOf(plan: Plan): Map<string, string[]> {
+  const m = new Map<string, string[]>();
+  for (const t of plan.tasks) if (t.parentRef && !t.parentRef.startsWith("existing:")) m.set(t.parentRef, [...(m.get(t.parentRef) ?? []), t.ref]);
+  return m;
 }
