@@ -12,6 +12,9 @@ import { useToast } from "./Toast";
 import { useAuth } from "../lib/auth";
 import { internOnTask } from "../lib/perms";
 
+/** Left indent of a row at this level under its main task. */
+const indent = (depth: number) => (depth ? 26 + (depth - 1) * 20 : 0);
+
 /** One task line used in project lists and "My tasks". */
 export function TaskRow({ task, canEdit, showProject, depth = 0, expanded, onToggleExpand, dragHandle }: {
   task: Task; canEdit: boolean; showProject?: boolean; depth?: number; expanded?: boolean; onToggleExpand?: () => void;
@@ -46,7 +49,7 @@ export function TaskRow({ task, canEdit, showProject, depth = 0, expanded, onTog
 
   return (
     <div role="row" className="group grid grid-cols-[1fr_auto] items-center gap-2 border-b border-line-soft px-3 py-2.5 hover:bg-slate-50/80 md:grid-cols-[minmax(0,1fr)_150px_110px_88px_110px]">
-      <div className="flex min-w-0 items-center gap-2" style={{ paddingLeft: depth * 26 }}>
+      <div className="flex min-w-0 items-center gap-2" style={{ paddingLeft: indent(depth) }}>
         {dragHandle}
         {onToggleExpand ? (
           <button aria-label={expanded ? "Hide subtasks" : "Show subtasks"} onClick={onToggleExpand} className="text-slate-400 hover:text-slate-700">
@@ -59,7 +62,7 @@ export function TaskRow({ task, canEdit, showProject, depth = 0, expanded, onTog
         </button>
         <button onClick={() => openTask(task.id)} className="min-w-0 flex-1 text-left">
           <span className={cx("block truncate text-sm", done ? "text-slate-400 line-through" : "font-medium text-ink")}>
-            {task.title}
+            <TaskNumber id={task.id} />{task.title}
           </span>
           {(showProject || parent) && (
             <span className="block truncate text-xs text-slate-500">
@@ -127,8 +130,15 @@ export function TaskRow({ task, canEdit, showProject, depth = 0, expanded, onTog
   );
 }
 
+/** The task's outline number (1, 1.2, 1.2.1) in front of its name. Tasks without a project have none. */
+export function TaskNumber({ id, className }: { id: string; className?: string }) {
+  const n = useStore().taskNumber.get(id);
+  if (!n) return null;
+  return <span className={cx("mr-1.5 font-normal text-slate-400 tabular-nums", className)}>{n}</span>;
+}
+
 /** A task row with a chevron that shows its subtasks (and trials linked as subtasks) beneath it. */
-export function TaskWithSubtasks({ task, canEdit, showProject }: { task: Task; canEdit: boolean; showProject?: boolean }) {
+export function TaskWithSubtasks({ task, canEdit, showProject, depth = 0 }: { task: Task; canEdit: boolean; showProject?: boolean; depth?: number }) {
   const store = useStore();
   const [open, setOpen] = useState(false);
   const subs = store.tasks.filter((t) => t.parent_id === task.id);
@@ -136,10 +146,11 @@ export function TaskWithSubtasks({ task, canEdit, showProject }: { task: Task; c
   const has = subs.length + trialSubs.length > 0;
   return (
     <>
-      <TaskRow task={task} canEdit={canEdit} showProject={showProject} expanded={open && has}
+      <TaskRow task={task} canEdit={canEdit} showProject={showProject} depth={depth} expanded={open && has}
         onToggleExpand={has ? () => setOpen((o) => !o) : undefined} />
-      {open && subs.map((s) => <TaskRow key={s.id} task={s} canEdit={canEdit} depth={1} />)}
-      {open && trialSubs.map((l) => <TrialSubtaskRow key={l.trial_id} trial={l.trial} projectId={task.project_id} />)}
+      {/* subtasks open the same way, down to the deepest level */}
+      {open && subs.map((s) => <TaskWithSubtasks key={s.id} task={s} canEdit={canEdit} depth={depth + 1} />)}
+      {open && trialSubs.map((l) => <TrialSubtaskRow key={l.trial_id} trial={l.trial} projectId={task.project_id} depth={depth + 1} />)}
     </>
   );
 }
@@ -157,7 +168,7 @@ export function TrialSubtaskRow({ trial, projectId, depth = 1, gripSpace }: {
   const openTrial = () => setEditing(true);
   return (
     <div role="row" className="group grid grid-cols-[1fr_auto] items-center gap-2 border-b border-line-soft px-3 py-2.5 hover:bg-slate-50/80 md:grid-cols-[minmax(0,1fr)_150px_110px_88px_110px]">
-      <div className="flex min-w-0 items-center gap-2" style={{ paddingLeft: depth * 26 }}>
+      <div className="flex min-w-0 items-center gap-2" style={{ paddingLeft: indent(depth) }}>
         {gripSpace && <span className="-ml-1 w-4 shrink-0" />}
         <span className="w-4 shrink-0" />
         <span className="grid size-[18px] shrink-0 place-items-center rounded-md bg-brand-50 text-brand-600" title="R&D trial"><FlaskConical className="size-3" /></span>

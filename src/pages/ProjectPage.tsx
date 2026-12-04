@@ -21,9 +21,10 @@ import { useToast } from "../components/Toast";
 import { planDays } from "./Templates";
 import { CopyProjectModal } from "../components/CopyProjectModal";
 import { ImportTasksModal } from "../components/ImportTasksModal";
-import { TaskRow, TaskTableHeader, TrialSubtaskRow } from "../components/TaskRow";
+import { TaskNumber, TaskRow, TaskTableHeader, TrialSubtaskRow } from "../components/TaskRow";
 import { DueBadge, QuickAdd, useOpenTask, useStatusChange } from "../components/TaskPanel";
 import { PeoplePicker } from "../components/pickers";
+import type { ReactNode } from "react";
 
 type View = "list" | "board" | "timeline" | "people";
 
@@ -282,6 +283,26 @@ function ListView({ projectId, tasks, canEdit, canAdd, template }: { projectId: 
   const drag = useTaskReorder(projectId);
   const setMode = (m: "none" | "status") => { setGroupBy(m); try { localStorage.setItem("i2l-group", m); } catch { /* ignore */ } };
 
+  // a task row, then (when opened) its subtasks and trials linked as subtasks, at every level
+  const renderTree = (t: Task, depth: number): ReactNode => {
+    const subs = tasks.filter((s) => s.parent_id === t.id);
+    const trialSubs = store.taskTrials.filter((l) => l.task_id === t.id && l.kind === "subtask");
+    const hasSubs = subs.length + trialSubs.length > 0;
+    const open = hasSubs && expanded.has(t.id);
+    return (
+      <div key={t.id}>
+        <div {...drag.rowProps(t)}>
+          <TaskRow task={t} canEdit={canEdit} depth={depth} expanded={open} dragHandle={canEdit && drag.handle(t)}
+            onToggleExpand={hasSubs ? () => toggle(expanded, t.id, setExpanded) : undefined} />
+        </div>
+        {open && subs.map((s) => renderTree(s, depth + 1))}
+        {open && trialSubs.map((l) => (
+          <TrialSubtaskRow key={l.trial_id} trial={l.trial} projectId={projectId} depth={depth + 1} gripSpace={canEdit} />
+        ))}
+      </div>
+    );
+  };
+
   const groups: Group[] = groupBy === "status"
     ? TASK_STATUSES.map((st) => ({ key: st, title: TASK_STATUS_LABEL[st], dot: TASK_STATUS_DOT[st], status: st, tasks: topLevel.filter((t) => t.status === st) }))
     : [{ key: "all", title: "Tasks", tasks: topLevel }];
@@ -318,28 +339,7 @@ function ListView({ projectId, tasks, canEdit, canAdd, template }: { projectId: 
               )}
               {!isCollapsed && (
                 <>
-                  {g.tasks.map((t) => {
-                    const subs = tasks.filter((s) => s.parent_id === t.id);
-                    const trialSubs = store.taskTrials.filter((l) => l.task_id === t.id && l.kind === "subtask");
-                    const hasSubs = subs.length + trialSubs.length > 0;
-                    const open = hasSubs && expanded.has(t.id);
-                    return (
-                      <div key={t.id}>
-                        <div {...drag.rowProps(t)}>
-                          <TaskRow task={t} canEdit={canEdit} expanded={open} dragHandle={canEdit && drag.handle(t)}
-                            onToggleExpand={hasSubs ? () => toggle(expanded, t.id, setExpanded) : undefined} />
-                        </div>
-                        {open && subs.map((s) => (
-                          <div key={s.id} {...drag.rowProps(s)}>
-                            <TaskRow task={s} canEdit={canEdit} depth={1} dragHandle={canEdit && drag.handle(s)} />
-                          </div>
-                        ))}
-                        {open && trialSubs.map((l) => (
-                          <TrialSubtaskRow key={l.trial_id} trial={l.trial} projectId={projectId} gripSpace={canEdit} />
-                        ))}
-                      </div>
-                    );
-                  })}
+                  {g.tasks.map((t) => renderTree(t, 0))}
                   {groupBy === "none" && g.tasks.length === 0 && (
                     <p className="px-4 pt-6 pb-3 text-center text-sm text-slate-500">No tasks yet.{canAdd ? " Type the first task's name below and press Enter." : ""}</p>
                   )}
@@ -477,7 +477,7 @@ function BoardView({ projectId, tasks, canEdit, canAdd }: { projectId: string; t
                     <article key={t.id} draggable={canEdit} onDragStart={() => setDragId(t.id)} onDragEnd={() => { setDragId(null); setOver(null); }}
                       onClick={() => openTask(t.id)} aria-label={t.title}
                       className={cx("cursor-pointer rounded-xl bg-white p-3 shadow-card ring-1 ring-line hover:shadow-md hover:ring-slate-300", dragId === t.id && "opacity-50")}>
-                      <p className={cx("text-sm font-medium", t.status === "done" && "text-slate-400 line-through")}>{t.title}</p>
+                      <p className={cx("text-sm font-medium", t.status === "done" && "text-slate-400 line-through")}><TaskNumber id={t.id} />{t.title}</p>
                       <div className="mt-2 flex flex-wrap items-center gap-1.5">
                         <Pill className={PRIORITY_STYLE[t.priority]}><span className="mr-1 font-semibold tracking-tight">{PRIORITY_MARK[t.priority]}</span>{PRIORITY_LABEL[t.priority]}</Pill>
                         {blocked && <Pill className="bg-amber-50 text-amber-800 ring-amber-200"><Lock className="size-3" />Waiting</Pill>}
@@ -655,7 +655,7 @@ function TimelineView({ tasks, range }: { tasks: Task[]; range?: { start: string
                   onMouseEnter={() => setHover(t.id)} onMouseLeave={() => setHover(null)}>
                   <button onClick={() => openTask(t.id)} className="sticky left-0 z-[4] flex min-w-0 items-center gap-2 border-r border-line bg-white px-3 text-left sm:px-4">
                     {locked ? <Lock className="size-3 shrink-0 text-red-500" /> : <span className={cx("size-2 shrink-0 rounded-full", TASK_STATUS_DOT[t.status])} />}
-                    <span className={cx("truncate text-sm", t.parent_id && "pl-3 text-slate-600", dim && "opacity-50")}>{t.title}</span>
+                    <span className={cx("truncate text-sm", t.parent_id && "pl-3 text-slate-600", dim && "opacity-50")}><TaskNumber id={t.id} />{t.title}</span>
                   </button>
                   <div className="relative">
                     {weeks.map((w) => <div key={w.toISOString()} className={cx("absolute inset-y-0 border-l", w.getDate() <= 7 ? "border-line" : "border-line-soft")} style={{ left: px(w) }} />)}
