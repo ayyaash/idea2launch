@@ -12,7 +12,7 @@ export const ROLE_LABEL: Record<Role, string> = {
 export const ROLE_HELP: Record<Role, string> = {
   admin: "Everything, including people and settings",
   manager: "Full control over every project",
-  coordinator: "Approves and deletes projects, runs the ones they lead",
+  coordinator: "Approves, edits and deletes any project",
   member: "Works on tasks in projects they're assigned to",
   intern: "Can't add tasks; moves tasks assigned to them through to Done",
   viewer: "Can see everything, can't change anything",

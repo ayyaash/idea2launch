@@ -571,7 +571,7 @@ function RolesHelp() {
     ["Add projects (a Member's project waits for approval)", [true, true, true, true, false, false]],
     ["Approve projects, delete tasks and projects", [true, true, true, false, false, false]],
     ["Edit details and people of projects they lead", [true, true, true, false, false, false]],
-    ["Edit any project", [true, true, false, false, false, false]],
+    ["Edit any project", [true, true, true, false, false, false]],
     ["Manage categories", [true, true, false, false, false, false]],
     ["Add people, reset passwords, change settings", [true, false, false, false, false, false]],
   ];

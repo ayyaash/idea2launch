@@ -299,6 +299,10 @@ test("members add projects that wait for approval; delete rights", async () => {
   const d2 = ok(await people.cora.from("tasks").delete().eq("id", mt.id).select());
   assert.equal(d2.length, 1, "coordinators can delete tasks");
 
+  // network planners (coordinators) edit any project, even one they don't lead
+  const ed = ok(await people.cora.from("projects").update({ description: "edited by planner" }).eq("id", mp.id).select());
+  assert.equal(ed.length, 1, "network planners can edit any project");
+
   // only admin / manager / network planner (coordinator) delete projects
   const d3 = await people.nia.from("projects").delete().eq("id", mp.id).select();
   assert.equal(d3.data?.length ?? 0, 0, "members can't delete projects");

@@ -725,7 +725,7 @@ function PeopleView({ projectId, canManage }: { projectId: string; canManage: bo
     <div className="mt-3">
       <p className="mb-3 text-sm text-slate-600">
         People on this project can add and edit its tasks. Assigning a task to someone adds them automatically.
-        {canManage ? "" : " Only the project lead, Managers and Admins can change this list."}
+        {canManage ? "" : " Only the project lead, Network Planners, Managers and Admins can change this list."}
       </p>
       <Card className="divide-y divide-line-soft">
         {people.map((p) => {

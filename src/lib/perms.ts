@@ -27,7 +27,7 @@ export function canApprove(me: Profile | null) {
 }
 export function canManageProject(me: Profile | null, project: Project | undefined) {
   if (!me || !project) return false;
-  return isManager(me) || (canContribute(me) && project.lead_id === me.id);
+  return canApprove(me) || (canContribute(me) && project.lead_id === me.id);
 }
 export function canEditProject(me: Profile | null, project: Project | undefined, memberIds: Set<string>) {
   if (!me || !project) return false;
