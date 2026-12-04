@@ -6,7 +6,7 @@
  * Filled-in values are stored on the trial as `form_data` (see FormData below). Templates are
  * versioned so a form keeps the layout it was filled in on if a template changes later.
  */
-import type { Trial, TrialFormType } from "./types";
+import type { PriFormType, Trial, TrialFormType } from "./types";
 
 export type RowKind = "value" | "yesno";
 export interface FormRow {
@@ -39,7 +39,7 @@ export interface FormTemplate {
 
 const DEPARTMENTS = ["Production", "R&D", "Quality", "Engineering"];
 
-export const FORM_TEMPLATES: Record<Exclude<TrialFormType, "general">, FormTemplate> = {
+export const FORM_TEMPLATES: Record<Exclude<TrialFormType, "general" | PriFormType>, FormTemplate> = {
   injection: {
     type: "injection", title: "Injection Moulding", version: 1, valueLabel: "Value", departments: DEPARTMENTS,
     sections: [
@@ -127,10 +127,136 @@ export const FORM_TEMPLATES: Record<Exclude<TrialFormType, "general">, FormTempl
   },
 };
 
+/* ---------- PRI plant: Material / Machine / Trial Run Validation Form ---------- */
+
+/**
+ * The PRI (printing) plant's trial sheets (Excel, Dec 2026). All five are the same paper form,
+ * "Material/Machine / Trial Run Validation Form", filled in for a different material: up to three
+ * process blocks (date, process, machine, inspection criteria with Operator and QA acceptance /
+ * rejection and remarks), the machine defects checklist (OK / N/OK), then Production, R&D and
+ * Quality Managers. Each type only presets the processes and criteria; people can add more.
+ */
+export interface PriCriterion { criterion: string; operator?: string; qa?: string; remarks?: string }
+export interface PriBlock {
+  /** "machine" = MC Inspection Criteria, "product" = Product Inspection Criteria, "other" = Inspection Criteria */
+  kind: "machine" | "product" | "other";
+  date?: string;
+  process: string;
+  machine: string;
+  rows: PriCriterion[];
+}
+export const PRI_BLOCK_KIND_LABEL: Record<PriBlock["kind"], string> = {
+  machine: "MC inspection criteria", product: "Product inspection criteria", other: "Inspection criteria",
+};
+export interface PriTemplate { type: PriFormType; title: string; material: string; blocks: PriBlock[] }
+
+const crit = (...names: string[]): PriCriterion[] => names.map((criterion) => ({ criterion }));
+const block = (kind: PriBlock["kind"], process: string, machine: string, ...names: string[]): PriBlock => ({ kind, process, machine, rows: crit(...names) });
+
+export const PRI_FORMS: Record<PriFormType, PriTemplate> = {
+  pri_ink: {
+    type: "pri_ink", title: "Ink (Green 354C)", material: "Ink",
+    blocks: [
+      block("machine", "Printing", "SM 03", "Drying time", "Printability", "Ink drying on machine", "Ink penetration", "Ink density", "Mileage",
+        "Odour", "Viscosity", "Set-off", "PMS colour match", "Misting"),
+      block("product", "", ""),
+      block("other", "", ""),
+    ],
+  },
+  pri_board: {
+    type: "pri_board", title: "Ivory board 215 gsm", material: "Board",
+    blocks: [
+      block("machine", "Printing", "SM 03", "Drying time", "Printability", "Rub resistance", "Ink penetration", "Pantone colour match", "Set-off",
+        "Material feeding to machine", "Material delivery in machine", "Board dust", "Effect on ink consumption", "Effect on colour variation"),
+      block("product", "", ""),
+      block("other", "", ""),
+    ],
+  },
+  pri_reel: {
+    type: "pri_reel", title: "Paper reel IKP 60", material: "Paper reel",
+    blocks: [
+      block("machine", "Ruling", "WEB", "Material feeding to machine", "Material delivery in machine", "Paper particles", "Paper dust", "Printing contrast",
+        "Ink build-up due to dust", "Effect on ink consumption", "Effect on colour variation", "Waviness", "Dimensional stability"),
+      block("machine", "Folding", "FM", "Material feeding to machine", "Material delivery in machine", "Paper sticking together", "Folding ability",
+        "Waviness", "Dimensional stability"),
+      block("other", "Sewing", "", "Form stitching", "Needle breaking"),
+    ],
+  },
+  pri_glue: {
+    type: "pri_glue", title: "Perfect binding main & side glue", material: "Perfect binding glue",
+    blocks: [
+      block("other", "Main glue", "Perfect Binding", "Colour", "Odour", "Flash point (melting temp)", "Fumes", "Foam", "Elasticity", "Brittleness",
+        "Spreadability", "Drying time", "Bonding (pasting property)", "Glue holes"),
+      block("machine", "Side glue", "Perfect Binding", "Colour", "Odour", "Flash point (melting temp)", "Fumes", "Foam", "Elasticity", "Brittleness",
+        "Spreadability", "Drying time", "Bonding (pasting property)", "Hardness"),
+      block("other", "", ""),
+    ],
+  },
+  pri_varnish: {
+    type: "pri_varnish", title: "UV varnish (gloss)", material: "UV varnish",
+    blocks: [
+      block("machine", "UV varnishing", "UV Machine 01", "Mileage", "Odour (smell)", "Foaming", "Curing", "Gloss level", "Coverage (mottle)", "Colour",
+        "Print colour loss", "Viscosity", "Slipping", "Sticking", "MEK", "Other defects"),
+      block("product", "Bielomatik", "Bielomatik 01", "Slipping", "Material feeding to machine", "Material delivery in machine"),
+      block("other", "", ""),
+    ],
+  },
+};
+export const PRI_FORM_TYPES = Object.keys(PRI_FORMS) as PriFormType[];
+export const isPriForm = (k: string | null | undefined): k is PriFormType => !!k && k in PRI_FORMS;
+/** A fresh copy of a PRI form's preset processes, for a form opened the first time. */
+export const priBlocks = (k: PriFormType): PriBlock[] => structuredClone(PRI_FORMS[k].blocks);
+/** The plant these forms belong to (matched by name, as set up in the Admin panel). */
+export const isPriPlant = (name: string | undefined) => !!name && /^pri\b/i.test(name.trim());
+
+/** "Potential defects that can originate from machine": the same on every PRI sheet. */
+export const PRI_CHECKLIST: { group: string; items: { id: string; label: string }[] }[] = [
+  { group: "Registration", items: [
+    { id: "reg_straight", label: "Straight two colours (one on one)" },
+    { id: "reg_perfecting", label: "Perfecting two colours (front & back)" },
+  ] },
+  { group: "Colour variation", items: [
+    { id: "cv_vertical", label: "Top & bottom (vertical variation)" },
+    { id: "cv_lateral", label: "Lateral (left to right)" },
+    { id: "cv_consecutive", label: "In consecutive 5 sheets" },
+  ] },
+  { group: "Doubling", items: [{ id: "dbl_vertical", label: "Vertical" }, { id: "dbl_lateral", label: "Lateral" }] },
+  { group: "Slur", items: [{ id: "slur_vertical", label: "Vertical" }, { id: "slur_lateral", label: "Lateral" }] },
+  { group: "", items: [
+    { id: "low_spots", label: "Print low spots (in solids)" },
+    { id: "roller_marks", label: "Roller marks" },
+    { id: "scumming", label: "Scumming" },
+  ] },
+];
+/** Values of the checklist are stored as form_data.values["cl_<id>"] = "ok" | "nok". */
+export const checklistKey = (id: string) => `cl_${id}`;
+
+/** Who signs a PRI sheet: the people on each process block, then the three managers at the bottom. */
+export const PRI_DEPARTMENTS: SignDept[] = [
+  { id: "operator", name: "Operator" },
+  { id: "supervisor", name: "Supervisor" },
+  { id: "sectionhead", name: "Section Head" },
+  { id: "rnd", name: "R&D" },
+  { id: "qa", name: "Quality Assurance" },
+];
+const PRI_FINALS: SignSlot[] = [
+  { slot: "production_manager", label: "Production Manager", final: true },
+  { slot: "rnd_manager", label: "R&D Manager", final: true },
+  { slot: "quality_manager", label: "Quality Manager", final: true },
+];
+
 export const FORM_TYPE_LABEL: Record<TrialFormType, string> = {
   injection: "Injection Moulding", blow: "Blow Moulding", foiling: "Foiling", screen: "Screen Printing", general: "General (Trial Requisition)",
+  ...(Object.fromEntries(PRI_FORM_TYPES.map((k) => [k, `PRI · ${PRI_FORMS[k].title}`])) as Record<PriFormType, string>),
 };
 export const FORM_TYPES = Object.keys(FORM_TYPE_LABEL) as TrialFormType[];
+/** The forms offered for a trial: the PRI sheets only when the plant is PRI. */
+export function formTypesForPlant(plantName: string | undefined): { group: string; types: TrialFormType[] }[] {
+  const general = FORM_TYPES.filter((f) => !isPriForm(f));
+  return isPriPlant(plantName) ? [{ group: "PRI plant", types: PRI_FORM_TYPES }, { group: "Other forms", types: general }] : [{ group: "", types: general }];
+}
+/** The form whose document / version numbers a sheet prints (each form type has its own, set in Admin). */
+export const headerKey = (k: string) => k;
 
 /** A department that can be asked to sign a form. The id starts each of its sign slots. */
 export interface SignDept { id: string; name: string }
@@ -172,6 +298,8 @@ export interface FormData {
   outcome?: string;
   /** General form: check points people add themselves */
   checks?: { point: string; value: string; remarks: string }[];
+  /** PRI sheets: the process blocks (preset from the form type when first opened) */
+  blocks?: PriBlock[];
 }
 
 /** The form a trial uses, or null when it has none (older trials). */
@@ -210,6 +338,14 @@ export function formProgress(t: Trial): { filled: number; total: number } | null
     const keys = ["date", "item", "department", "description", "approved_qty"];
     return { filled: keys.filter((x) => has(h[x])).length, total: keys.length };
   }
+  if (isPriForm(k)) {
+    const rows = (d.blocks ?? PRI_FORMS[k].blocks).flatMap((b) => b.rows.filter((r) => has(r.criterion)));
+    const items = PRI_CHECKLIST.flatMap((g) => g.items);
+    return {
+      filled: rows.filter((r) => has(r.operator) || has(r.qa)).length + items.filter((x) => has(d.values?.[checklistKey(x.id)]?.value)).length,
+      total: rows.length + items.length,
+    };
+  }
   const tpl = FORM_TEMPLATES[k];
   const v = d.values ?? {};
   let filled = 0, total = 0;
@@ -235,11 +371,13 @@ const slug = (s: string) => s.toLowerCase().replace(/&/g, "n").replace(/[^a-z0-9
 export function signDepartments(kind: "mpt" | TrialFormType): SignDept[] {
   if (kind === "mpt") return MPT_DEPARTMENTS;
   if (kind === "general") return GENERAL_DEPARTMENTS;
+  if (isPriForm(kind)) return PRI_DEPARTMENTS;
   return FORM_TEMPLATES[kind].departments.map((name) => ({ id: slug(name), name }));
 }
 /** Who signs after all the departments. */
 export function finalSlots(kind: "mpt" | TrialFormType): SignSlot[] {
   if (kind === "mpt") return [];
+  if (isPriForm(kind)) return PRI_FINALS;
   return [
     { slot: "approved", label: "Approved by", final: true },
     ...(kind === "general" ? [{ slot: "authorized", label: "Authorized by", final: true }] : []),

@@ -210,7 +210,9 @@ export interface Trial {
   created_at: string;
 }
 export type TrialResult = "" | "pass" | "fail" | "retrial";
-export type TrialFormType = "injection" | "blow" | "foiling" | "screen" | "general";
+export type TrialFormType = "injection" | "blow" | "foiling" | "screen" | "general" | PriFormType;
+/** PRI (printing) plant: the Material / Machine / Trial Run Validation Form, one preset per material. */
+export type PriFormType = "pri_ink" | "pri_board" | "pri_reel" | "pri_glue" | "pri_varnish";
 
 /** A feedback note on a trial. */
 export interface TrialNote {

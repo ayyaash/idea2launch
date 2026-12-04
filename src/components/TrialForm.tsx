@@ -7,12 +7,23 @@ import { supabase, errorText } from "../lib/supabase";
 import { canApprove, canContribute } from "../lib/perms";
 import { TRIAL_STATUS_LABEL as STATUS_LABEL } from "../lib/trials";
 import type { Profile, Trial, TrialFormType, TrialStatus } from "../lib/types";
-import { FORM_TYPES, FORM_TYPE_LABEL } from "../lib/trialForms";
+import { FORM_TYPE_LABEL, formTypesForPlant, isPriForm } from "../lib/trialForms";
 import { internsOnLogin } from "../lib/interns";
 import { categoryCode } from "../lib/projectCode";
 import { Button, Field, Input, Modal, Select, Textarea, cx, useConfirm, useWeekendCheck } from "./ui";
 import { PersonSelect, ProjectSearchSelect } from "./pickers";
 import { useToast } from "./Toast";
+
+/** The form choices for a plant (PRI sheets only for the PRI plant), keeping a form already chosen. */
+function FormOptions({ plantName, current }: { plantName?: string; current?: TrialFormType | "" }) {
+  const groups = formTypesForPlant(plantName);
+  const listed = groups.flatMap((g) => g.types);
+  const opts = (types: TrialFormType[]) => types.map((f) => <option key={f} value={f}>{FORM_TYPE_LABEL[f]}</option>);
+  return <>
+    {current && !listed.includes(current) && <option value={current}>{FORM_TYPE_LABEL[current]}</option>}
+    {groups.map((g) => g.group ? <optgroup key={g.group} label={g.group}>{opts(g.types)}</optgroup> : opts(g.types))}
+  </>;
+}
 
 export function canEditTrial(me: Profile | null, t: Trial) {
   return !!me && canContribute(me) && (t.created_by === me.id || t.owner_id === me.id || canApprove(me));
@@ -81,6 +92,7 @@ export function TrialForm({ trial, addTrial, month, moulds, internNames = [], pr
   const internChoices = [...new Set([...(d.owner_id ? internsOnLogin(store.interns, d.owner_id) : []).map((i) => i.name), ...(d.intern_name ? [d.intern_name] : [])])].sort((a, b) => a.localeCompare(b));
   void internNames;
   const [err, setErr] = useState("");
+  const plantName = d.plant_id ? store.plantById.get(d.plant_id)?.name : undefined;
   const set = <K extends keyof typeof d>(k: K, v: (typeof d)[K]) => setD((o) => {
     const n = { ...o, [k]: v };
     // picking a project fills in its category, unless a different one was chosen by hand
@@ -105,11 +117,14 @@ export function TrialForm({ trial, addTrial, month, moulds, internNames = [], pr
     if (!d.purpose.trim()) { setErr("The trial purpose is required."); return; }
     if (ownerIsIntern && !d.intern_name.trim()) { setErr("Which intern is this for? Pick the intern."); return; }
     if (d.status === "done" && !d.actual_date) { setErr("A done trial needs its actual date."); return; }
-    if (!trial && !d.is_mpt && !d.form_type) { setErr("Choose the trial form: Injection Moulding, Blow Moulding, Foiling, Screen Printing or General."); return; }
+    if (!trial && !d.is_mpt && !d.form_type) { setErr("Choose the trial form."); return; }
+    const priOk = (f: string) => !isPriForm(f) || formTypesForPlant(plantName).some((g) => g.types.includes(f as TrialFormType));
+    if (!d.is_mpt && d.form_type && d.form_type !== trial?.form_type && !priOk(d.form_type)) { setErr("The PRI forms are for trials at the PRI plant. Choose the PRI plant, or another form."); return; }
     const added = d.is_mpt ? kids.filter((k) => !k.id) : [];
     for (const [i, k] of added.entries()) {
       const n = savedKids.length + i + 1;
       if (!k.form_type) { setErr(`Choose the trial form for trial ${n} in this MPT.`); return; }
+      if (!priOk(k.form_type)) { setErr(`Trial ${n} in this MPT: the PRI forms are for the PRI plant.`); return; }
       if (k.planned_date && k.planned_date < d.request_date) { setErr(`Trial ${n} in this MPT: the planned date can't be before the request date.`); return; }
     }
     setBusy(true);
@@ -227,7 +242,7 @@ export function TrialForm({ trial, addTrial, month, moulds, internNames = [], pr
             <Field label="Trial form" hint={trial?.form_type && d.form_type !== trial.form_type ? "Values already typed for the other form are kept, but only this form's fields show." : undefined}>
               <Select required={!trial} value={d.form_type} onChange={(e) => set("form_type", e.target.value as TrialFormType | "")}>
                 <option value="" disabled={!trial}>{trial ? "No form" : "Choose the form…"}</option>
-                {FORM_TYPES.map((f) => <option key={f} value={f}>{FORM_TYPE_LABEL[f]}</option>)}
+                <FormOptions plantName={plantName} current={trial?.form_type} />
               </Select>
             </Field>
           )}
@@ -255,7 +270,7 @@ export function TrialForm({ trial, addTrial, month, moulds, internNames = [], pr
                     <div className="grid gap-2 sm:grid-cols-2">
                       <Select aria-label={`Trial form for trial ${i + 1}`} required value={k.form_type} onChange={(e) => setKid(k.key, { form_type: e.target.value as TrialFormType | "" })}>
                         <option value="" disabled>Choose the form…</option>
-                        {FORM_TYPES.map((f) => <option key={f} value={f}>{FORM_TYPE_LABEL[f]}</option>)}
+                        <FormOptions plantName={plantName} />
                       </Select>
                       <Input type="date" aria-label={`Planned date for trial ${i + 1}`} title="Planned date (optional, else the MPT's)" value={k.planned_date} min={d.request_date || undefined}
                         onChange={async (e) => { const v = e.target.value; if (await weekendOk(v, "The planned date")) setKid(k.key, { planned_date: v }); }} />

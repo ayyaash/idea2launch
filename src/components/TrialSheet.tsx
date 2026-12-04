@@ -7,8 +7,8 @@ import { useAuth } from "../lib/auth";
 import { supabase, errorText } from "../lib/supabase";
 import { canApprove } from "../lib/perms";
 import {
-  FORM_TEMPLATES, MPT_OUTCOMES, SIGNOFF_COLUMNS, orderSignoffs, signoffName, formTitle, headerDefaults, trialFormKind,
-  type FormData, type FormFile, type FormPhoto, type FormSection, type FormTemplate, type Signoff, type TrialBundle, type ValueCell,
+  FORM_TEMPLATES, MPT_OUTCOMES, PRI_BLOCK_KIND_LABEL, PRI_CHECKLIST, PRI_FORMS, SIGNOFF_COLUMNS, checklistKey, headerKey, isPriForm, priBlocks, orderSignoffs, signoffName, formTitle, headerDefaults, trialFormKind,
+  type FormData, type FormFile, type PriBlock, type PriCriterion, type FormPhoto, type FormSection, type FormTemplate, type Signoff, type TrialBundle, type ValueCell,
 } from "../lib/trialForms";
 import type { Profile, Trial } from "../lib/types";
 import { Button, IconButton, cx, useConfirm } from "./ui";
@@ -30,7 +30,8 @@ export function formWithDefaults(trial: Trial, ownerName: string, project?: { co
   const defaults = headerDefaults(trial, ownerName);
   if (trial.is_mpt && project) defaults.project_name = `${project.code} · ${project.name}`;
   if (trial.is_mpt && plant) defaults.plant = plant;
-  return { ...saved, header: { ...defaults, ...(saved.header ?? {}) } };
+  const blocks = isPriForm(trial.form_type) && !trial.is_mpt && !saved.blocks ? { blocks: priBlocks(trial.form_type) } : {};
+  return { ...saved, ...blocks, header: { ...defaults, ...(saved.header ?? {}) } };
 }
 
 /** The full-screen frame a form opens in (in the app, and on the sign and share pages). Only the paper prints. */
@@ -221,6 +222,8 @@ export function TrialPaper({ trial, d, editable, change, photoProps }: {
     <fieldset disabled={!editable} className="paper mx-auto block max-w-4xl min-w-0 rounded-xl bg-white p-4 text-[13px] text-ink shadow-sm ring-1 ring-line sm:p-8">
       {kind === "mpt" ? (
         <MptSheet trialNo={trial.trial_no} d={d} h={h} v={v} setHeader={setHeader} setCell={setCell} change={change} photoProps={{ ...photoProps, editable }} />
+      ) : isPriForm(kind) ? (
+        <PriSheet trialNo={trial.trial_no} type={kind} d={d} h={h} v={v} setHeader={setHeader} setCell={setCell} change={change} editable={editable} />
       ) : kind === "general" ? (
         <GeneralSheet trialNo={trial.trial_no} d={d} h={h} setHeader={setHeader} change={change} editable={editable} />
       ) : (
@@ -310,7 +313,7 @@ const td = "border border-line p-0 align-top";
 
 /** The company document header, as on the controlled paper forms: logo, form title, and the document control box. */
 function Title({ main, sub, form }: { main: string; sub?: string; form: string }) {
-  const ctlNumbers = useContext(SheetCtx).headers?.[form] ?? {};
+  const ctlNumbers = useContext(SheetCtx).headers?.[headerKey(form)] ?? {};
   const ctl = (label: string, value?: string) => (
     <p className="flex items-baseline gap-1.5">
       <span className="shrink-0 text-slate-600">{label}:</span>
@@ -530,6 +533,139 @@ function GeneralSheet({ trialNo, d, h, setHeader, change, editable }: {
       )}
 
       <SignTable kind="general" title="Results" />
+    </>
+  );
+}
+
+/* ---------- PRI plant: Material / Machine / Trial Run Validation Form ---------- */
+
+/** Acceptance / Rejection (Operator and QA columns), or OK / N/OK on the checklist. Click again to clear. */
+function Pick2({ value, onChange, label, options }: { value?: string; onChange: (v: string) => void; label: string; options: [string, string][] }) {
+  return (
+    <div role="radiogroup" aria-label={label} className="flex justify-center gap-1 px-1 py-1">
+      {options.map(([x, text], i) => (
+        <button key={x} type="button" role="radio" aria-checked={value === x} onClick={() => onChange(value === x ? "" : x)}
+          className={cx("rounded-md px-2 py-0.5 text-[11px] font-semibold ring-1 disabled:cursor-default print:px-1",
+            value === x ? (i === 0 ? "bg-emerald-600 text-white ring-emerald-600" : "bg-red-600 text-white ring-red-600") : "bg-white text-slate-500 ring-line hover:text-ink print:hidden")}>
+          {text}
+        </button>
+      ))}
+    </div>
+  );
+}
+const ACCEPT: [string, string][] = [["accept", "Accept"], ["reject", "Reject"]];
+const OKNOK: [string, string][] = [["ok", "OK"], ["nok", "N/OK"]];
+
+function PriSheet({ trialNo, type, d, h, v, setHeader, setCell, change, editable }: {
+  trialNo: string; type: keyof typeof PRI_FORMS;
+  d: FormData; h: Record<string, string>; v: Record<string, ValueCell>;
+  setHeader: (k: string, v: string) => void; setCell: (id: string, k: keyof ValueCell, v: string) => void;
+  change: (fn: (o: FormData) => FormData) => void; editable: boolean;
+}) {
+  const tpl = PRI_FORMS[type];
+  const blocks = d.blocks ?? tpl.blocks;
+  const setBlocks = (fn: (bs: PriBlock[]) => PriBlock[]) => change((o) => ({ ...o, blocks: fn(structuredClone(o.blocks ?? tpl.blocks)) }));
+  const setBlock = (i: number, patch: Partial<PriBlock>) => setBlocks((bs) => { bs[i] = { ...bs[i], ...patch }; return bs; });
+  const setRow = (i: number, j: number, k: keyof PriCriterion, x: string) => setBlocks((bs) => { bs[i].rows[j] = { ...bs[i].rows[j], [k]: x }; return bs; });
+  // on a read-only copy, leave out the blocks nobody filled in
+  const shown = blocks.map((b, i) => [b, i] as const).filter(([b]) => editable || b.process.trim() || b.rows.some((r) => r.criterion.trim()));
+  return (
+    <>
+      <Title main="Material / Machine / Trial Run" sub="Validation Form" form={type} />
+      <div className="grid grid-cols-1 sm:grid-cols-3 [&>*]:-mt-px [&>*]:-ml-px">
+        <Box label="Trial date"><Text label="Trial date" type="date" value={h.date} onChange={(x) => setHeader("date", x)} /></Box>
+        <Box label="Item"><Text label="Item" value={h.item} onChange={(x) => setHeader("item", x)} /></Box>
+        <Box label="Trial No"><p className="px-2 py-1.5 text-[13px] text-ink">{trialNo}</p></Box>
+        <Box label="Start time"><Text label="Start time" type="time" value={h.start_time} onChange={(x) => setHeader("start_time", x)} /></Box>
+        <Box label="Finish time" className="sm:col-span-2"><Text label="Finish time" type="time" value={h.finish_time} onChange={(x) => setHeader("finish_time", x)} /></Box>
+        <Box label="Item description" className="sm:col-span-3"><Text label="Item description" value={h.item_description} onChange={(x) => setHeader("item_description", x)} placeholder="e.g. Ivory board, high bulk" /></Box>
+        <Box label="Trialed item" className="sm:col-span-2"><Text label="Trialed item" value={h.trialed_item} onChange={(x) => setHeader("trialed_item", x)} placeholder={`${tpl.material}: name, grade, code`} /></Box>
+        <Box label="Binding"><Text label="Binding" value={h.binding} onChange={(x) => setHeader("binding", x)} /></Box>
+        <Box label="Reason for trial" className="sm:col-span-3"><Area label="Reason for trial" value={h.purpose} onChange={(x) => setHeader("purpose", x)} rows={1} placeholder="e.g. Alternative supplier, new Pantone colour" /></Box>
+        <Box label="Name of supplier & origin" className="sm:col-span-3"><Text label="Name of supplier and origin" value={h.supplier} onChange={(x) => setHeader("supplier", x)} /></Box>
+        <Box label="Quantity" className="sm:col-span-3"><Text label="Quantity" value={h.quantity} onChange={(x) => setHeader("quantity", x)} /></Box>
+        <Box label="Prepared by" className="sm:col-span-3"><Text label="Prepared by" value={h.prepared_by} onChange={(x) => setHeader("prepared_by", x)} /></Box>
+        <Box label="Effective date" className="sm:col-span-3"><Text label="Effective date" type="date" value={h.effective_date} onChange={(x) => setHeader("effective_date", x)} /></Box>
+      </div>
+
+      {shown.map(([b, i], n) => (
+        <div key={i} className="mt-6 break-inside-avoid">
+          <div className="grid grid-cols-1 border border-line bg-slate-50 sm:grid-cols-[auto_1fr_1fr_1fr] print:grid-cols-[auto_1fr_1fr_1fr] [&>*]:border-line sm:[&>*]:border-l print:[&>*]:border-l">
+            <span className="!border-l-0 px-2 py-1.5 text-xs font-semibold text-ink uppercase">{n + 1}. {PRI_BLOCK_KIND_LABEL[b.kind]}</span>
+            <Box label="Date" className="border-0 border-t sm:border-t-0"><Text label={`Block ${n + 1} date`} type="date" value={b.date} onChange={(x) => setBlock(i, { date: x })} /></Box>
+            <Box label="Process" className="border-0 border-t sm:border-t-0"><Text label={`Block ${n + 1} process`} value={b.process} onChange={(x) => setBlock(i, { process: x })} /></Box>
+            <Box label="Machine" className="border-0 border-t sm:border-t-0"><Text label={`Block ${n + 1} machine`} value={b.machine} onChange={(x) => setBlock(i, { machine: x })} /></Box>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[600px] border-collapse">
+              <colgroup><col className="w-[34%]" /><col className="w-[17%]" /><col className="w-[17%]" /><col />{editable && <col className="w-8" />}</colgroup>
+              <thead>
+                <tr><th className={th} rowSpan={2}>Inspection criteria</th><th className={cx(th, "text-center")} colSpan={2}>Acceptance / Rejection</th><th className={th} rowSpan={2}>Remarks</th>{editable && <th className={cx(th, "no-print")} rowSpan={2} />}</tr>
+                <tr><th className={cx(th, "text-center")}>Operator</th><th className={cx(th, "text-center")}>QA</th></tr>
+              </thead>
+              <tbody>
+                {b.rows.map((r, j) => (
+                  <tr key={j} className="break-inside-avoid">
+                    <td className={td}><Area label="Inspection criterion" value={r.criterion} onChange={(x) => setRow(i, j, "criterion", x)} rows={1} placeholder="Criterion" /></td>
+                    <td className={td}><Pick2 label={`${r.criterion} operator`} value={r.operator} onChange={(x) => setRow(i, j, "operator", x)} options={ACCEPT} /></td>
+                    <td className={td}><Pick2 label={`${r.criterion} QA`} value={r.qa} onChange={(x) => setRow(i, j, "qa", x)} options={ACCEPT} /></td>
+                    <td className={td}><Area label={`${r.criterion} remarks`} value={r.remarks} onChange={(x) => setRow(i, j, "remarks", x)} rows={1} /></td>
+                    {editable && <td className="no-print border border-line text-center">
+                      <button type="button" aria-label="Remove criterion" onClick={() => setBlocks((bs) => { bs[i].rows.splice(j, 1); return bs; })} className="text-slate-400 hover:text-red-600"><Trash2 className="mx-auto size-3.5" /></button>
+                    </td>}
+                  </tr>
+                ))}
+                {!b.rows.length && !editable && <tr><td colSpan={4} className="border border-line px-2 py-3" /></tr>}
+              </tbody>
+            </table>
+          </div>
+          {editable && (
+            <div className="no-print mt-1.5 flex flex-wrap gap-x-4">
+              <button type="button" onClick={() => setBlocks((bs) => { bs[i].rows.push({ criterion: "" }); return bs; })} className="flex items-center gap-1 text-xs font-semibold text-cta hover:text-cta-hover">
+                <Plus className="size-3.5" /> Add criterion
+              </button>
+              {blocks.length > 1 && (
+                <button type="button" onClick={() => setBlocks((bs) => { bs.splice(i, 1); return bs; })} className="flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-red-600">
+                  <Trash2 className="size-3.5" /> Remove this process
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      ))}
+      {editable && (
+        <button type="button" onClick={() => setBlocks((bs) => [...bs, { kind: "other", process: "", machine: "", rows: [{ criterion: "" }] }])}
+          className="no-print mt-3 flex items-center gap-1 text-xs font-semibold text-cta hover:text-cta-hover">
+          <Plus className="size-3.5" /> Add process
+        </button>
+      )}
+
+      <div className="mt-8 break-inside-avoid">
+        <p className="mb-2 text-sm font-semibold uppercase">Potential defects that can originate from machine</p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 [&>*]:-mt-px [&>*]:-ml-px">
+          <Box label="Date"><Text label="Checklist date" type="date" value={h.cl_date} onChange={(x) => setHeader("cl_date", x)} /></Box>
+          <Box label="Machine"><Text label="Checklist machine" value={h.cl_machine} onChange={(x) => setHeader("cl_machine", x)} /></Box>
+        </div>
+        <table className="mt-2 w-full border-collapse">
+          <colgroup><col className="w-[28%]" /><col /><col className="w-[26%]" /></colgroup>
+          <thead><tr><th className={th} colSpan={2}>Inspection criterion</th><th className={cx(th, "text-center")}>Status</th></tr></thead>
+          <tbody>
+            {PRI_CHECKLIST.flatMap((g) => g.items.map((x, j) => (
+              <tr key={x.id} className="break-inside-avoid">
+                {g.group && j === 0 && <td rowSpan={g.items.length} className="border border-line px-2 py-1.5 align-top font-medium text-ink">{g.group}</td>}
+                <td colSpan={g.group ? 1 : 2} className={cx("border border-line px-2 py-1.5", g.group ? "text-slate-700" : "font-medium text-ink")}>{x.label}</td>
+                <td className={td}><Pick2 label={`${g.group} ${x.label}`.trim()} value={v[checklistKey(x.id)]?.value} onChange={(val) => setCell(checklistKey(x.id), "value", val)} options={OKNOK} /></td>
+              </tr>
+            )))}
+          </tbody>
+        </table>
+        <div className="mt-2 border border-line">
+          <p className="px-2 pt-1.5 text-xs font-semibold text-slate-600">Remarks:</p>
+          <Area label="Checklist remarks" value={h.cl_remarks} onChange={(x) => setHeader("cl_remarks", x)} rows={3} />
+        </div>
+      </div>
+
+      <SignTable kind={type} title="Sign-off" />
     </>
   );
 }
