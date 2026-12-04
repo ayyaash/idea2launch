@@ -21,7 +21,7 @@ export function internOnTask(me: Profile | null, task: Task, collaboratorIds: st
 export function canCreateProject(me: Profile | null) {
   return canContribute(me);
 }
-/** Admin, Manager or Project Coordinator: approves projects and deletes tasks. */
+/** Admin, Manager or Network Planner: approves projects, deletes tasks and projects. */
 export function canApprove(me: Profile | null) {
   return !!me && ["admin", "manager", "coordinator"].includes(me.role);
 }
@@ -39,6 +39,10 @@ export function canAddTask(me: Profile | null, project: Project | undefined, mem
   return canEditProject(me, project, memberIds) || (canContribute(me) && project.approval === "approved");
 }
 export function canDeleteTask(me: Profile | null) {
+  return canApprove(me);
+}
+/** Admin, Manager or Network Planner deletes projects. */
+export function canDeleteProject(me: Profile | null) {
   return canApprove(me);
 }
 /** A task without a project: anyone who adds work can change it. Otherwise the project's rule. */

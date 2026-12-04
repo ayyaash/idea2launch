@@ -292,7 +292,7 @@ export function TrialForm({ trial, addTrial, month, moulds, internNames = [], pr
         </div>
         {!trial && <p className="text-xs text-slate-500">Open the trial after adding it to fill in its form. After it runs, mark it complete and add documents and feedback.</p>}
       </fieldset>
-      {!editable && trial && <p className="mt-3 text-xs text-slate-500">Only the person who added this trial, the person responsible, and Project Coordinators, Managers and Admins can change it.</p>}
+      {!editable && trial && <p className="mt-3 text-xs text-slate-500">Only the person who added this trial, the person responsible, and Network Planners, Managers and Admins can change it.</p>}
       {err && <p className="mt-3 text-sm text-red-600">{err}</p>}
     </Modal>
   );

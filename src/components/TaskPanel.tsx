@@ -43,7 +43,7 @@ export function useOpenTask() {
 
 /**
  * A task is locked until its predecessors are Done: it can't be started, sent for review or
- * completed. Project Coordinators, Managers and Admins can unlock it after confirming.
+ * completed. Network Planners, Managers and Admins can unlock it after confirming.
  */
 export function useStatusChange() {
   const store = useStore();
@@ -57,7 +57,7 @@ export function useStatusChange() {
       if (blockers.length) {
         const list = blockers.join(", ");
         if (!canApprove(me)) {
-          toast.error(`This task is locked until ${list} ${blockers.length > 1 ? "are" : "is"} Done. A Project Coordinator, Manager or Admin can unlock it.`);
+          toast.error(`This task is locked until ${list} ${blockers.length > 1 ? "are" : "is"} Done. A Network Planner, Manager or Admin can unlock it.`);
           return false;
         }
         const ok = await confirm({
@@ -208,7 +208,7 @@ function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => void })
             <div className="mt-3 flex items-start gap-2.5 rounded-xl bg-amber-50 px-3 py-2.5 text-[13px] text-amber-950 ring-1 ring-amber-200">
               <Lock className="mt-0.5 size-4 shrink-0 text-amber-700" />
               <span><b>Waiting on {pending.length} predecessor{pending.length === 1 ? "" : "s"}.</b> {pending.join(", ")} must be Done before this task can start or be completed.
-                {canApprove(me) ? " You can unlock it by changing the status." : " A Project Coordinator, Manager or Admin can unlock it."}</span>
+                {canApprove(me) ? " You can unlock it by changing the status." : " A Network Planner, Manager or Admin can unlock it."}</span>
             </div>
           );
         })()}
@@ -503,7 +503,7 @@ function CommentBox({ onPost }: { onPost: (body: string) => Promise<boolean> }) 
 
 function DependencyEditor({ task, waitingOn, blocking, canEdit, template }: { task: Task; waitingOn: Task[]; blocking: Task[]; canEdit: boolean; template?: boolean }) {
   const { me } = useAuth();
-  // removing an unfinished predecessor unlocks the task: Coordinators and up only
+  // removing an unfinished predecessor unlocks the task: Network Planners and up only
   const canUnlink = (done: boolean) => canEdit && (done || canApprove(me));
   const store = useStore();
   const openTask = useOpenTask();

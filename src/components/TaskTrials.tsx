@@ -23,7 +23,7 @@ export function TaskTrialRows({ task, kind, canEdit, adding, onAddingChange }: {
   const store = useStore();
   const links = store.taskTrials.filter((l) => l.task_id === task.id && l.kind === kind);
   const { me } = useAuth();
-  // unlinking an unfinished predecessor trial unlocks the task: Coordinators and up only
+  // unlinking an unfinished predecessor trial unlocks the task: Network Planners and up only
   const canUnlink = (t: Trial) => canEdit && (kind === "subtask" || t.status === "done" || canApprove(me));
   const [open, setOpen] = useState<Trial | "new" | null>(null);
 

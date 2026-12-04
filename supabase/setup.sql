@@ -3406,3 +3406,12 @@ create policy "delete" on public.purchase_requests for delete to authenticated
   using (public.can_contribute() and (created_by = auth.uid() or public.can_approve()));
 grant select, insert, update, delete on public.purchase_requests to authenticated;
 grant all on public.purchase_requests to service_role;
+
+-- ===== 20261204000061_planner_delete_projects.sql =====
+-- Network Planners (role value 'coordinator', shown as "Network Planner" since 2026-12-04) can
+-- delete projects, like Admins and Managers (Yash, 2026-12-04). Templates keep their own rule:
+-- whoever made one can delete it too.
+drop policy if exists "delete" on public.projects;
+create policy "delete" on public.projects for delete to authenticated using (
+  public.can_approve() or (is_template and created_by = auth.uid())
+);

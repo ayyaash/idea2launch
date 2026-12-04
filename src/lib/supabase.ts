@@ -43,7 +43,8 @@ function friendly(msg: string) {
   if (/Invalid login credentials/i.test(msg)) return "Wrong username or password.";
   if (/task_dates|project_dates/i.test(msg)) return "The end date must be on or after the start date.";
   if (/exceeded the maximum allowed size|Payload too large/i.test(msg)) return "That file is too big.";
-  return msg;
+  // Older database messages still say "Project Coordinator"; the role is now called Network Planner.
+  return msg.replace(/project coordinator/gi, (m) => (m[0] === "P" ? "Network Planner" : "network planner"));
 }
 
 /**

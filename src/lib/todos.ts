@@ -37,7 +37,7 @@ const announce = () => window.dispatchEvent(new Event(EVENT));
 /**
  * The signed-in person's own to-do rows, or one intern's (internId). The database (RLS) keeps
  * private to-dos private, and shows an intern's to-dos only to Intern logins, the intern's
- * supervisor, and Admins / Managers / Project Coordinators.
+ * supervisor, and Admins / Managers / Network Planners.
  */
 export function useTodoRows(internId: string | null = null) {
   const { me } = useAuth();

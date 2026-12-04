@@ -16,7 +16,7 @@ import { useToast } from "./Toast";
 import { EsignPanel } from "./EsignPanel";
 import { FormFiles, PrintFiles, usePrintFiles, useSignedUrls } from "./FormFiles";
 
-/** Who can fill in a trial's form: whoever added it, the person responsible (an intern too), and Coordinators, Managers and Admins. */
+/** Who can fill in a trial's form: whoever added it, the person responsible (an intern too), and Network Planners, Managers and Admins. */
 export function canFillTrialForm(me: Profile | null, t: Trial) {
   return !!me && me.role !== "viewer" && (t.created_by === me.id || t.owner_id === me.id || canApprove(me));
 }
@@ -190,7 +190,7 @@ export function TrialSheet({ trial, onClose, onSaved }: { trial: Trial; onClose:
         <IconButton label="Close form" onClick={close}><X className="size-5" /></IconButton>
       </>}>
       <SheetCtx.Provider value={{ headers: store.settings.trial_form_headers ?? {}, signoffs }}>
-        {!canFill && <p className="no-print mx-auto mb-3 max-w-4xl rounded-lg bg-slate-100 px-3 py-2 text-xs text-slate-600">Read only. Whoever added this trial, the person responsible, and Project Coordinators, Managers and Admins can fill in the form.</p>}
+        {!canFill && <p className="no-print mx-auto mb-3 max-w-4xl rounded-lg bg-slate-100 px-3 py-2 text-xs text-slate-600">Read only. Whoever added this trial, the person responsible, and Network Planners, Managers and Admins can fill in the form.</p>}
         {canFill && signed && (
           <p className="no-print mx-auto mb-3 flex max-w-4xl items-center gap-2 rounded-lg bg-slate-100 px-3 py-2 text-xs text-slate-600">
             <Lock className="size-3.5 shrink-0" /> This form has been signed, so its values can't be changed. A Manager or Admin can remove the signatures to change it.

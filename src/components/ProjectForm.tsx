@@ -151,7 +151,7 @@ export function ProjectForm({ open, onClose, project, fromTemplate }: { open: bo
       setBusy(false);
       if (newId) { onClose(); nav(`/projects/${newId}`); }
     } else if (source === "file" && fileChosen) {
-      // Tasks can only be added by the project's lead or members, so a Coordinator or Member who
+      // Tasks can only be added by the project's lead or members, so a Network Planner or Member who
       // picked someone else as lead creates it as lead, imports, then hands the lead over.
       const asLead = me && me.role !== "admin" && me.role !== "manager" && d.lead_id !== me.id;
       const created = await store.mutate(() => supabase.from("projects").insert({ ...payload, lead_id: asLead ? me.id : d.lead_id }).select("id").single());

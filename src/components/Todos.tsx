@@ -285,7 +285,7 @@ export function TodoEditor({ item, api, onClose, defaultProjectId }: {
         ) : api.internId ? (
           <p className="flex items-start gap-1.5 rounded-xl bg-slate-50 p-3 text-xs text-slate-500 ring-1 ring-line-soft">
             <Lock className="mt-0.5 size-3 shrink-0" />
-            {internName ? `${internName}, the person they report to, and Admins, Managers and Project Coordinators can see this to-do.` : "This intern's to-do list."}
+            {internName ? `${internName}, the person they report to, and Admins, Managers and Network Planners can see this to-do.` : "This intern's to-do list."}
             {" "}To give an intern project work, assign them a task in the project.
           </p>
         ) : (

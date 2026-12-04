@@ -561,7 +561,7 @@ function TrialShareLink() {
 
 /* ---------------------------- Roles ---------------------------- */
 function RolesHelp() {
-  // columns follow ROLES: Admin, Manager, Coordinator, Member, Intern, Viewer
+  // columns follow ROLES: Admin, Manager, Network Planner, Member, Intern, Viewer
   const rows: [string, boolean[]][] = [
     ["See all projects, tasks and trials", [true, true, true, true, true, true]],
     ["Complete and comment on tasks assigned to them", [true, true, true, true, true, false]],
@@ -569,9 +569,9 @@ function RolesHelp() {
     ["Add tasks to any approved project, edit tasks in projects they're on", [true, true, true, true, false, false]],
     ["Add and edit R&D trials", [true, true, true, true, false, false]],
     ["Add projects (a Member's project waits for approval)", [true, true, true, true, false, false]],
-    ["Approve projects, delete tasks", [true, true, true, false, false, false]],
+    ["Approve projects, delete tasks and projects", [true, true, true, false, false, false]],
     ["Edit details and people of projects they lead", [true, true, true, false, false, false]],
-    ["Edit and delete any project", [true, true, false, false, false, false]],
+    ["Edit any project", [true, true, false, false, false, false]],
     ["Manage categories", [true, true, false, false, false, false]],
     ["Add people, reset passwords, change settings", [true, false, false, false, false, false]],
   ];

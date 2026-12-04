@@ -147,7 +147,7 @@ export function TrialDetail({ trialId: startId, onClose, onChanged, month, mould
     <Shell onClose={onClose}>
       <div className="flex h-14 shrink-0 items-center gap-2 border-b border-line-soft px-4">
         <Button size="sm" variant="secondary" disabled={!editable} loading={busy}
-          title={editable ? undefined : "Only the person who added this trial, the person responsible, and Project Coordinators, Managers and Admins can complete it"}
+          title={editable ? undefined : "Only the person who added this trial, the person responsible, and Network Planners, Managers and Admins can complete it"}
           icon={done ? <CheckCircle2 className="size-4 text-emerald-600" /> : <Circle className="size-4 text-slate-400" />}
           onClick={toggleComplete}>
           {done ? "Completed" : "Mark complete"}

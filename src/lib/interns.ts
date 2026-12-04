@@ -52,10 +52,10 @@ export function useCurrentIntern(): Intern | null {
   return intern?.active ? intern : null;
 }
 
-/** Admins, Managers and Project Coordinators see every intern's to-dos. */
+/** Admins, Managers and Network Planners see every intern's to-dos. */
 export const seesAllInterns = (me: Profile | null) => !!me && ["admin", "manager", "coordinator"].includes(me.role);
 
-/** Interns whose to-dos this person can open: their own interns, or all for Admin / Manager / Coordinator. */
+/** Interns whose to-dos this person can open: their own interns, or all for Admin / Manager / Network Planner. */
 export function useVisibleInterns(): Intern[] {
   const { me } = useAuth();
   const { interns } = useStore();

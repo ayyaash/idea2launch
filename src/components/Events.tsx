@@ -13,7 +13,7 @@ import { PeoplePicker, PersonChip } from "./pickers";
 import { useToast } from "./Toast";
 import type { Profile } from "../lib/types";
 
-/** The organiser, or an Admin, Manager or Project Coordinator. */
+/** The organiser, or an Admin, Manager or Network Planner. */
 export function canEditEvent(me: Profile | null, e: RdEvent) {
   return canApprove(me) || (canContribute(me) && e.created_by === me?.id);
 }

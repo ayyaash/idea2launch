@@ -18,7 +18,7 @@ export default function Todos() {
   const store = useStore();
   const { me } = useAuth();
   // On an Intern login the list is the signed-in intern's. Supervisors (and Admin / Manager /
-  // Project Coordinator) can switch to one of their interns' lists.
+  // Network Planner) can switch to one of their interns' lists.
   const current = useCurrentIntern();
   const myInterns = useVisibleInterns();
   const [whoseState, setWhoseState] = useState<string>(() => { try { return localStorage.getItem(WHOSE_KEY) ?? ""; } catch { return ""; } });

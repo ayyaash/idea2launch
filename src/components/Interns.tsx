@@ -64,7 +64,7 @@ function WhichIntern() {
   );
 }
 
-/** Account page: the interns you supervise (all interns for Admin / Manager / Project Coordinator). */
+/** Account page: the interns you supervise (all interns for Admin / Manager / Network Planner). */
 export function MyInterns() {
   const { me } = useAuth();
   const store = useStore();
@@ -150,7 +150,7 @@ export function MyInterns() {
       </div>
       <p className="mb-4 text-sm text-slate-500">
         Each intern signs in with one of the shared Intern logins and picks their name. Interns you add report to you, and you can see and add to their to-dos.
-        {all && " As " + (me.role === "coordinator" ? "a Project Coordinator" : me.role === "manager" ? "a Manager" : "an Admin") + " you can see every intern."}
+        {all && " As " + (me.role === "coordinator" ? "a Network Planner" : me.role === "manager" ? "a Manager" : "an Admin") + " you can see every intern."}
       </p>
       <form className="mb-4 flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); add(); }}>
         <Input aria-label="New intern's name" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} placeholder="New intern's full name" className="min-w-0 flex-1 basis-48" />

@@ -299,11 +299,11 @@ test("members add projects that wait for approval; delete rights", async () => {
   const d2 = ok(await people.cora.from("tasks").delete().eq("id", mt.id).select());
   assert.equal(d2.length, 1, "coordinators can delete tasks");
 
-  // only admin / manager delete projects
-  const d3 = await people.cora.from("projects").delete().eq("id", mp.id).select();
-  assert.equal(d3.data?.length ?? 0, 0, "coordinators can't delete projects");
-  const d4 = ok(await people.mia.from("projects").delete().eq("id", mp.id).select());
-  assert.equal(d4.length, 1, "managers can delete projects");
+  // only admin / manager / network planner (coordinator) delete projects
+  const d3 = await people.nia.from("projects").delete().eq("id", mp.id).select();
+  assert.equal(d3.data?.length ?? 0, 0, "members can't delete projects");
+  const d4 = ok(await people.cora.from("projects").delete().eq("id", mp.id).select());
+  assert.equal(d4.length, 1, "network planners can delete projects");
 
   // a rejected project stays hidden from others
   const rp = ok(await people.max.from("projects").insert({ code: "R-" + run, name: "Another idea" }).select().single());

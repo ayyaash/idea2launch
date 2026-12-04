@@ -16,7 +16,7 @@ export function ApprovalPill({ project }: { project: Project }) {
   return null;
 }
 
-/** Approve / Reject buttons for Admins, Managers and Project Coordinators. */
+/** Approve / Reject buttons for Admins, Managers and Network Planners. */
 export function ReviewButtons({ project, size = "sm" }: { project: Project; size?: "sm" | "md" }) {
   const store = useStore();
   const [rejecting, setRejecting] = useState(false);
@@ -59,7 +59,7 @@ export function ApprovalBanner({ project }: { project: Project }) {
     <div className={`mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3 text-sm ring-1 ${pending ? "bg-amber-50 text-amber-900 ring-amber-200" : "bg-red-50 text-red-800 ring-red-200"}`}>
       <span>
         {pending
-          ? <>This project was added by <b>{by?.full_name ?? "someone"}</b> and is waiting for approval from an admin, manager or project coordinator. Only they and the project's people can see it for now.</>
+          ? <>This project was added by <b>{by?.full_name ?? "someone"}</b> and is waiting for approval from an admin, manager or network planner. Only they and the project's people can see it for now.</>
           : <>This project was not approved{project.review_note ? <>: <i>{project.review_note}</i></> : "."}</>}
       </span>
       {canApprove(me) && <ReviewButtons project={project} />}

@@ -10,7 +10,7 @@ import {
   TASK_STATUS_LABEL, fmtDate, toDate,
 } from "../lib/format";
 import { progressOf, today } from "../lib/metrics";
-import { canAddTask, canApprove, canContribute, canEditProject, canManageProject, isManager } from "../lib/perms";
+import { canAddTask, canApprove, canContribute, canDeleteProject, canEditProject, canManageProject, isManager } from "../lib/perms";
 import { ApprovalBanner, ApprovalPill } from "../components/Approval";
 import { exportToExcel } from "../lib/excel";
 import type { Priority, ProjectStatus, Task, TaskStatus } from "../lib/types";
@@ -123,7 +123,7 @@ export default function ProjectPage() {
           <Button title="Download as Excel" icon={<Download className="size-4" />} onClick={() => exportToExcel(`${project.code}.xlsx`, [project], allTasks, store)}><span className="max-sm:sr-only">Excel</span></Button>
           {canContribute(me) && <Button title="Copy project" icon={<CopyIcon className="size-4" />} onClick={() => setCopyOpen(true)}><span className="max-sm:sr-only">Copy</span></Button>}
           {canManage && <Button title="Edit project" icon={<Pencil className="size-4" />} onClick={() => setEditOpen(true)}><span className="max-sm:sr-only">Edit</span></Button>}
-          {isManager(me) && <IconButton label="Delete project" onClick={del} className="size-9 bg-white shadow-card ring-1 ring-line hover:text-red-600"><Trash2 className="size-4" /></IconButton>}
+          {canDeleteProject(me) && <IconButton label="Delete project" onClick={del} className="size-9 bg-white shadow-card ring-1 ring-line hover:text-red-600"><Trash2 className="size-4" /></IconButton>}
         </div>
       </div>
 
