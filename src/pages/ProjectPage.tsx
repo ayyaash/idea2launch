@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { addDays, differenceInCalendarDays, eachWeekOfInterval, format, max as maxDate, min as minDate, startOfDay } from "date-fns";
-import { List, KanbanSquare, GanttChart, Users, Pencil, Trash2, Download, ArrowLeft, CalendarRange, X, Lock, ChevronRight, Copy as CopyIcon, GripVertical, Upload, Plus, ChevronDown, FileStack, Rocket, ListTree } from "lucide-react";
+import { List, KanbanSquare, GanttChart, Users, Pencil, Trash2, Download, ArrowLeft, CalendarRange, X, Lock, ChevronLeft, ChevronRight, Copy as CopyIcon, GripVertical, Upload, Plus, ChevronDown, FileStack, Rocket, ListTree } from "lucide-react";
 import { useStore } from "../lib/store";
 import { useAuth } from "../lib/auth";
 import { supabase } from "../lib/supabase";
@@ -163,7 +163,7 @@ export default function ProjectPage() {
 
       {view === "list" && <ListView projectId={project.id} tasks={filtered} canEdit={canEdit} canAdd={canAdd} />}
       {view === "board" && <BoardView projectId={project.id} tasks={filtered} canEdit={canEdit} canAdd={canAdd} />}
-      {view === "timeline" && <TimelineView tasks={filtered} />}
+      {view === "timeline" && <TimelineView tasks={filtered} range={{ start: project.start_date, end: project.end_date }} />}
       {view === "people" && <PeopleView projectId={project.id} canManage={canManage} />}
 
       <ProjectForm open={editOpen} onClose={() => setEditOpen(false)} project={project} />
@@ -509,47 +509,81 @@ function BoardView({ projectId, tasks, canEdit, canAdd }: { projectId: string; t
 
 /* ------------------------------ Timeline ------------------------------ */
 const ROW_H = 34;
-function TimelineView({ tasks }: { tasks: Task[] }) {
+const DAY_W = 18;
+/** Scrolls through time like the dashboard timeline: it covers the whole project and keeps going to the right. */
+function TimelineView({ tasks, range }: { tasks: Task[]; range?: { start: string | null; end: string | null } }) {
   const store = useStore();
   const openTask = useOpenTask();
+  // a narrower task column on phones leaves room for the dates
+  const NAME_COL = typeof window !== "undefined" && window.innerWidth < 640 ? 150 : 260;
   const [showLinks, setShowLinks] = useState(() => { try { return localStorage.getItem("i2l.timelineLinks") !== "off"; } catch { return true; } });
   const [hover, setHover] = useState<string | null>(null);
-  const track = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
-  const scrolled = useRef(false);
-  const target = useRef(0);
-  const [trackW, setTrackW] = useState(0);
+  const header = useRef<HTMLDivElement>(null);
+  const placed = useRef(false);
+  // weeks added on the right as the person scrolls, so the timeline keeps going
+  const [more, setMore] = useState(0);
+  // which part of the track (in px) is on screen, so bars scrolled out of view can leave a hint
+  const [view, setView] = useState({ l: 0, r: 0 });
+  const measure = () => {
+    const el = scroller.current; if (!el) return;
+    const l = el.scrollLeft, r = el.scrollLeft + el.clientWidth - NAME_COL;
+    setView((o) => (Math.abs(o.l - l) < 2 && Math.abs(o.r - r) < 2 ? o : { l, r }));
+  };
+  const onScroll = () => {
+    const el = scroller.current; if (!el) return;
+    measure();
+    if (el.scrollLeft + el.clientWidth > el.scrollWidth - 8 * 7 * DAY_W && more < 520) setMore((m) => m + 26);
+  };
   useEffect(() => {
-    const el = track.current;
-    if (!el) return;
-    const ro = new ResizeObserver(() => setTrackW(el.clientWidth));
+    const el = scroller.current; if (!el) return;
+    const ro = new ResizeObserver(measure);
     ro.observe(el);
-    setTrackW(el.clientWidth);
     return () => ro.disconnect();
   });
-  // open the timeline at this week, not at the earliest task
+  // A mouse wheel over the date header scrolls through time.
   useEffect(() => {
-    if (scrolled.current || !trackW || !scroller.current) return;
-    scrolled.current = true;
-    scroller.current.scrollLeft = Math.max(0, target.current);
-  }, [trackW]);
+    const h = header.current, el = scroller.current;
+    if (!h || !el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      e.preventDefault();
+      el.scrollLeft += e.deltaY;
+    };
+    h.addEventListener("wheel", onWheel, { passive: false });
+    return () => h.removeEventListener("wheel", onWheel);
+  });
 
   const dated = tasks.filter((t) => t.start_date || t.due_date)
     .sort((a, b) => ((a.start_date ?? a.due_date)!).localeCompare((b.start_date ?? b.due_date)!));
   const undated = tasks.filter((t) => !t.start_date && !t.due_date);
-  if (!dated.length) {
-    return <EmptyState icon={<GanttChart className="size-8" />} title="No dated tasks yet" text="Give tasks a start or due date to see them on the timeline." />;
-  }
   const starts = dated.map((t) => toDate(t.start_date ?? t.due_date)!);
   const ends = dated.map((t) => toDate(t.due_date ?? t.start_date)!);
   const ws = store.settings.week_starts_on;
-  const from = startOfDay(minDate([...starts, today()]));
-  const to = startOfDay(maxDate([...ends, addDays(today(), 14)]));
+  const projStart = toDate(range?.start ?? null), projEnd = toDate(range?.end ?? null);
+  const from = startOfDay(addDays(minDate([...starts, today(), ...(projStart ? [projStart] : [])]), -28));
+  const to = startOfDay(addDays(maxDate([...ends, today(), ...(projEnd ? [projEnd] : [])]), 7 * (12 + more)));
   const weeks = eachWeekOfInterval({ start: from, end: to }, { weekStartsOn: ws });
   const first = weeks[0];
   const totalDays = differenceInCalendarDays(addDays(weeks[weeks.length - 1], 7), first);
-  const pos = (d: Date) => (differenceInCalendarDays(d, first) / totalDays) * 100;
-  const DAY_W = 18;
+  const trackW = totalDays * DAY_W;
+  const px = (d: Date) => differenceInCalendarDays(d, first) * DAY_W;
+  const scrollToDate = (d: Date, smooth = true) => scroller.current?.scrollTo({ left: Math.max(0, px(addDays(d, -7))), behavior: smooth ? "smooth" : "auto" });
+  const scrollWeeks = (n: number) => scroller.current?.scrollBy({ left: n * 7 * DAY_W, behavior: "smooth" });
+  // open the timeline at this week, not at the earliest task
+  const firstKey = first.getTime();
+  useEffect(() => {
+    if (placed.current || !dated.length) return;
+    placed.current = true;
+    scrollToDate(today(), false);
+    requestAnimationFrame(measure);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- place once, when the track first exists
+  }, [firstKey, dated.length > 0]);
+
+  if (!dated.length) {
+    return <EmptyState icon={<GanttChart className="size-8" />} title="No dated tasks yet" text="Give tasks a start or due date to see them on the timeline." />;
+  }
+  const months = weeks.filter((w, i) => i === 0 || w.getMonth() !== weeks[i - 1].getMonth());
 
   const rowOf = new Map(dated.map((t, i) => [t.id, i]));
   const span = (t: Task) => ({ s: toDate(t.start_date ?? t.due_date)!, e: toDate(t.due_date ?? t.start_date)! });
@@ -562,9 +596,8 @@ function TimelineView({ tasks }: { tasks: Task[] }) {
     const late = from.status !== "done" && to.status !== "done" && span(to).s <= span(from).e;
     return { key: `${d.depends_on_id}-${d.task_id}`, from, to, late };
   });
-  const px = (d: Date) => (pos(d) / 100) * trackW;
-  target.current = px(addDays(today(), -7));
   const hoverSet = hover ? new Set([hover, ...links.filter((l) => l.from.id === hover || l.to.id === hover).flatMap((l) => [l.from.id, l.to.id])]) : null;
+  const todayX = px(today());
 
   return (
     <Card className="overflow-hidden">
@@ -579,15 +612,31 @@ function TimelineView({ tasks }: { tasks: Task[] }) {
           <span className="flex items-center gap-1 text-red-600"><svg width="22" height="8"><path d="M0 4h16" stroke="#ef4444" strokeWidth="1.8" strokeDasharray="4 3" /><path d="M15 0l6 4-6 4z" fill="#ef4444" /></svg>starts before its predecessor ends</span>
         </>}
         <span className="flex items-center gap-1"><span className="inline-block h-3 w-5 rounded-sm bg-stripes" /><Lock className="size-3" /> locked until predecessors are Done</span>
+        <div className="ml-auto flex h-8 items-center rounded-lg bg-white ring-1 ring-slate-300">
+          <button aria-label="Earlier weeks" className="p-1.5 text-slate-500 hover:text-ink" onClick={() => scrollWeeks(-4)}><ChevronLeft className="size-4" /></button>
+          <button className="px-1.5 text-[13px] font-medium text-slate-700 hover:text-ink" onClick={() => scrollToDate(today())}>Today</button>
+          <button aria-label="Later weeks" className="p-1.5 text-slate-500 hover:text-ink" onClick={() => scrollWeeks(4)}><ChevronRight className="size-4" /></button>
+        </div>
       </div>
-      <div ref={scroller} className="overflow-x-auto scroll-thin">
-        <div style={{ minWidth: 260 + totalDays * DAY_W }}>
-          <div className="grid grid-cols-[260px_1fr] border-b border-line-soft bg-slate-50 text-xs font-semibold text-slate-500">
-            <div className="sticky left-0 z-[4] border-r border-line bg-slate-50 px-4 py-2.5">Task</div>
-            <div className="relative h-8">
-              {weeks.map((w) => (
-                <div key={w.toISOString()} className="absolute inset-y-0 border-l border-line pl-1.5 leading-8" style={{ left: `${pos(w)}%` }}>{format(w, "d MMM")}</div>
-              ))}
+      <div ref={scroller} onScroll={onScroll} className="overflow-x-auto scroll-thin">
+        <div style={{ width: NAME_COL + trackW }}>
+          <div ref={header} className="grid border-b border-line-soft bg-slate-50 text-xs font-semibold text-slate-500" style={{ gridTemplateColumns: `${NAME_COL}px ${trackW}px` }}>
+            <div className="sticky left-0 z-[4] flex items-end border-r border-line bg-slate-50 px-3 py-2.5 sm:px-4">Task</div>
+            <div>
+              <div className="relative h-7 border-b border-line-soft">
+                {months.map((m, i) => (
+                  // the month's name sticks to the left edge while any of its weeks are on screen
+                  <div key={m.toISOString()} className={cx("absolute inset-y-0 border-l border-line leading-7", today().getFullYear() === m.getFullYear() && today().getMonth() === m.getMonth() ? "text-cta" : "text-slate-600")}
+                    style={{ left: px(m), width: (i + 1 < months.length ? px(months[i + 1]) : trackW) - px(m) }}>
+                    <span className="sticky inline-block px-1.5 whitespace-nowrap" style={{ left: NAME_COL }}>{format(m, "MMMM yyyy")}</span>
+                  </div>
+                ))}
+              </div>
+              <div className="relative h-7 font-medium">
+                {weeks.map((w) => (
+                  <div key={w.toISOString()} className="absolute inset-y-0 border-l border-line pl-1.5 leading-7 whitespace-nowrap" style={{ left: px(w) }}>{format(w, "d MMM")}</div>
+                ))}
+              </div>
             </div>
           </div>
           <div className="relative">
@@ -598,31 +647,41 @@ function TimelineView({ tasks }: { tasks: Task[] }) {
               const locked = isLocked(t);
               const waits = preds(t.id);
               const dim = hoverSet && !hoverSet.has(t.id);
+              const x1 = px(s), x2 = px(addDays(e, 1));
+              // the bar is off screen: leave a small hint at that edge that jumps to it
+              const hint = view.r > view.l ? (x2 < view.l ? "left" : x1 > view.r ? "right" : null) : null;
               return (
-                <div key={t.id} className="grid grid-cols-[260px_1fr] border-b border-line-soft hover:bg-slate-50" style={{ height: ROW_H }}
+                <div key={t.id} className="grid border-b border-line-soft hover:bg-slate-50" style={{ height: ROW_H, gridTemplateColumns: `${NAME_COL}px ${trackW}px` }}
                   onMouseEnter={() => setHover(t.id)} onMouseLeave={() => setHover(null)}>
-                  <button onClick={() => openTask(t.id)} className="sticky left-0 z-[4] flex min-w-0 items-center gap-2 border-r border-line bg-white px-4 text-left">
+                  <button onClick={() => openTask(t.id)} className="sticky left-0 z-[4] flex min-w-0 items-center gap-2 border-r border-line bg-white px-3 text-left sm:px-4">
                     {locked ? <Lock className="size-3 shrink-0 text-red-500" /> : <span className={cx("size-2 shrink-0 rounded-full", TASK_STATUS_DOT[t.status])} />}
                     <span className={cx("truncate text-sm", t.parent_id && "pl-3 text-slate-600", dim && "opacity-50")}>{t.title}</span>
                   </button>
-                  <div className="relative" ref={t.id === dated[0].id ? track : undefined}>
-                    {weeks.map((w) => <div key={w.toISOString()} className="absolute inset-y-0 border-l border-line-soft" style={{ left: `${pos(w)}%` }} />)}
-                    <div className="absolute inset-y-0 w-0.5 bg-brand-500" style={{ left: `${pos(today())}%` }} />
+                  <div className="relative">
+                    {weeks.map((w) => <div key={w.toISOString()} className={cx("absolute inset-y-0 border-l", w.getDate() <= 7 ? "border-line" : "border-line-soft")} style={{ left: px(w) }} />)}
+                    <div className="absolute inset-y-0 w-0.5 bg-brand-500" style={{ left: todayX }} />
                     <button onClick={() => openTask(t.id)}
                       title={`${t.title}: ${fmtDate(t.start_date) || "?"} → ${fmtDate(t.due_date) || "?"}${waits.length ? `\nWaits on: ${waits.map((p) => `${p.title}${p.status === "done" ? " (done)" : p.due_date ? ` (due ${fmtDate(p.due_date)})` : ""}`).join(", ")}` : ""}`}
                       className={cx("absolute top-1/2 z-[1] flex h-5 -translate-y-1/2 items-center gap-1 overflow-hidden rounded-md px-1 text-[11px] font-medium text-on-accent transition-opacity",
                         locked ? "bg-stripes text-slate-700" : t.status === "done" ? "bg-emerald-500" : late ? "bg-red-500" : t.status === "in_progress" ? "bg-blue-500" : t.status === "review" ? "bg-violet-500" : "bg-navy-400",
                         showLinks && links.some((l) => l.late && l.to.id === t.id) && "ring-2 ring-red-500",
                         dim && "opacity-40")}
-                      style={{ left: `${pos(s)}%`, width: `max(${((differenceInCalendarDays(e, s) + 1) / totalDays) * 100}%, 8px)` }}>
+                      style={{ left: x1, width: Math.max(x2 - x1, 8) }}>
                       {owner && <Avatar person={owner} size={14} />}
                     </button>
+                    {hint && (
+                      <button onClick={() => scrollToDate(s)} title={`Go to ${fmtDate(t.start_date ?? t.due_date)}`}
+                        className="absolute top-1/2 z-[3] flex -translate-y-1/2 items-center gap-0.5 rounded-md bg-white px-1.5 py-0.5 text-[11px] font-medium whitespace-nowrap text-slate-600 shadow-card ring-1 ring-slate-300 hover:text-ink"
+                        style={hint === "left" ? { left: view.l + 6 } : { left: view.r - 6, transform: "translate(-100%, -50%)" }}>
+                        {hint === "left" && <ChevronLeft className="size-3" />}{format(hint === "left" ? e : s, "d MMM")}{hint === "right" && <ChevronRight className="size-3" />}
+                      </button>
+                    )}
                   </div>
                 </div>
               );
             })}
-            {showLinks && trackW > 0 && links.length > 0 && (
-              <svg className="pointer-events-none absolute top-0 z-[2] overflow-visible" style={{ left: 260, width: trackW, height: dated.length * ROW_H }}>
+            {showLinks && links.length > 0 && (
+              <svg className="pointer-events-none absolute top-0 z-[2] overflow-visible" style={{ left: NAME_COL, width: trackW, height: dated.length * ROW_H }}>
                 <defs>
                   <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="var(--color-slate-600)" /></marker>
                   <marker id="arr-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#ef4444" /></marker>
