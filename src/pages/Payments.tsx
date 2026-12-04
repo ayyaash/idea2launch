@@ -1,3 +1,4 @@
+import { DateInput } from "../components/DatePicker";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { format, parseISO } from "date-fns";
 import { ChevronLeft, ChevronRight, Download, Plus, Search, X, Wallet, Clock, PackageCheck, Trash2, Receipt } from "lucide-react";
@@ -362,7 +363,7 @@ function PrForm({ pr, fy, costCenters, gls, onClose, onSaved }: {
         {editable && <Button variant="primary" loading={busy} onClick={save}>{pr ? "Save" : "Add PR"}</Button>}
       </>}>
       <fieldset disabled={!editable} className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">
-        <Field label="Month"><Input type="month" value={d.month} onChange={(e) => set("month", e.target.value)} /></Field>
+        <Field label="Month"><DateInput mode="month" aria-label="Month" value={d.month} onChange={(e) => set("month", e.target.value)} /></Field>
         <Field label="Category">
           <Select value={d.category} onChange={(e) => set("category", e.target.value as PrCategory)}>
             {PR_CATEGORIES.map((c) => <option key={c} value={c}>{PR_CATEGORY_LABEL[c]}</option>)}
@@ -380,7 +381,7 @@ function PrForm({ pr, fy, costCenters, gls, onClose, onSaved }: {
         </Field>
         <Field label="$ Amount" hint="Imports"><Input inputMode="decimal" value={d.usd_amount} onChange={(e) => set("usd_amount", e.target.value)} placeholder="0.00" /></Field>
         <Field label="PR value"><Input inputMode="decimal" value={d.pr_value} onChange={(e) => set("pr_value", e.target.value)} placeholder="0" /></Field>
-        <Field label="PR date"><Input type="date" value={d.pr_date} onChange={(e) => set("pr_date", e.target.value)} /></Field>
+        <Field label="PR date"><DateInput value={d.pr_date} onChange={(e) => set("pr_date", e.target.value)} /></Field>
         <Field label="PR no"><Input value={d.pr_no} onChange={(e) => set("pr_no", e.target.value)} placeholder="6000000346" /></Field>
         <Field label="PR status">
           <Select value={d.pr_status} onChange={(e) => set("pr_status", e.target.value as PrStatus)}>

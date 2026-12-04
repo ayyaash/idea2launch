@@ -1,3 +1,4 @@
+import { DateInput } from "../components/DatePicker";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { addDays, addMonths, addWeeks, endOfDay, endOfMonth, format, isSameDay, isSameMonth, isSameWeek, isWeekend, parseISO, startOfMonth } from "date-fns";
@@ -9,7 +10,7 @@ import { overlaps, taskWindow, today, weekRange, isOverdue, isoToday } from "../
 import { supabase } from "../lib/supabase";
 import { trialName } from "../lib/trials";
 import type { Priority, Role, Task, TaskStatus, Trial } from "../lib/types";
-import { Avatar, Button, Card, Input, Modal, PageHeader, Select, Spinner, cx } from "../components/ui";
+import { Avatar, Button, Card, Modal, PageHeader, Select, Spinner, cx } from "../components/ui";
 import { DueBadge } from "../components/TaskPanel";
 import { TrialDetail } from "../components/TrialDetail";
 
@@ -177,7 +178,7 @@ export default function Workload() {
       <Card className="mb-4 px-4 py-3">
         <div className="grid grid-cols-2 gap-x-3 gap-y-2.5 sm:grid-cols-3 lg:grid-cols-6">
           <Filter label="From">
-            <Input type="date" aria-label="From" value={f.from || format(weeks[0].start, "yyyy-MM-dd")} onChange={(e) => set("from", e.target.value)} />
+            <DateInput aria-label="From" value={f.from || format(weeks[0].start, "yyyy-MM-dd")} onChange={(e) => set("from", e.target.value)} />
           </Filter>
           <Filter label="Show">
             <Select aria-label="Show" value={`${f.count}-${f.unit}`} onChange={(e) => { const [n, u] = e.target.value.split("-"); setF((o) => { const v = { ...o, count: Number(n), unit: u as Unit }; try { localStorage.setItem(STORE_KEY, JSON.stringify(v)); } catch { /* ignore */ } return v; }); }}>

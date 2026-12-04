@@ -1,3 +1,4 @@
+import { DateInput } from "./DatePicker";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { addDays, differenceInCalendarDays, parseISO } from "date-fns";
 import { useNavigate } from "react-router-dom";
@@ -254,8 +255,8 @@ export function ProjectForm({ open, onClose, project, fromTemplate }: { open: bo
         </div>
         <Field label="Project lead"><PersonSelect value={d.lead_id} onChange={(v) => set("lead_id", v)} placeholder="No lead yet" /></Field>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Start date"><Input type="date" value={d.start_date ?? ""} onChange={(e) => set("start_date", e.target.value || null)} /></Field>
-          <Field label="End date"><Input type="date" value={d.end_date ?? ""} min={d.start_date ?? undefined} onChange={(e) => set("end_date", e.target.value || null)} /></Field>
+          <Field label="Start date"><DateInput value={d.start_date ?? ""} onChange={(e) => set("start_date", e.target.value || null)} /></Field>
+          <Field label="End date"><DateInput value={d.end_date ?? ""} min={d.start_date ?? undefined} onChange={(e) => set("end_date", e.target.value || null)} /></Field>
         </div>
       </div>
       <Field label="Description" className="mt-4">

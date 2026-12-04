@@ -1,3 +1,4 @@
+import { DateInput } from "./DatePicker";
 import { useEffect, useState } from "react";
 import { format, parseISO } from "date-fns";
 import { Plus, Trash2, X } from "lucide-react";
@@ -179,10 +180,10 @@ export function TrialForm({ trial, addTrial, month, moulds, internNames = [], pr
       </>}>
       <fieldset disabled={!editable} className="space-y-4">
         <div className={cx("grid gap-4", trial ? "sm:grid-cols-2 lg:grid-cols-4" : "sm:grid-cols-2")}>
-          <Field label="Request date"><Input type="date" required value={d.request_date} onChange={(e) => setDay("request_date", e.target.value, "The request date")} /></Field>
-          <Field label="Planned date (optional)" hint={d.planned_date ? undefined : "Add it later if not known yet"}><Input type="date" value={d.planned_date} min={d.request_date || undefined} onChange={(e) => setDay("planned_date", e.target.value, "The planned date")} /></Field>
+          <Field label="Request date"><DateInput required value={d.request_date} onChange={(e) => setDay("request_date", e.target.value, "The request date")} /></Field>
+          <Field label="Planned date (optional)" hint={d.planned_date ? undefined : "Add it later if not known yet"}><DateInput value={d.planned_date} min={d.request_date || undefined} onChange={(e) => setDay("planned_date", e.target.value, "The planned date")} /></Field>
           {trial && <>
-            <Field label="Actual trial date" hint={d.actual_date ? undefined : "Fill in after the trial runs"}><Input type="date" value={d.actual_date} min={d.planned_date || undefined} onChange={(e) => setDay("actual_date", e.target.value, "The trial date")} /></Field>
+            <Field label="Actual trial date" hint={d.actual_date ? undefined : "Fill in after the trial runs"}><DateInput value={d.actual_date} min={d.planned_date || undefined} onChange={(e) => setDay("actual_date", e.target.value, "The trial date")} /></Field>
             <Field label="Status">
               <Select value={d.status} onChange={(e) => set("status", e.target.value as TrialStatus)}>
                 {(Object.keys(STATUS_LABEL) as TrialStatus[]).map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
@@ -257,7 +258,7 @@ export function TrialForm({ trial, addTrial, month, moulds, internNames = [], pr
                         <option value="" disabled>Choose the form…</option>
                         {FORM_TYPES.map((f) => <option key={f} value={f}>{FORM_TYPE_LABEL[f]}</option>)}
                       </Select>
-                      <Input type="date" aria-label={`Planned date for trial ${i + 1}`} title="Planned date (optional, else the MPT's)" value={k.planned_date} min={d.request_date || undefined}
+                      <DateInput aria-label={`Planned date for trial ${i + 1}`} title="Planned date (optional, else the MPT's)" value={k.planned_date} min={d.request_date || undefined}
                         onChange={async (e) => { const v = e.target.value; if (await weekendOk(v, "The planned date")) setKid(k.key, { planned_date: v }); }} />
                       <Input list="trial-moulds" aria-label={`Product for trial ${i + 1}`} value={k.mould} onChange={(e) => setKid(k.key, { mould: e.target.value })} placeholder={d.mould ? `Product (else ${d.mould})` : "Product (else the MPT's)"} />
                       <Input aria-label={`Purpose for trial ${i + 1}`} value={k.purpose} onChange={(e) => setKid(k.key, { purpose: e.target.value })} placeholder="Purpose (else the MPT's)" />

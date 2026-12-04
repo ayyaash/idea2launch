@@ -1,3 +1,4 @@
+import { DateInput } from "./DatePicker";
 import { useState, type ReactNode } from "react";
 import { CheckCircle2, Circle, ChevronRight, FlaskConical, Lock, ListTree } from "lucide-react";
 import { useStore, taskPlace } from "../lib/store";
@@ -5,7 +6,7 @@ import { PRIORITIES, PRIORITY_LABEL, PRIORITY_MARK, PRIORITY_STYLE, TASK_STATUSE
 import type { Task, Trial } from "../lib/types";
 import { TRIAL_STATUS_LABEL, TRIAL_STATUS_STYLE, trialName, trialWhen } from "../lib/trials";
 import { TrialDetail } from "./TrialDetail";
-import { Input, Pill, cx, useWeekendCheck } from "./ui";
+import { Pill, cx, useWeekendCheck } from "./ui";
 import { DueBadge, useOpenTask, useStatusChange } from "./TaskPanel";
 import { OwnerQuickPick, QuickOption, QuickPopover } from "./pickers";
 import { useToast } from "./Toast";
@@ -91,9 +92,9 @@ export function TaskRow({ task, canEdit, showProject, depth = 0, expanded, onTog
           {() => (
             <div className="space-y-2 p-1.5">
               <label className="block"><span className="mb-1 block text-xs font-semibold text-slate-600">Start date</span>
-                <Input type="date" value={task.start_date ?? ""} onChange={(e) => setDate("start_date", e.target.value || null)} /></label>
+                <DateInput value={task.start_date ?? ""} onChange={(e) => setDate("start_date", e.target.value || null)} /></label>
               <label className="block"><span className="mb-1 block text-xs font-semibold text-slate-600">Due date</span>
-                <Input type="date" value={task.due_date ?? ""} onChange={(e) => setDate("due_date", e.target.value || null)} /></label>
+                <DateInput value={task.due_date ?? ""} onChange={(e) => setDate("due_date", e.target.value || null)} /></label>
               {mainTask && (mainTask.start_date || mainTask.due_date) && (
                 <p className="text-[11px] text-slate-500">Must stay inside the main task: {fmtRange(mainTask.start_date, mainTask.due_date) || (mainTask.start_date ? `from ${fmtShort(mainTask.start_date)}` : `until ${fmtShort(mainTask.due_date!)}`)}</p>
               )}

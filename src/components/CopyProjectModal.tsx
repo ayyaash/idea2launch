@@ -1,3 +1,4 @@
+import { DateInput } from "./DatePicker";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { addDays, differenceInCalendarDays, parseISO } from "date-fns";
@@ -72,7 +73,7 @@ export function CopyProjectModal({ open, project, onClose }: { open: boolean; pr
         <Field label="Start date" hint={project.start_date
           ? `Task dates move by the same amount${shift ? ` (${shift > 0 ? "+" : ""}${shift} days)` : ""}.${newEnd ? ` New end date: ${fmtDate(newEnd)}.` : ""}`
           : "The original has no start date, so task dates stay the same."}>
-          <Input type="date" value={start} onChange={(e) => {
+          <DateInput value={start} onChange={(e) => {
             setStart(e.target.value);
             if (autoCode) setCode(suggestCode(store.projectCodes, project.category_id ? store.categoryById.get(project.category_id) : null, e.target.value));
           }} />

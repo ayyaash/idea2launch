@@ -1,3 +1,4 @@
+import { DateInput } from "./DatePicker";
 import { useEffect, useState } from "react";
 import { useStore } from "../lib/store";
 import { useAuth } from "../lib/auth";
@@ -56,7 +57,7 @@ export function NewTaskModal({ open, onClose, onCreated }: { open: boolean; onCl
           </Field>
         </div>
         <Field label="Due date (optional)">
-          <Input type="date" value={due} onChange={async (e) => { const v = e.target.value; if (!v || await weekendOk(v, "The due date")) setDue(v); }} />
+          <DateInput value={due} onChange={async (e) => { const v = e.target.value; if (!v || await weekendOk(v, "The due date")) setDue(v); }} />
         </Field>
         <p className="text-xs text-slate-500">You can add subtasks, collaborators, files and comments once it's created.</p>
         {err && <p className="text-sm text-red-600">{err}</p>}

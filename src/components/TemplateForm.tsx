@@ -1,3 +1,4 @@
+import { DateInput } from "./DatePicker";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Copy, FolderKanban, Square } from "lucide-react";
@@ -128,7 +129,7 @@ export function TemplateForm({ open, onClose, template }: { open: boolean; onClo
           </Select>
         </Field>
         <Field label="Day 1 of the plan" hint="Task dates count from this day. A new project moves them to its own start date.">
-          <Input type="date" value={d.start_date} onChange={(e) => set("start_date", e.target.value)} />
+          <DateInput value={d.start_date} onChange={(e) => set("start_date", e.target.value)} />
         </Field>
       </div>
       <Field label="Description" className="mt-4">
