@@ -1,3 +1,4 @@
+import { DateInput } from "./DatePicker";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { format } from "date-fns";
@@ -341,6 +342,9 @@ function Title({ main, sub, form }: { main: string; sub?: string; form: string }
 function Text({ value, onChange, type = "text", placeholder, label }: { value?: string; onChange: (v: string) => void; type?: string; placeholder?: string; label: string }) {
   return <input aria-label={label} type={type} className={cellInput} value={value ?? ""} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />;
 }
+function DateText({ value, onChange, label }: { value?: string; onChange: (v: string) => void; label: string }) {
+  return <DateInput variant="bare" aria-label={label} placeholder="" className={cx(cellInput, "min-h-8")} value={value ?? ""} onChange={(e) => onChange(e.target.value)} />;
+}
 function Area({ value, onChange, placeholder, label, rows = 2 }: { value?: string; onChange: (v: string) => void; placeholder?: string; label: string; rows?: number }) {
   return <textarea aria-label={label} rows={rows} className={cx(cellInput, "field-sizing-content resize-none")} value={value ?? ""} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />;
 }
@@ -420,7 +424,7 @@ function ProcessSheet({ trialNo, tpl, h, v, setHeader, setCell, photoProps }: {
     <>
       <Title main="Trial Form" sub={tpl.title} form={tpl.type} />
       <div className="grid grid-cols-1 sm:grid-cols-3 [&>*]:-mt-px [&>*]:-ml-px">
-        <Box label="Date"><Text label="Date" type="date" value={h.date} onChange={(x) => setHeader("date", x)} /></Box>
+        <Box label="Date"><DateText label="Date" value={h.date} onChange={(x) => setHeader("date", x)} /></Box>
         <Box label="Item"><Text label="Item" value={h.item} onChange={(x) => setHeader("item", x)} /></Box>
         <Box label="Trial No"><p className="px-2 py-1.5 text-[13px] text-ink">{trialNo}</p></Box>
         <Box label="Start time"><Text label="Start time" type="time" value={h.start_time} onChange={(x) => setHeader("start_time", x)} /></Box>
@@ -428,7 +432,7 @@ function ProcessSheet({ trialNo, tpl, h, v, setHeader, setCell, photoProps }: {
         <Box label="Purpose" className="sm:col-span-3"><Area label="Purpose" value={h.purpose} onChange={(x) => setHeader("purpose", x)} rows={1} /></Box>
         <Box label="Quantity (number of produced products)" className="sm:col-span-3"><Text label="Quantity" value={h.quantity} onChange={(x) => setHeader("quantity", x)} /></Box>
         <Box label="Prepared by" className="sm:col-span-3"><Text label="Prepared by" value={h.prepared_by} onChange={(x) => setHeader("prepared_by", x)} /></Box>
-        <Box label="Effective date" className="sm:col-span-3"><Text label="Effective date" type="date" value={h.effective_date} onChange={(x) => setHeader("effective_date", x)} /></Box>
+        <Box label="Effective date" className="sm:col-span-3"><DateText label="Effective date" value={h.effective_date} onChange={(x) => setHeader("effective_date", x)} /></Box>
       </div>
 
       <div className="mt-6 overflow-x-auto">
@@ -497,7 +501,7 @@ function GeneralSheet({ trialNo, d, h, setHeader, change, editable }: {
     <>
       <Title main="Trial Requisition" form="general" />
       <div className="grid grid-cols-1 sm:grid-cols-4 [&>*]:-mt-px [&>*]:-ml-px">
-        <Box label="Date"><Text label="Date" type="date" value={h.date} onChange={(x) => setHeader("date", x)} /></Box>
+        <Box label="Date"><DateText label="Date" value={h.date} onChange={(x) => setHeader("date", x)} /></Box>
         <Box label="Trial No"><p className="px-2 py-1.5 text-[13px] text-ink">{trialNo}</p></Box>
         <Box label="Item"><Text label="Item" value={h.item} onChange={(x) => setHeader("item", x)} /></Box>
         <Box label="Department"><Text label="Department" value={h.department} onChange={(x) => setHeader("department", x)} /></Box>
@@ -699,7 +703,7 @@ function MptSheet({ trialNo, d, h, v, setHeader, setCell, change, photoProps }: 
     <>
       <Title main="Main Plant Trial" form="mpt" />
       <div className="grid grid-cols-1 sm:grid-cols-2 [&>*]:-mt-px [&>*]:-ml-px">
-        <Box label="Trial date"><Text label="Trial date" type="date" value={h.trial_date} onChange={(x) => setHeader("trial_date", x)} /></Box>
+        <Box label="Trial date"><DateText label="Trial date" value={h.trial_date} onChange={(x) => setHeader("trial_date", x)} /></Box>
         <Box label="Trial No"><p className="px-2 py-1.5 text-[13px] text-ink">{trialNo}</p></Box>
         <Box label="Project name" className="sm:col-span-2"><Text label="Project name" value={h.project_name} onChange={(x) => setHeader("project_name", x)} /></Box>
         <Box label="Plant" className="sm:col-span-2"><Text label="Plant" value={h.plant} onChange={(x) => setHeader("plant", x)} /></Box>
@@ -760,7 +764,7 @@ function MptSheet({ trialNo, d, h, v, setHeader, setCell, change, photoProps }: 
         <tbody>{list("actions").map((r, i) => (
           <tr key={i}><td className={td}><Area label="Action" value={r.action} onChange={(x) => setRow("actions", i, "action", x)} rows={1} /></td>
             <td className={td}><Text label="Person responsible" value={r.person} onChange={(x) => setRow("actions", i, "person", x)} /></td>
-            <td className={td}><Text label="Timeline" type="date" value={r.timeline} onChange={(x) => setRow("actions", i, "timeline", x)} /></td><RowTools k="actions" i={i} /></tr>
+            <td className={td}><DateText label="Timeline" value={r.timeline} onChange={(x) => setRow("actions", i, "timeline", x)} /></td><RowTools k="actions" i={i} /></tr>
         ))}</tbody>
       </table>
       <AddRow k="actions" text="Add action" />

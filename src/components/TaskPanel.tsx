@@ -1,3 +1,4 @@
+import { DateInput } from "./DatePicker";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
@@ -13,7 +14,7 @@ import {
 import { canApprove, canDeleteTask, canEditTask, canContribute, internOnTask, isManager } from "../lib/perms";
 import { addDays, differenceInCalendarDays, format, parseISO } from "date-fns";
 import type { Attachment, Comment, Task, TaskStatus } from "../lib/types";
-import { Avatar, Button, IconButton, Input, Select, Textarea, cx, useConfirm, useWeekendCheck } from "./ui";
+import { Avatar, Button, IconButton, Select, Textarea, cx, useConfirm, useWeekendCheck } from "./ui";
 import { OwnerQuickPick, PeoplePicker, PersonChip } from "./pickers";
 import { useToast } from "./Toast";
 import { CopyTaskModal } from "./CopyTaskModal";
@@ -291,12 +292,12 @@ function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => void })
             {!canEdit && collaborators.length === 0 && <span className="text-slate-400">None</span>}
           </dd>
           <dt className="text-slate-500">Start date</dt>
-          <dd><Input type="date" aria-label="Start date" value={task.start_date ?? ""} disabled={!canEdit} className="field-quiet max-w-44"
+          <dd><DateInput aria-label="Start date" value={task.start_date ?? ""} disabled={!canEdit} className="field-quiet max-w-44"
             min={parent?.start_date ?? undefined} max={(task.due_date ?? parent?.due_date) ?? undefined}
             onChange={(e) => setDate("start_date", e.target.value || null)} /></dd>
           <dt className="text-slate-500">Due date</dt>
           <dd className="flex items-center gap-2">
-            <Input type="date" aria-label="Due date" value={task.due_date ?? ""} disabled={!canEdit} className="field-quiet max-w-44"
+            <DateInput aria-label="Due date" value={task.due_date ?? ""} disabled={!canEdit} className="field-quiet max-w-44"
               min={(task.start_date ?? parent?.start_date) ?? undefined} max={parent?.due_date ?? undefined}
               onChange={(e) => setDate("due_date", e.target.value || null)} />
             <DueBadge task={task} alertsOnly />

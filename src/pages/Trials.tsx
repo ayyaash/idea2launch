@@ -1,3 +1,4 @@
+import { DateInput } from "../components/DatePicker";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { addMonths, format, parseISO, startOfMonth, endOfMonth } from "date-fns";
 import { ChevronLeft, ChevronRight, ClipboardList, Download, FlaskConical, PenLine, Plus, Search, X, CalendarClock, CheckCircle2, AlertTriangle, Lock, ListTree, ChevronDown, Layers } from "lucide-react";
@@ -195,9 +196,9 @@ export default function Trials() {
         actions={<>
           <div className="flex items-center rounded-lg bg-white ring-1 ring-line shadow-card">
             <button aria-label="Previous month" className="p-2 text-slate-500 hover:text-ink" onClick={() => setMonth(addMonths(month, -1))}><ChevronLeft className="size-4" /></button>
-            <input type="month" aria-label="Month" value={format(month, "yyyy-MM")}
+            <div className="w-[9.5rem]"><DateInput mode="month" variant="bare" required aria-label="Month" value={format(month, "yyyy-MM")}
               onChange={(e) => e.target.value && setMonth(startOfMonth(parseISO(`${e.target.value}-01`)))}
-              className="w-[8.5rem] bg-transparent text-center text-sm font-semibold text-ink outline-none" />
+              className="justify-center gap-1.5 py-2 text-center text-sm font-semibold text-ink outline-none [&>span]:flex-none" /></div>
             <button aria-label="Next month" className="p-2 text-slate-500 hover:text-ink" onClick={() => setMonth(addMonths(month, 1))}><ChevronRight className="size-4" /></button>
           </div>
           <Button icon={<Download className="size-4" />} onClick={exportMonth} disabled={!shown.length}
@@ -444,7 +445,7 @@ function MoveTrial({ t, onClose, onDone }: { t: Trial; onClose: () => void; onDo
       <p className="mb-3 text-sm text-slate-600">
         <span className="font-mono">{t.trial_no}</span> {t.mould || t.purpose} was planned for {fmtDate(t.planned_date!, "d MMM yyyy")} and hasn't been done. Pick its new date in {format(now, "MMMM")}.
       </p>
-      <Input type="date" aria-label="New planned date" value={date} min={min} max={max} onChange={(e) => setDate(e.target.value)} className="w-48" />
+      <DateInput aria-label="New planned date" value={date} min={min} max={max} onChange={(e) => setDate(e.target.value)} className="w-48" />
     </Modal>
   );
 }

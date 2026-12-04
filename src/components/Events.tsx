@@ -1,3 +1,4 @@
+import { DateInput } from "./DatePicker";
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { format } from "date-fns";
@@ -89,7 +90,7 @@ export function EventForm({ event, invites, day, onClose, onSaved }: {
           <Input autoFocus value={title} maxLength={200} placeholder="e.g. Packaging review with supplier" onChange={(e) => setTitle(e.target.value)} />
         </Field>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Date" className="col-span-2 sm:col-span-1"><Input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
+          <Field label="Date" className="col-span-2 sm:col-span-1"><DateInput value={date} onChange={(e) => setDate(e.target.value)} /></Field>
           <label className="col-span-2 flex cursor-pointer items-center gap-2 self-end pb-2 text-sm text-ink sm:col-span-1">
             <input type="checkbox" className="size-4 accent-[var(--color-cta)]" checked={allDay} onChange={(e) => setAllDay(e.target.checked)} /> All day
           </label>

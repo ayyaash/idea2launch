@@ -1,3 +1,4 @@
+import { DateInput } from "./DatePicker";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { addDays, format, parseISO, subDays } from "date-fns";
 import { CalendarDays, CheckCircle2, ChevronRight, Circle, CircleDot, ExternalLink, FolderKanban, ListTree, Lock, StickyNote, Trash2 } from "lucide-react";
@@ -267,7 +268,7 @@ export function TodoEditor({ item, api, onClose, defaultProjectId }: {
             </Select>
           </Field>
           <Field label="Due date" className="col-span-2 sm:col-span-1">
-            <Input type="date" value={f.due_date ?? ""} min={(parent ?? linkedParent)?.start_date ?? undefined} max={(parent ?? linkedParent)?.due_date ?? undefined}
+            <DateInput value={f.due_date ?? ""} min={(parent ?? linkedParent)?.start_date ?? undefined} max={(parent ?? linkedParent)?.due_date ?? undefined}
               onChange={(e) => set({ due_date: e.target.value || null })} />
           </Field>
         </div>
