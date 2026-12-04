@@ -577,7 +577,7 @@ function PriSheet({ trialNo, type, d, h, v, setHeader, setCell, change, editable
     <>
       <Title main="Material / Machine / Trial Run" sub="Validation Form" form={type} />
       <div className="grid grid-cols-1 sm:grid-cols-3 [&>*]:-mt-px [&>*]:-ml-px">
-        <Box label="Trial date"><Text label="Trial date" type="date" value={h.date} onChange={(x) => setHeader("date", x)} /></Box>
+        <Box label="Trial date"><DateText label="Trial date" value={h.date} onChange={(x) => setHeader("date", x)} /></Box>
         <Box label="Item"><Text label="Item" value={h.item} onChange={(x) => setHeader("item", x)} /></Box>
         <Box label="Trial No"><p className="px-2 py-1.5 text-[13px] text-ink">{trialNo}</p></Box>
         <Box label="Start time"><Text label="Start time" type="time" value={h.start_time} onChange={(x) => setHeader("start_time", x)} /></Box>
@@ -589,14 +589,14 @@ function PriSheet({ trialNo, type, d, h, v, setHeader, setCell, change, editable
         <Box label="Name of supplier & origin" className="sm:col-span-3"><Text label="Name of supplier and origin" value={h.supplier} onChange={(x) => setHeader("supplier", x)} /></Box>
         <Box label="Quantity" className="sm:col-span-3"><Text label="Quantity" value={h.quantity} onChange={(x) => setHeader("quantity", x)} /></Box>
         <Box label="Prepared by" className="sm:col-span-3"><Text label="Prepared by" value={h.prepared_by} onChange={(x) => setHeader("prepared_by", x)} /></Box>
-        <Box label="Effective date" className="sm:col-span-3"><Text label="Effective date" type="date" value={h.effective_date} onChange={(x) => setHeader("effective_date", x)} /></Box>
+        <Box label="Effective date" className="sm:col-span-3"><DateText label="Effective date" value={h.effective_date} onChange={(x) => setHeader("effective_date", x)} /></Box>
       </div>
 
       {shown.map(([b, i], n) => (
         <div key={i} className="mt-6 break-inside-avoid">
           <div className="grid grid-cols-1 border border-line bg-slate-50 sm:grid-cols-[auto_1fr_1fr_1fr] print:grid-cols-[auto_1fr_1fr_1fr] [&>*]:border-line sm:[&>*]:border-l print:[&>*]:border-l">
             <span className="!border-l-0 px-2 py-1.5 text-xs font-semibold text-ink uppercase">{n + 1}. {PRI_BLOCK_KIND_LABEL[b.kind]}</span>
-            <Box label="Date" className="border-0 border-t sm:border-t-0"><Text label={`Block ${n + 1} date`} type="date" value={b.date} onChange={(x) => setBlock(i, { date: x })} /></Box>
+            <Box label="Date" className="border-0 border-t sm:border-t-0"><DateText label={`Block ${n + 1} date`} value={b.date} onChange={(x) => setBlock(i, { date: x })} /></Box>
             <Box label="Process" className="border-0 border-t sm:border-t-0"><Text label={`Block ${n + 1} process`} value={b.process} onChange={(x) => setBlock(i, { process: x })} /></Box>
             <Box label="Machine" className="border-0 border-t sm:border-t-0"><Text label={`Block ${n + 1} machine`} value={b.machine} onChange={(x) => setBlock(i, { machine: x })} /></Box>
           </div>
@@ -647,7 +647,7 @@ function PriSheet({ trialNo, type, d, h, v, setHeader, setCell, change, editable
       <div className="mt-8 break-inside-avoid">
         <p className="mb-2 text-sm font-semibold uppercase">Potential defects that can originate from machine</p>
         <div className="grid grid-cols-1 sm:grid-cols-2 [&>*]:-mt-px [&>*]:-ml-px">
-          <Box label="Date"><Text label="Checklist date" type="date" value={h.cl_date} onChange={(x) => setHeader("cl_date", x)} /></Box>
+          <Box label="Date"><DateText label="Checklist date" value={h.cl_date} onChange={(x) => setHeader("cl_date", x)} /></Box>
           <Box label="Machine"><Text label="Checklist machine" value={h.cl_machine} onChange={(x) => setHeader("cl_machine", x)} /></Box>
         </div>
         <table className="mt-2 w-full border-collapse">
