@@ -2,7 +2,7 @@
 // Run: npm run test:unit
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildPlan, childrenOf, choosePlan, parseCsv, rowsFromSheet } from "../src/lib/importTasks.ts";
+import { buildPlan, childrenOf, choosePlan, depthsOf, parseCsv, rowsFromSheet } from "../src/lib/importTasks.ts";
 
 const people = [
   { id: "u1", full_name: "Asha Perera", username: "asha", is_active: true, role: "member" },
@@ -74,4 +74,26 @@ test("leaving tasks out drops their subtasks and the links that point to them", 
   const b = choosePlan(plan, new Set());
   assert.equal(b.tasks.length, 5);
   assert.equal(b.droppedLinks, 0);
+});
+
+test("names after a comma in the owner column become collaborators", () => {
+  const csv = ["Task,Resource Names", "Design,\"Asha, Ravi\"", "Build,Ravi[50%];Asha"].join("\n");
+  const plan = buildPlan(rowsFromSheet(parseCsv(csv)), "CSV", { projectCode: "X", profiles: people, existing: [], skipExisting: false });
+  assert.equal(plan.tasks[0].ownerId, "u1");
+  assert.deepEqual(plan.tasks[0].collaboratorIds, ["u2"]);
+  assert.equal(plan.tasks[1].ownerId, "u2");
+  assert.deepEqual(plan.tasks[1].collaboratorIds, ["u1"]);
+});
+
+test("tasks nest up to 4 levels; deeper ones fold into level 4", () => {
+  const csv = ["Task,Outline level", "A,1", "A1,2", "A11,3", "A111,4", "A1111,5", "A112,3", "B,1", "B1,3"].join("\n");
+  const plan = buildPlan(rowsFromSheet(parseCsv(csv)), "CSV", { projectCode: "X", profiles: people, existing: [], skipExisting: false });
+  const by = Object.fromEntries(plan.tasks.map((t) => [t.title, t]));
+  const parentOf = (n) => plan.tasks.find((t) => t.ref === by[n].parentRef)?.title ?? null;
+  assert.deepEqual(["A", "A1", "A11", "A111", "A1111", "A112", "B", "B1"].map(parentOf), [null, "A", "A1", "A11", "A11", "A1", null, "B"]);
+  const d = depthsOf(plan);
+  assert.deepEqual(plan.tasks.map((t) => d.get(t.ref)), [1, 2, 3, 4, 4, 3, 1, 2]);
+  assert.ok(plan.warnings.some((w) => w.includes("more than 4 levels")));
+  // leaving out A1 leaves out everything under it
+  assert.deepEqual(choosePlan(plan, new Set([by.A1.ref])).tasks.map((t) => t.title), ["A", "B", "B1"]);
 });

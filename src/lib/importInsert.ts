@@ -1,5 +1,5 @@
 import { supabase } from "./supabase";
-import type { Plan } from "./importTasks";
+import { depthsOf, type Plan } from "./importTasks";
 
 /**
  * Add a plan's tasks to a project: main tasks first, then subtasks, then collaborators and predecessor links.
@@ -14,15 +14,17 @@ export async function insertPlan(projectId: string, plan: Plan, afterOrder = 0) 
     sort_order: base + i * 1024,
   });
   const parentIdOf = (ref: string | null) => (!ref ? null : ref.startsWith("existing:") ? ref.slice(9) : idOf.get(ref) ?? null);
-  // main tasks first, then subtasks (in batches, keeping the file's order)
-  const mains = plan.tasks.filter((t) => !t.parentRef);
-  const subs = plan.tasks.filter((t) => t.parentRef);
+  // level by level (main tasks, then their subtasks, then theirs), so each parent exists first;
+  // in batches, keeping the file's order
+  const depth = depthsOf(plan);
   const order = new Map(plan.tasks.map((t, i) => [t.ref, i]));
-  for (const [list, withParent] of [[mains, false], [subs, true]] as const) {
+  const levels = [...new Set(depth.values())].sort((x, y) => x - y);
+  for (const lvl of levels) {
+    const list = plan.tasks.filter((t) => depth.get(t.ref) === lvl);
     for (let i = 0; i < list.length; i += 200) {
       const chunk = list.slice(i, i + 200);
       const { data, error } = await supabase.from("tasks")
-        .insert(chunk.map((t) => row(t, order.get(t.ref)!, withParent ? parentIdOf(t.parentRef) : null)))
+        .insert(chunk.map((t) => row(t, order.get(t.ref)!, parentIdOf(t.parentRef))))
         .select("id,title,sort_order");
       if (error) throw error;
       // match the new rows back by their (unique) sort order
@@ -31,7 +33,10 @@ export async function insertPlan(projectId: string, plan: Plan, afterOrder = 0) 
     }
   }
   const collabs = plan.tasks.flatMap((t) => t.collaboratorIds.map((u) => ({ task_id: idOf.get(t.ref)!, user_id: u }))).filter((c) => c.task_id);
-  if (collabs.length) await supabase.from("task_collaborators").insert(collabs);
+  if (collabs.length) {
+    const { error } = await supabase.from("task_collaborators").insert(collabs);
+    if (error) for (const c of collabs) await supabase.from("task_collaborators").insert(c); // add the ones that can be added
+  }
   const deps = plan.tasks.flatMap((t) => [
     ...t.predecessorRefs.map((p) => ({ task_id: idOf.get(t.ref)!, depends_on_id: idOf.get(p)! })),
     ...t.existingPredecessorIds.map((p) => ({ task_id: idOf.get(t.ref)!, depends_on_id: p })),

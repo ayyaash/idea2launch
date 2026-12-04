@@ -5,6 +5,7 @@ import {
   X, Copy, Trash2, CheckCircle2, Circle, Paperclip, Download, Link2, MessageSquare, ListTree, Lock, ArrowRight, Plus, MoreHorizontal, Search, AlertTriangle, FlaskConical,
 } from "lucide-react";
 import { useStore } from "../lib/store";
+import { MAX_TASK_LEVELS, ancestorsOf, descendantsOf, taskLevel } from "../lib/taskNumbers";
 import { useAuth } from "../lib/auth";
 import { supabase, errorText } from "../lib/supabase";
 import {
@@ -121,6 +122,10 @@ function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => void })
 
   const parent = task.parent_id ? store.taskById.get(task.parent_id) : undefined;
   const subtasks = store.tasks.filter((t) => t.parent_id === task.id);
+  const allBelow = descendantsOf(task.id, store.tasks);
+  const level = taskLevel(task, store.taskById);
+  const canNest = level < MAX_TASK_LEVELS;
+  const creator = task.created_by ? store.profileById.get(task.created_by) : undefined;
   const collabRows = store.collaborators.filter((c) => c.task_id === task.id);
   const collaborators = collabRows.map((c) => c.user_id);
   const waitingOn = store.dependencies.filter((d) => d.task_id === task.id).map((d) => store.taskById.get(d.depends_on_id)).filter(Boolean) as Task[];
@@ -146,12 +151,12 @@ function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => void })
   async function remove() {
     const ok = await confirm({
       title: "Delete this task?",
-      text: subtasks.length ? `Its ${subtasks.length} subtask(s), comments and files will be deleted too.` : "Its comments and files will be deleted too.",
+      text: allBelow.length ? `Its ${allBelow.length} subtask(s), comments and files will be deleted too.` : "Its comments and files will be deleted too.",
       confirm: "Delete", danger: true,
     });
     if (!ok) return;
     // the files of its subtasks go too (the database deletes their rows along with the task)
-    const { data: all } = await supabase.from("attachments").select("storage_path").in("task_id", [task!.id, ...subtasks.map((t) => t.id)]);
+    const { data: all } = await supabase.from("attachments").select("storage_path").in("task_id", [task!.id, ...allBelow.map((t) => t.id)]);
     const paths = (all ?? files).map((f) => f.storage_path);
     const r = await store.mutate(() => supabase.from("tasks").delete().eq("id", task!.id).select("id"), { success: "Task deleted" });
     if (r && paths.length) await supabase.storage.from("attachments").remove(paths);
@@ -198,7 +203,14 @@ function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => void })
               {store.categoryById.get(task.category_id ?? "")?.name ?? "No category"} · no project
             </span>
           )}
-          {parent && (<><ArrowRight className="size-3" /><button className="hover:text-brand-600" onClick={() => openTask(parent.id)}>{parent.title}</button></>)}
+          {ancestorsOf(task, store.taskById).map((a) => (
+            <span key={a.id} className="contents"><ArrowRight className="size-3" /><button className="max-w-48 truncate hover:text-brand-600" onClick={() => openTask(a.id)}>{a.title}</button></span>
+          ))}
+          {store.taskNumber.get(task.id) && (
+            <span className="ml-1 rounded-md bg-slate-100 px-1.5 py-0.5 font-medium text-slate-600 tabular-nums" title="Task number in this project">
+              Task {store.taskNumber.get(task.id)}
+            </span>
+          )}
         </div>
 
         <EditableTitle value={task.title} disabled={!canEdit} onSave={(title) => patch({ title })} done={done} />
@@ -248,6 +260,14 @@ function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => void })
           </>)}
           <dt className="text-slate-500">Owner</dt>
           <dd className="max-w-60"><OwnerQuickPick field value={task.owner_id} internName={task.intern_name} projectId={task.project_id} disabled={!canEdit} onChange={(owner_id, intern_name) => patch({ owner_id, intern_name })} /></dd>
+          {creator && (<>
+            <dt className="text-slate-500">Created by</dt>
+            <dd className="flex min-h-9 items-center gap-2 px-2 text-sm text-slate-700">
+              <Avatar person={creator} size={22} />
+              <span className="truncate">{creator.full_name || creator.username}</span>
+              <span className="shrink-0 text-xs text-slate-400">· {fmtDate(task.created_at, "d MMM yyyy")}</span>
+            </dd>
+          </>)}
           <dt className="self-start pt-1 text-slate-500">Collaborators</dt>
           <dd className="flex min-h-9 flex-wrap items-center gap-1.5 px-2 py-1">
             {collabRows.map((c) => (
@@ -308,19 +328,19 @@ function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => void })
                   {s.status === "done" ? <CheckCircle2 className="size-[18px] text-emerald-600" /> : <Circle className="size-[18px] text-slate-400 hover:text-emerald-600" />}
                 </button>
                 <button className={cx("flex-1 truncate text-left text-sm hover:text-brand-600", s.status === "done" && "text-slate-400 line-through")}
-                  onClick={() => openTask(s.id)}>{s.title}</button>
+                  onClick={() => openTask(s.id)}>{store.taskNumber.get(s.id) && <span className="mr-1.5 text-slate-400 tabular-nums">{store.taskNumber.get(s.id)}</span>}{s.title}</button>
                 <DueBadge task={s} />
                 {s.owner_id && <Avatar person={store.profileById.get(s.owner_id)} size={22} />}
               </li>
             ))}
             <TaskTrialRows task={task} kind="subtask" canEdit={canEdit && !task.parent_id} adding={addingTrialSub} onAddingChange={setAddingTrialSub} />
-            {canEdit && !task.parent_id && (
+            {canEdit && canNest && (
               <li className="flex items-center gap-2 px-3 py-1.5">
                 <div className="min-w-0 flex-1">
                   <QuickAdd placeholder="Add a subtask and press Enter"
                     onAdd={(title) => store.mutate(() => supabase.from("tasks").insert({ project_id: task.project_id, category_id: task.category_id, parent_id: task.id, title, owner_id: project?.is_template ? null : me?.id ?? null }))} />
                 </div>
-                {!addingTrialSub && !project?.is_template && (
+                {!addingTrialSub && !project?.is_template && !task.parent_id && (
                   <button onClick={() => setAddingTrialSub(true)} className="flex shrink-0 items-center gap-1 text-sm font-semibold text-cta hover:text-cta-hover">
                     <FlaskConical className="size-4" /> Add trial
                   </button>
@@ -328,7 +348,7 @@ function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => void })
               </li>
             )}
           </ul>
-          {task.parent_id && <p className="mt-1 text-xs text-slate-500">Subtasks can't have their own subtasks.</p>}
+          {!canNest && <p className="mt-1 text-xs text-slate-500">Tasks can go {MAX_TASK_LEVELS} levels deep (like 1.1.1.1). This one is at the deepest level, so it can't have subtasks.</p>}
         </Section>
 
 
@@ -607,11 +627,12 @@ function PredecessorPicker({ task, exclude, onPick, onClose }: { task: Task; exc
   }, [onClose]);
 
   const groups = useMemo(() => {
-    const skip = new Set([task.id, ...exclude, ...(task.parent_id ? [task.parent_id] : [])]);
+    // not the task itself, the tasks above it or the tasks under it
+    const skip = new Set([task.id, ...exclude, ...ancestorsOf(task, store.taskById).map((a) => a.id), ...descendantsOf(task.id, store.tasks).map((d) => d.id)]);
     const needle = q.trim().toLowerCase();
     const byProject = new Map<string, Task[]>();
     for (const t of store.tasks) {
-      if (t.project_id !== task.project_id || skip.has(t.id) || t.parent_id === task.id) continue;
+      if (t.project_id !== task.project_id || skip.has(t.id)) continue;
       const k = t.project_id ?? "";
       if (!byProject.has(k)) byProject.set(k, []);
       byProject.get(k)!.push(t);
@@ -623,11 +644,13 @@ function PredecessorPicker({ task, exclude, onPick, onClose }: { task: Task; exc
       const proj = store.projectById.get(pid);
       const list = byProject.get(pid)!;
       const ordered: { t: Task; sub: boolean }[] = [];
-      for (const m of list.filter((t) => !t.parent_id)) {
-        ordered.push({ t: m, sub: false });
-        for (const sub of list.filter((t) => t.parent_id === m.id)) ordered.push({ t: sub, sub: true });
-      }
-      for (const orphan of list.filter((t) => t.parent_id && !list.some((m) => m.id === t.parent_id))) ordered.push({ t: orphan, sub: true });
+      // each task followed by its subtasks, at every level
+      const inList = new Set(list.map((t) => t.id));
+      const walk = (t: Task, sub: boolean) => {
+        ordered.push({ t, sub });
+        for (const k of list.filter((x) => x.parent_id === t.id)) walk(k, true);
+      };
+      for (const t of list.filter((x) => !x.parent_id || !inList.has(x.parent_id))) walk(t, !!t.parent_id);
       const rows = needle
         ? ordered.filter(({ t }) => t.title.toLowerCase().includes(needle) || (proj?.code ?? "").toLowerCase().includes(needle) || (proj?.name ?? "").toLowerCase().includes(needle))
         : ordered;
