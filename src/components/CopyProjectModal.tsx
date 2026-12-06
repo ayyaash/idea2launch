@@ -6,7 +6,7 @@ import { useStore } from "../lib/store";
 import { useAuth } from "../lib/auth";
 import { supabase } from "../lib/supabase";
 import { canApprove } from "../lib/perms";
-import { fmtDate } from "../lib/format";
+import { fmtDate, isoDay } from "../lib/format";
 import type { Project } from "../lib/types";
 import { Button, Field, Input, Modal } from "./ui";
 import { PersonSelect } from "./pickers";
@@ -32,7 +32,7 @@ export function CopyProjectModal({ open, project, onClose }: { open: boolean; pr
     if (!open) { filled.current = false; return; }
     if (filled.current) return;
     filled.current = true;
-    const today = new Date().toISOString().slice(0, 10);
+    const today = isoDay(new Date());
     setCode(suggestCode(store.projectCodes, project.category_id ? store.categoryById.get(project.category_id) : null, today));
     setName(`${project.name} (copy)`);
     setStart(today);
@@ -45,7 +45,7 @@ export function CopyProjectModal({ open, project, onClose }: { open: boolean; pr
   const tasks = store.tasks.filter((t) => t.project_id === project.id);
   const main = tasks.filter((t) => !t.parent_id).length;
   const shift = start && project.start_date ? differenceInCalendarDays(parseISO(start), parseISO(project.start_date)) : 0;
-  const newEnd = project.end_date ? addDays(parseISO(project.end_date), shift).toISOString().slice(0, 10) : null;
+  const newEnd = project.end_date ? isoDay(addDays(parseISO(project.end_date), shift)) : null;
 
   async function copy() {
     if (!code.trim() || !name.trim()) { setErr("Project code and name are required."); return; }

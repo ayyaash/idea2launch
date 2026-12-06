@@ -34,15 +34,6 @@ export function lastBirthday(p: Pick<Profile, "birth_month" | "birth_day">, toda
   return d === null ? null : addDays(startOfDay(today), -d);
 }
 
-/** Next birthday on or after today. */
-export function nextBirthday(p: Pick<Profile, "birth_month" | "birth_day">, today = new Date()): Date | null {
-  const t = startOfDay(today);
-  const b = birthdayIn(p, t.getFullYear());
-  if (!b) return null;
-  return b >= t ? b : birthdayIn(p, t.getFullYear() + 1);
-}
-
 export const fmtBirthday = (p: Pick<Profile, "birth_month" | "birth_day">) =>
   p.birth_month && p.birth_day ? `${p.birth_day} ${MONTHS[p.birth_month - 1]}` : "";
 
-export const withinDays = (d: Date, n: number, today = new Date()) => d <= addDays(startOfDay(today), n);

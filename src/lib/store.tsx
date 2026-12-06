@@ -9,7 +9,7 @@ import type {
   Category, Collaborator, Plant, Dependency, Intern, Notification, Profile, Project, ProjectMember, Settings, Task, TaskTrial, Trial,
 } from "./types";
 
-const DEFAULT_SETTINGS: Settings = { overload_threshold: 25, max_upload_mb: 10, company_name: "Idea2Launch", week_starts_on: 1, default_phases: [], trial_form_headers: {} };
+const DEFAULT_SETTINGS: Settings = { overload_threshold: 25, max_upload_mb: 10, company_name: "Idea2Launch", week_starts_on: 1, trial_form_headers: {} };
 
 interface Data {
   ready: boolean;

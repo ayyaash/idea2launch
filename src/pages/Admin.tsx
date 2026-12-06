@@ -8,7 +8,7 @@ import { useStore } from "../lib/store";
 import { useAuth } from "../lib/auth";
 import { supabase, errorText } from "../lib/supabase";
 import { categoryCode, initials } from "../lib/projectCode";
-import { ROLES, ROLE_HELP, ROLE_LABEL, SWATCHES, fmtDate } from "../lib/format";
+import { ROLES, ROLE_HELP, ROLE_LABEL, SWATCHES, fmtDate, randomToken } from "../lib/format";
 import type { Category, Profile, Role } from "../lib/types";
 import { Avatar, Button, Card, ColorPicker, Field, IconButton, Input, Modal, PageHeader, Select, Spinner, Tabs, cx, useConfirm } from "../components/ui";
 import { useToast } from "../components/Toast";
@@ -530,7 +530,6 @@ function TrialShareLink() {
     if (error) return toast.error(errorText(error));
     store.refresh();
   }
-  const fresh = () => Array.from(crypto.getRandomValues(new Uint8Array(18)), (b) => b.toString(16).padStart(2, "0")).join("");
   return (
     <Card className="mt-5 max-w-2xl p-5">
       <h3 className="text-sm font-semibold text-ink">Share completed trials</h3>
@@ -544,14 +543,14 @@ function TrialShareLink() {
           {isAdmin && (
             <div className="mt-3 flex flex-wrap gap-2">
               <Button variant="secondary" size="sm" icon={<RefreshCw className="size-4" />} loading={busy}
-                onClick={async () => { if (await confirm({ title: "Make a new link?", text: "The current link stops working. Send the new one to the people who should see the trials.", confirm: "Make new link" })) setToken(fresh()); }}>Make a new link</Button>
+                onClick={async () => { if (await confirm({ title: "Make a new link?", text: "The current link stops working. Send the new one to the people who should see the trials.", confirm: "Make new link" })) setToken(randomToken()); }}>Make a new link</Button>
               <Button variant="secondary" size="sm" loading={busy}
                 onClick={async () => { if (await confirm({ title: "Turn off sharing?", text: "The link stops working for everyone.", confirm: "Turn off", danger: true })) setToken(""); }}>Turn off sharing</Button>
             </div>
           )}
         </>
       ) : isAdmin ? (
-        <Button variant="primary" loading={busy} onClick={() => setToken(fresh())}>Create share link</Button>
+        <Button variant="primary" loading={busy} onClick={() => setToken(randomToken())}>Create share link</Button>
       ) : (
         <p className="text-sm text-slate-600">Sharing is off. An Admin can turn it on.</p>
       )}

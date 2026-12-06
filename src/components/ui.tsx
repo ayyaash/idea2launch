@@ -92,19 +92,6 @@ export function Avatar({ person, size = 28, ring }: { person?: Profile | null; s
   );
 }
 
-export function AvatarStack({ people, max = 4, size = 24 }: { people: (Profile | undefined)[]; max?: number; size?: number }) {
-  const list = people.filter(Boolean) as Profile[];
-  return (
-    <span className="flex -space-x-1">
-      {list.slice(0, max).map((p, i) => <span key={p.id} className="relative inline-flex rounded-full" style={{ zIndex: max - i }}><Avatar person={p} size={size} ring /></span>)}
-      {list.length > max && (
-        <span className="inline-flex items-center justify-center rounded-full bg-slate-100 text-[11px] font-semibold text-slate-600 ring-2 ring-white"
-          style={{ width: size, height: size }}>+{list.length - max}</span>
-      )}
-    </span>
-  );
-}
-
 export function Modal({ open, onClose, title, children, footer, wide, top }: {
   open: boolean; onClose: () => void; title: string; children: ReactNode; footer?: ReactNode; wide?: boolean | "xl";
   /** Show above a full-screen trial form ("max": above everything, for confirmations). */

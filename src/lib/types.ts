@@ -86,7 +86,6 @@ export interface Task {
   /** Only used when the task has no project. */
   category_id: string | null;
   parent_id: string | null;
-  section_id: string | null;
   title: string;
   description: string;
   status: TaskStatus;
@@ -101,20 +100,6 @@ export interface Task {
   created_by: string | null;
   created_at: string;
   updated_at: string;
-  estimate_minutes: number | null;
-}
-
-export interface TimeEntry {
-  id: string;
-  task_id: string;
-  project_id: string;
-  user_id: string;
-  entry_date: string;
-  /** null while the timer is running */
-  minutes: number | null;
-  started_at: string | null;
-  note: string;
-  created_at: string;
 }
 
 export interface Collaborator {
@@ -167,7 +152,6 @@ export interface Settings {
   max_upload_mb: number;
   company_name: string;
   week_starts_on: 0 | 1;
-  default_phases: string[];
   /** Document control numbers printed in each trial form's header (set by Admins). */
   /** The share link for completed trials ({ token: "" } = off). */
   public_trials?: { token?: string };

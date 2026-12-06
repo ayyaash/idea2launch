@@ -8,6 +8,7 @@ import { supabase } from "../lib/supabase";
 import type { Project } from "../lib/types";
 import { Button, Field, Input, Modal, Select, Textarea, cx } from "./ui";
 import { ProjectSearchSelect } from "./pickers";
+import { isoDay } from "../lib/format";
 
 /** Templates get a hidden code of their own (projects.code is required and unique): TPL-001, TPL-002… */
 export function nextTemplateCode(codes: string[]) {
@@ -41,7 +42,7 @@ export function TemplateForm({ open, onClose, template }: { open: boolean; onClo
     setErr(""); setCopyFrom(""); setSourceId(""); setKeepOwners(false);
     setD(template
       ? { name: template.name, description: template.description, category_id: template.category_id ?? "", start_date: template.start_date ?? "" }
-      : { name: "", description: "", category_id: "", start_date: new Date().toISOString().slice(0, 10) });
+      : { name: "", description: "", category_id: "", start_date: isoDay(new Date()) });
   }, [open, template]);
 
   if (!d) return null;

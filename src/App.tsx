@@ -6,6 +6,7 @@ import { ToastProvider } from "./components/Toast";
 import { ConfirmProvider, Spinner } from "./components/ui";
 import { Layout } from "./components/Layout";
 import { InternGate } from "./components/Interns";
+import { canSeePayments } from "./lib/payments";
 import Login from "./pages/Login";
 import SetPassword from "./pages/SetPassword";
 
@@ -53,7 +54,7 @@ function Gate() {
             <Route path="todos" element={<Todos />} />
             <Route path="workload" element={<Workload />} />
             <Route path="trials" element={<Trials />} />
-            <Route path="payments" element={me.role === "intern" ? <Navigate to="/" replace /> : <Payments />} />
+            <Route path="payments" element={!canSeePayments(me) ? <Navigate to="/" replace /> : <Payments />} />
             <Route path="events" element={<Events />} />
             <Route path="birthdays" element={<Navigate to="/events" replace />} />
             <Route path="admin" element={me.role === "admin" || me.role === "manager" ? <Admin /> : <Navigate to="/" replace />} />

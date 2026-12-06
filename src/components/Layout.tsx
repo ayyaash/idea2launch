@@ -5,6 +5,7 @@ import { useTheme, type ThemePref } from "../lib/theme";
 import { useAuth } from "../lib/auth";
 import { useStore } from "../lib/store";
 import { ROLE_LABEL } from "../lib/format";
+import { canSeePayments } from "../lib/payments";
 import { NotificationsBell } from "./Notifications";
 import { Avatar, cx } from "./ui";
 import { TaskPanelHost } from "./TaskPanel";
@@ -42,7 +43,7 @@ export function Layout() {
     { to: "/templates", label: "Project Templates", icon: FileStack },
     { to: "/workload", label: "Workload", icon: Users },
     { to: "/trials", label: "R&D Trials", icon: FlaskConical },
-    ...(me && me.role !== "intern" ? [{ to: "/payments", label: "Payment tracking", icon: Wallet }] : []),
+    ...(canSeePayments(me) ? [{ to: "/payments", label: "Payment tracking", icon: Wallet }] : []),
     { to: "/events", label: "R&D Events", icon: CalendarDays },
     ...(me?.role === "admin" ? [{ to: "/admin", label: "Admin panel", icon: Settings }]
       : me?.role === "manager" ? [{ to: "/admin", label: "Categories & plants", icon: Tags }] : []),

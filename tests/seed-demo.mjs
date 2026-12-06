@@ -70,20 +70,6 @@ const tasks = ok(await db.from("tasks").insert([
   T("RD-2025-014", "Production handover", "cora", "done", "high", -220, -205),
 ]).select());
 const tid = Object.fromEntries(tasks.map((t) => [t.title, t.id]));
-const secs = ok(await db.from("project_sections").select("*"));
-const sec = (code, name) => secs.find((s) => s.project_id === pid[code] && s.name === name)?.id;
-const phaseOf = {
-  "Choose moisture sensing method": "Research", "Design sensor PCB": "Development", "Write LoRa firmware": "Development",
-  "Enclosure design (IP67)": "Development", "Field trial in Anuradhapura": "Testing", "Order 50 prototype boards": "Development",
-  "Battery life calculation": "Research", "Literature review": "Planning", "Build thermal test rig": "Development",
-  "Run 40°C ambient tests": "Testing", "Data analysis report": "Launch", "Get supplier quotes": "Planning", "Book test lab": "Planning",
-};
-for (const t of tasks) {
-  const name = phaseOf[t.title];
-  const projectCode = Object.keys(pid).find((c) => pid[c] === t.project_id);
-  if (name && sec(projectCode, name)) ok(await db.from("tasks").update({ section_id: sec(projectCode, name) }).eq("id", t.id));
-}
-
 ok(await db.from("tasks").insert([
   { project_id: pid["RD-2026-001"], parent_id: tid["Design sensor PCB"], title: "Schematic", owner_id: id.nimal, status: "done", priority: "high" },
   { project_id: pid["RD-2026-001"], parent_id: tid["Design sensor PCB"], title: "Layout (4 layers)", owner_id: id.nimal, status: "in_progress", priority: "high", due_date: d(2) },

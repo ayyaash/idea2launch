@@ -6,8 +6,8 @@ import { supabase, errorText } from "../lib/supabase";
 import type { Plant } from "../lib/types";
 import { Button, Card, Field, IconButton, Input, Modal, cx, useConfirm } from "./ui";
 import { useToast } from "./Toast";
+import { randomToken } from "../lib/format";
 
-const fresh = () => Array.from(crypto.getRandomValues(new Uint8Array(18)), (b) => b.toString(16).padStart(2, "0")).join("");
 export const plantLink = (token: string) => `${window.location.origin}/shared/plant/${token}`;
 
 /** Admin panel > Plants: the plants trials are for, and (Admins) one view-only link per plant. */
@@ -52,7 +52,7 @@ export function PlantsAdmin() {
   async function setLink(p: Plant, on: boolean) {
     setBusy(p.id);
     const r = on
-      ? await supabase.from("plant_shares").upsert({ plant_id: p.id, token: fresh(), created_at: new Date().toISOString() })
+      ? await supabase.from("plant_shares").upsert({ plant_id: p.id, token: randomToken(), created_at: new Date().toISOString() })
       : await supabase.from("plant_shares").delete().eq("plant_id", p.id);
     setBusy(null);
     if (r.error) { toast.error(errorText(r.error)); return; }

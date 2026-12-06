@@ -25,5 +25,3 @@ export function suggestCode(codes: string[], cat: Category | undefined | null, s
   return `${prefix}${String((nums.length ? Math.max(...nums) : 0) + 1).padStart(2, "0")}`;
 }
 
-/** True when a code looks like one this app suggested, so it can be updated as the form changes. */
-export const isSuggestedCode = (code: string) => /^RD-\d{2}-[A-Z0-9]{1,4}-\d{2,}$/.test(code.trim().toUpperCase());

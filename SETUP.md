@@ -70,7 +70,7 @@ Every time new code is pushed to the `main` branch, Vercel updates the site by i
 1. Open your Vercel link and sign in with username `yash` and your password.
 2. Go to **Admin panel → Categories** and add your project categories.
 3. Go to **Admin panel → People → Add person** for each team member. After each one, the app shows the sign-in details to send them privately.
-4. Check **Admin panel → Settings**: the overload limit (25), the largest attachment (10 MB), the week start day and the default phases for new projects.
+4. Check **Admin panel → Settings**: the overload limit (25), the largest attachment (10 MB) and the week start day.
 
 On phones, people can open the link and use **Add to Home Screen** so it opens like an app.
 

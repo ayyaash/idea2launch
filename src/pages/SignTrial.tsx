@@ -105,7 +105,7 @@ function MyPart({ b, token, reload }: { b: SignBundle; token: string; reload: ()
       const up = await db.storage.from("attachments").upload(path, file, { contentType: file.type || undefined });
       if (up.error) { toast.error(`${file.name}: ${errorText(up.error)}`); continue; }
       const { error } = await db.rpc("esign_add_file", { p_token: token, p_path: path, p_name: file.name, p_mime: file.type, p_size: file.size, p_uploader: name.trim() });
-      if (error) { toast.error(errorText(error)); continue; }
+      if (error) { toast.error(errorText(error)); await db.storage.from("attachments").remove([path]); continue; }
       n++;
     }
     setUploading(false);
@@ -113,8 +113,10 @@ function MyPart({ b, token, reload }: { b: SignBundle; token: string; reload: ()
   }
   async function removeFile(f: FormFile) {
     if (!(await confirm({ title: `Remove ${f.name}?`, confirm: "Remove", danger: true }))) return;
-    const { error } = await db.rpc("esign_remove_file", { p_token: token, p_file: f.id });
+    const { data: path, error } = await db.rpc("esign_remove_file", { p_token: token, p_file: f.id });
     if (error) { toast.error(errorText(error)); return; }
+    // once the form no longer lists it, the file itself can be deleted too
+    if (path) await db.storage.from("attachments").remove([path as string]);
     await reload();
   }
   async function submit() {

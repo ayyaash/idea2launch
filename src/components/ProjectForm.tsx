@@ -6,7 +6,7 @@ import { useStore } from "../lib/store";
 import { useAuth } from "../lib/auth";
 import { supabase } from "../lib/supabase";
 import { canApprove } from "../lib/perms";
-import { PRIORITIES, PRIORITY_LABEL, PRIORITY_MARK, PROJECT_STATUSES, PROJECT_STATUS_LABEL } from "../lib/format";
+import { PRIORITIES, PRIORITY_LABEL, PRIORITY_MARK, PROJECT_STATUSES, PROJECT_STATUS_LABEL, isoDay } from "../lib/format";
 import type { Priority, Project, ProjectStatus } from "../lib/types";
 import { Button, Field, Input, Modal, Select, Textarea, cx } from "./ui";
 import { Copy, FileStack, FileUp, FolderKanban, Square } from "lucide-react";
@@ -43,7 +43,7 @@ export function ProjectForm({ open, onClose, project, fromTemplate }: { open: bo
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
   const [fileName, setFileName] = useState(""); // the name filled in from the file, replaced by the next file unless edited
   const shiftEnd = (tpl: Project | undefined, start: string | null) =>
-    tpl?.end_date ? (tpl.start_date && start ? addDays(parseISO(tpl.end_date), differenceInCalendarDays(parseISO(start), parseISO(tpl.start_date))).toISOString().slice(0, 10) : tpl.end_date) : null;
+    tpl?.end_date ? (tpl.start_date && start ? isoDay(addDays(parseISO(tpl.end_date), differenceInCalendarDays(parseISO(start), parseISO(tpl.start_date)))) : tpl.end_date) : null;
 
   // Fill the form once each time it opens. The app refreshes its data in the background
   // (every 45 seconds and when the window regains focus); that must not wipe what's being typed.
@@ -61,7 +61,7 @@ export function ProjectForm({ open, onClose, project, fromTemplate }: { open: bo
     taskFile.reset();
     setExcluded(new Set());
     setFileName("");
-    const today = new Date().toISOString().slice(0, 10);
+    const today = isoDay(new Date());
     const blank: Draft = {
       code: suggestCode(store.projectCodes, store.categories[0], today), name: "", description: "", category_id: store.categories[0]?.id ?? null,
       status: "planning", priority: "medium", lead_id: me && me.role !== "admin" && me.role !== "manager" ? me.id : null,

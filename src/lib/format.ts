@@ -98,6 +98,9 @@ export function fmtShort(d: string | null | undefined) {
   return format(v, v.getFullYear() === new Date().getFullYear() ? "d MMM" : "d MMM yy");
 }
 
+/** A random secret for share links (36 hex characters). */
+export const randomToken = () => Array.from(crypto.getRandomValues(new Uint8Array(18)), (b) => b.toString(16).padStart(2, "0")).join("");
+
 export function isoDay(d: Date) {
   return format(d, "yyyy-MM-dd");
 }

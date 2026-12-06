@@ -1,4 +1,4 @@
-import { addDays, endOfMonth, endOfWeek, startOfDay, startOfMonth, startOfWeek } from "date-fns";
+import { addDays, endOfWeek, startOfDay, startOfMonth, startOfWeek } from "date-fns";
 import { toDate } from "./format";
 import type { Project, Task } from "./types";
 
@@ -16,19 +16,6 @@ export function inYear(p: Project, year: number) {
   return start <= ye && end >= ys;
 }
 
-/** Fraction (0..1) positions of a project's bar inside the year. */
-export function yearBar(p: Project, year: number) {
-  const ys = new Date(year, 0, 1).getTime();
-  const ye = new Date(year + 1, 0, 1).getTime();
-  const span = ye - ys;
-  const s = toDate(p.start_date)?.getTime() ?? ys;
-  const eRaw = toDate(p.end_date);
-  const e = eRaw ? addDays(eRaw, 1).getTime() : ye;
-  const left = Math.max(0, (s - ys) / span);
-  const right = Math.min(1, (e - ys) / span);
-  return { left, width: Math.max(0.006, right - left), openStart: s < ys, openEnd: !eRaw || e > ye };
-}
-
 export function today() {
   return startOfDay(new Date());
 }
@@ -44,10 +31,6 @@ export function isoToday() {
 export function weekRange(d: Date, weekStartsOn: 0 | 1) {
   return { start: startOfWeek(d, { weekStartsOn }), end: endOfWeek(d, { weekStartsOn }) };
 }
-export function monthRange(d: Date) {
-  return { start: startOfMonth(d), end: endOfMonth(d) };
-}
-
 /**
  * The working window of an open task. Overdue work still counts against this week,
  * so the window is stretched to today. Tasks with no dates return null.

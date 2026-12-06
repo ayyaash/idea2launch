@@ -215,10 +215,8 @@ test("reset password, deactivate, delete", async () => {
   assert.equal(del.ok, true);
 });
 
-test("projects are plain tasks and subtasks: no default phases", async () => {
+test("projects are plain tasks and subtasks", async () => {
   const p = ok(await people.admin.from("projects").insert({ code: "NP-" + run, name: "No phases" }).select().single());
-  const phases = ok(await people.admin.from("project_sections").select("id").eq("project_id", p.id));
-  assert.equal(phases.length, 0);
   const t = ok(await people.admin.from("tasks").insert({ project_id: p.id, title: "Task" }).select().single());
   const sub = ok(await people.admin.from("tasks").insert({ project_id: p.id, parent_id: t.id, title: "Subtask" }).select().single());
   assert.equal(sub.parent_id, t.id);
@@ -236,6 +234,9 @@ test("new people and admin resets must choose their own password", async () => {
   // a member can't switch the flag on for anyone (or themselves)
   const sneaky = await people.mo.from("profiles").update({ must_change_password: true }).eq("id", user.id).select();
   assert.equal((sneaky.data ?? []).length, 0);
+
+  // nor switch it off without choosing a new password
+  assert.ok((await c.from("profiles").update({ must_change_password: false }).eq("id", user.id)).error);
 
   ok(await c.auth.updateUser({ password: "MyOwnPass1!" }));
   ok(await c.rpc("password_changed"));
@@ -317,54 +318,6 @@ test("members add projects that wait for approval; delete rights", async () => {
   assert.equal(ok(await people.nia.from("projects").select("id").eq("id", rp.id)).length, 0);
 });
 
-test("time tracking: estimates, logs, timer and who can change them", async () => {
-  const proj = ok(await people.admin.from("projects").insert({ code: "T-" + run, name: "Timed project" }).select().single());
-  const t = ok(await people.nia.from("tasks").insert({ project_id: proj.id, title: "Measure", estimate_minutes: 240 }).select().single());
-  assert.equal(t.estimate_minutes, 240);
-  const sub = ok(await people.nia.from("tasks").insert({ project_id: proj.id, parent_id: t.id, title: "Sub", estimate_minutes: 60 }).select().single());
-
-  // nia logs her own time; project_id is filled from the task
-  const e1 = ok(await people.nia.from("time_entries").insert({ task_id: t.id, minutes: 90, note: "bench test" }).select().single());
-  assert.equal(e1.project_id, proj.id);
-  assert.equal(e1.user_id, ids.nia);
-  ok(await people.nia.from("time_entries").insert({ task_id: sub.id, minutes: 30 }));
-  // limits: no zero, no more than 31 days in one log
-  assert.ok((await people.nia.from("time_entries").insert({ task_id: t.id, minutes: 0 })).error);
-  assert.ok((await people.nia.from("time_entries").insert({ task_id: t.id, minutes: 45000 })).error);
-  // nobody logs time for someone else, except admins/managers
-  assert.ok((await people.nia.from("time_entries").insert({ task_id: t.id, minutes: 10, user_id: ids.max })).error);
-  ok(await people.mia.from("time_entries").insert({ task_id: t.id, minutes: 15, user_id: ids.nia }));
-  // viewers can read but not log
-  const valRead = ok(await people.val.from("time_entries").select("minutes").eq("project_id", proj.id));
-  assert.equal(valRead.reduce((a, r) => a + r.minutes, 0), 135);
-  assert.ok((await people.val.from("time_entries").insert({ task_id: t.id, minutes: 10 })).error);
-  // others can't edit or delete nia's log; a manager can
-  const upd = await people.max.from("time_entries").update({ minutes: 5 }).eq("id", e1.id).select();
-  assert.equal(upd.data?.length ?? 0, 0);
-  const del = await people.max.from("time_entries").delete().eq("id", e1.id).select();
-  assert.equal(del.data?.length ?? 0, 0);
-  const fixed = ok(await people.mia.from("time_entries").update({ minutes: 120 }).eq("id", e1.id).select());
-  assert.equal(fixed[0].minutes, 120);
-
-  // timer: start, only one running, stop turns it into a log
-  ok(await people.nia.rpc("start_timer", { p_task: t.id }));
-  ok(await people.nia.rpc("start_timer", { p_task: sub.id }));
-  const running = ok(await people.nia.from("time_entries").select("*").is("minutes", null).eq("user_id", ids.nia));
-  assert.equal(running.length, 1, "only one running timer");
-  assert.equal(running[0].task_id, sub.id);
-  const stopped = ok(await people.nia.rpc("stop_timer", { p_note: "done" }));
-  const row = ok(await people.nia.from("time_entries").select("*").eq("id", stopped).single());
-  assert.ok(row.minutes >= 1);
-  assert.equal(row.note, "done");
-  // viewers can't start timers
-  assert.ok((await people.val.rpc("start_timer", { p_task: t.id })).error);
-
-  // deleting a task deletes its time
-  ok(await people.admin.from("tasks").delete().eq("id", t.id));
-  const left = ok(await people.admin.from("time_entries").select("id").eq("project_id", proj.id));
-  assert.equal(left.length, 0);
-});
-
 test("subtask dates stay inside the main task's dates", async () => {
   const proj = ok(await people.mia.from("projects").insert({ code: "SD-" + run, name: "Dates" }).select().single());
   const main = ok(await people.mia.from("tasks").insert({ project_id: proj.id, title: "Main", start_date: "2026-12-01", due_date: "2026-12-20" }).select().single());
@@ -387,7 +340,7 @@ test("subtask dates stay inside the main task's dates", async () => {
 test("copy a project as a template", async () => {
   const src = ok(await people.mia.from("projects").insert({ code: "TPL-" + run, name: "Template", description: "How we build", start_date: "2026-01-01", end_date: "2026-03-31" }).select().single());
   ok(await people.mia.from("project_members").insert({ project_id: src.id, user_id: ids.nia }));
-  const a = ok(await people.mia.from("tasks").insert({ project_id: src.id, title: "Design", start_date: "2026-01-05", due_date: "2026-01-20", owner_id: ids.nia, estimate_minutes: 960 }).select().single());
+  const a = ok(await people.mia.from("tasks").insert({ project_id: src.id, title: "Design", start_date: "2026-01-05", due_date: "2026-01-20", owner_id: ids.nia }).select().single());
   const b = ok(await people.mia.from("tasks").insert({ project_id: src.id, title: "Build", start_date: "2026-01-21", due_date: "2026-02-28", status: "done" }).select().single());
   ok(await people.mia.from("tasks").insert({ project_id: src.id, parent_id: a.id, title: "Sketch", start_date: "2026-01-06", due_date: "2026-01-07" }));
   ok(await people.mia.from("task_dependencies").insert({ task_id: b.id, depends_on_id: a.id }));
@@ -409,7 +362,6 @@ test("copy a project as a template", async () => {
   const design = tasks.find((t) => t.title === "Design");
   assert.equal(design.start_date, "2026-04-05");
   assert.equal(design.owner_id, ids.nia);
-  assert.equal(design.estimate_minutes, 960);
   const sketch = tasks.find((t) => t.title === "Sketch");
   assert.equal(sketch.parent_id, design.id);
   const deps = ok(await people.mia.from("task_dependencies").select("*").eq("depends_on_id", design.id));
@@ -607,22 +559,20 @@ test("share link: completed trials for anyone with the link, only while on", asy
   assert.equal(ok(await visitor.rpc("shared_trials", { p_token: token })), null);
 });
 
-test("trial numbers: TR-YY-MM-NN by request month, kept for good", async () => {
-  // a year no earlier run used, so the monthly count starts at 01
-  const { data: used } = await service.from("trials").select("request_date").gte("request_date", "2031-01-01");
-  const years = new Set((used ?? []).map((r) => r.request_date.slice(0, 4)));
-  let y = 2031; while (years.has(String(y))) y++;
-  const yy = String(y).slice(2);
-  const add = async (d) => ok(await people.mo.from("trials").insert({ mould: "N", purpose: "P", request_date: d }).select("id, trial_no").single());
-  const a = await add(`${y}-03-05`);
-  const b = await add(`${y}-03-20`);
-  const c = await add(`${y}-04-01`);
-  assert.equal(a.trial_no, `TR-${yy}-03-01`);
-  assert.equal(b.trial_no, `TR-${yy}-03-02`);
-  assert.equal(c.trial_no, `TR-${yy}-04-01`);
+test("trial numbers: CC-YY-MM-NN by category and request month, kept for good", async () => {
+  // a fresh category, so its monthly count starts at 01
+  const cc = ("Q" + run.slice(-3)).toUpperCase();
+  const cat = ok(await people.admin.from("categories").insert({ name: "Trial no " + run, short_code: cc }).select().single());
+  const add = async (d) => ok(await people.mo.from("trials").insert({ mould: "N", purpose: "P", request_date: d, category_id: cat.id }).select("id, trial_no").single());
+  const a = await add("2031-03-05");
+  const b = await add("2031-03-20");
+  const c = await add("2031-04-01");
+  assert.equal(a.trial_no, `${cc}-31-03-01`);
+  assert.equal(b.trial_no, `${cc}-31-03-02`);
+  assert.equal(c.trial_no, `${cc}-31-04-01`);
   // editing dates or the number itself doesn't change it
-  ok(await people.mo.from("trials").update({ request_date: `${y}-05-01`, trial_no: "X" }).eq("id", a.id));
-  assert.equal(ok(await people.mo.from("trials").select("trial_no").eq("id", a.id).single()).trial_no, `TR-${yy}-03-01`);
+  ok(await people.mo.from("trials").update({ request_date: "2031-05-01", trial_no: "X" }).eq("id", a.id));
+  assert.equal(ok(await people.mo.from("trials").select("trial_no").eq("id", a.id).single()).trial_no, `${cc}-31-03-01`);
 });
 
 test("nobody can send a notification directly", async () => {
@@ -859,4 +809,75 @@ test("a task can have no project, but then needs a category", async () => {
   assert.ok((await people.vic.storage.from("attachments").upload(`no-project/${t.id}/b.txt`, new Blob(["x"]))).error);
   // clearing the category of a project-less main task is refused
   assert.ok((await people.mo.from("tasks").update({ category_id: null }).eq("id", t.id)).error);
+});
+
+test("payments: numbered within the April-March year; only the right people edit or delete", async () => {
+  // a financial year no earlier run used, so numbers start at 1
+  const { data: used } = await service.from("purchase_requests").select("fy");
+  const years = new Set((used ?? []).map((r) => r.fy));
+  let fy = 2040; while (years.has(fy) || years.has(fy + 1)) fy += 2;
+  const add = async (month, extra = {}) => ok(await people.mo.from("purchase_requests").insert({ month, ...extra }).select().single());
+  const a = await add(`${fy}-04-15`);
+  const b = await add(`${fy + 1}-03-01`, { responsible_id: ids.max });
+  const c = await add(`${fy + 1}-04-01`);
+  assert.deepEqual([a.fy, a.seq, a.month], [fy, 1, `${fy}-04-01`]);
+  assert.deepEqual([b.fy, b.seq], [fy, 2]);
+  assert.deepEqual([c.fy, c.seq], [fy + 1, 1]);
+  // viewers read but can't add; interns don't see them (no intern login here)
+  assert.ok((await people.vic.from("purchase_requests").select("id").eq("id", a.id)).data.length === 1);
+  assert.ok((await people.vic.from("purchase_requests").insert({ month: `${fy}-05-01` })).error);
+  // another member can't edit; the responsible person can, but can't make themselves its creator
+  assert.equal(ok(await people.max.from("purchase_requests").update({ notes: "x" }).eq("id", a.id).select()).length, 0);
+  const e = ok(await people.max.from("purchase_requests").update({ notes: "ordered", created_by: ids.max }).eq("id", b.id).select().single());
+  assert.equal(e.notes, "ordered");
+  assert.equal(e.created_by, ids.mo);
+  assert.equal(ok(await people.max.from("purchase_requests").delete().eq("id", b.id).select()).length, 0);
+  // moving a PR to another financial year gives it the next number there
+  const moved = ok(await people.mo.from("purchase_requests").update({ month: `${fy + 1}-06-01` }).eq("id", a.id).select().single());
+  assert.deepEqual([moved.fy, moved.seq], [fy + 1, 2]);
+  // Network Planners delete any PR
+  assert.equal(ok(await people.cora.from("purchase_requests").delete().eq("id", b.id).select()).length, 1);
+});
+
+test("plant link: only that plant's trials, only with the right token", async () => {
+  const anon = createClient(URL, ANON, { auth: { persistSession: false } });
+  const plant = ok(await people.admin.from("plants").insert({ name: ("P" + run).slice(0, 40) }).select().single());
+  const other = ok(await people.admin.from("plants").insert({ name: ("O" + run).slice(0, 40) }).select().single());
+  const token = "t".repeat(8) + run + "0123456789abcdef";
+  ok(await people.admin.from("plant_shares").insert({ plant_id: plant.id, token }));
+  assert.ok((await people.mia.from("plant_shares").select("token")).data.length === 0, "only admins see share tokens");
+  const mine = ok(await people.mo.from("trials").insert({ mould: "Plant " + run, purpose: "P", plant_id: plant.id }).select().single());
+  const theirs = ok(await people.mo.from("trials").insert({ mould: "Other " + run, purpose: "P", plant_id: other.id }).select().single());
+
+  const list = ok(await anon.rpc("shared_plant_trials", { p_token: token }));
+  assert.deepEqual(list.trials.map((t) => t.id), [mine.id]);
+  assert.equal(ok(await anon.rpc("shared_plant_trial", { p_token: token, p_trial: mine.id })).trial.id, mine.id);
+  assert.equal(ok(await anon.rpc("shared_plant_trial", { p_token: token, p_trial: theirs.id })), null);
+  assert.equal(ok(await anon.rpc("shared_plant_trials", { p_token: token.slice(0, -1) + "x" })), null);
+  // turning the link off ends it
+  ok(await people.admin.from("plant_shares").delete().eq("plant_id", plant.id));
+  assert.equal(ok(await anon.rpc("shared_plant_trials", { p_token: token })), null);
+});
+
+test("logged-out callers can only reach the sign and share functions", async () => {
+  const anon = createClient(URL, ANON, { auth: { persistSession: false } });
+  for (const [name, args] of [["review_project", { p_project: ids.p1, p_approve: true, p_note: "" }], ["copy_task", { p_task: ids.t1 }],
+    ["set_max_upload_mb", { p_mb: 5 }], ["can_edit_project", { p_project: ids.p1 }], ["password_changed", {}]]) {
+    assert.ok((await anon.rpc(name, args)).error, `${name} must be closed`);
+  }
+  assert.ok(!(await anon.rpc("shared_trials", { p_token: "nope" })).error, "share links stay open");
+});
+
+test("tasks nest at most 4 levels", async () => {
+  const p = ok(await people.mia.from("projects").insert({ code: "NEST" + run, name: "Nesting " + run }).select().single());
+  let parent = null;
+  for (let level = 1; level <= 4; level++) {
+    parent = ok(await people.mia.from("tasks").insert({ project_id: p.id, parent_id: parent?.id ?? null, title: `L${level}` }).select().single());
+  }
+  assert.match((await people.mia.from("tasks").insert({ project_id: p.id, parent_id: parent.id, title: "L5" })).error?.message ?? "", /4 levels/);
+  // a 2-level branch can't be moved under level 3 either
+  const top = ok(await people.mia.from("tasks").insert({ project_id: p.id, title: "B1" }).select().single());
+  ok(await people.mia.from("tasks").insert({ project_id: p.id, parent_id: top.id, title: "B2" }));
+  const l3 = ok(await people.mia.from("tasks").select("id").eq("project_id", p.id).eq("title", "L3").single());
+  assert.ok((await people.mia.from("tasks").update({ parent_id: l3.id }).eq("id", top.id)).error);
 });
