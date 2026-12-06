@@ -66,7 +66,7 @@ export function PeoplePicker({ selected, onToggle, disabled, exclude = [], label
         <Plus className="size-3.5" /> {label}
       </button>
       {open && (
-        <div className="absolute left-0 z-50 mt-1 w-64 rounded-xl bg-white p-2 shadow-pop ring-1 ring-line">
+        <div className="anim-pop absolute left-0 z-50 mt-1 w-64 rounded-xl bg-white p-2 shadow-pop ring-1 ring-line">
           {askFor ? (
             <div className="space-y-2 p-1">
               <div className="flex items-center gap-2">
@@ -219,7 +219,7 @@ export function OwnerQuickPick({ value, internName = "", projectId, onChange, di
         {field && <ChevronDown className="ml-auto size-4 shrink-0 text-slate-500" />}
       </button>
       {open && (
-        <div style={pos} className="z-[60] w-64 rounded-xl bg-white p-2 shadow-pop ring-1 ring-line">
+        <div style={pos} className="anim-pop z-[60] w-64 rounded-xl bg-white p-2 shadow-pop ring-1 ring-line">
           {askFor ? (
             <form onSubmit={(e) => { e.preventDefault(); assignIntern(); }} className="space-y-2 p-1">
               <div className="flex items-center gap-2">
@@ -327,7 +327,7 @@ export function QuickPopover({ label, trigger, disabled, children, width = 224 }
         className="-mx-1 flex max-w-full min-w-0 items-center rounded-lg px-1 py-0.5 hover:bg-slate-100 hover:ring-1 hover:ring-slate-300">
         {trigger}
       </button>
-      {open && <div style={pos} className="z-[60] rounded-xl bg-white p-1.5 shadow-pop ring-1 ring-line">{children(() => setOpen(false))}</div>}
+      {open && <div style={pos} className="anim-pop z-[60] rounded-xl bg-white p-1.5 shadow-pop ring-1 ring-line">{children(() => setOpen(false))}</div>}
     </div>
   );
 }
@@ -421,7 +421,7 @@ export function ProjectSearchSelect({ value, onChange, disabled, placeholder = "
         <ChevronDown className="size-4 shrink-0 text-slate-500" />
       </button>
       {open && (
-        <div style={pos} onClick={(e) => e.preventDefault()} className="z-[70] rounded-xl bg-white p-2 shadow-pop ring-1 ring-line">
+        <div style={pos} onClick={(e) => e.preventDefault()} className="anim-pop z-[70] rounded-xl bg-white p-2 shadow-pop ring-1 ring-line">
           <div className="relative mb-1">
             <Search className="pointer-events-none absolute top-1/2 left-2 size-4 -translate-y-1/2 text-slate-400" />
             <input autoFocus aria-label={pickTemplates ? "Search templates by name or category" : "Search projects by name or code"} value={q} placeholder={pickTemplates ? "Search name or category" : "Search name or code"}

@@ -13,7 +13,7 @@ import {
   PR_CATEGORIES, PR_CATEGORY_LABEL, PR_CATEGORY_STYLE, PR_STATUSES, PR_STATUS_LABEL, PR_STATUS_STYLE,
   canDeletePr, canEditPr, fyLabel, fyMonths, fyOf, money,
 } from "../lib/payments";
-import { Avatar, Button, Card, EmptyState, Field, Input, Modal, PageHeader, Select, Spinner, Textarea, cx, useConfirm } from "../components/ui";
+import { Avatar, Button, FilterBar, Stat, Card, EmptyState, Field, Input, Modal, PageHeader, Select, Spinner, Textarea, cx, useConfirm } from "../components/ui";
 import { PersonSelect, ProjectSearchSelect } from "../components/pickers";
 import { useToast } from "../components/Toast";
 
@@ -130,12 +130,12 @@ export default function Payments() {
         </>} />
 
       <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Stat icon={<Wallet />} tint="bg-brand-50 text-brand-600" label={filtering ? "PR value (filtered)" : "PR value"} value={money(totals.value)}
-          sub={totals.usd ? `$ ${money(totals.usd)}` : undefined} />
-        <Stat icon={<Receipt />} tint="bg-sky-50 text-sky-600" label="PRs" value={String(totals.count)} />
-        <Stat icon={<Clock />} tint="bg-amber-50 text-amber-600" label="PR pending" value={String(totals.pending)}
+        <Stat icon={<Wallet />} label={filtering ? "PR value (filtered)" : "PR value"} value={money(totals.value)}
+          note={totals.usd ? `$ ${money(totals.usd)}` : undefined} />
+        <Stat icon={<Receipt />} label="PRs" value={String(totals.count)} />
+        <Stat icon={<Clock />} label="PR pending" value={String(totals.pending)}
           onClick={() => setPrStatus(prStatus === "pending" ? "" : "pending")} active={prStatus === "pending"} />
-        <Stat icon={<PackageCheck />} tint="bg-emerald-50 text-emerald-600" label="GRN pending" value={String(totals.grnPending)}
+        <Stat icon={<PackageCheck />} label="GRN pending" value={String(totals.grnPending)}
           onClick={() => setGrn(grn === "pending" ? "" : "pending")} active={grn === "pending"} />
       </div>
 
@@ -145,6 +145,7 @@ export default function Payments() {
             <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-slate-400" />
             <Input aria-label="Search PRs" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search PR, PO, asset code, item…" className="pl-8" />
           </div>
+          <FilterBar inline active={[month, category, person, costCenter, prStatus, grn, project].filter(Boolean).length}>
           <Select aria-label="Month" value={month} onChange={(e) => setMonth(e.target.value)} className="w-auto">
             <option value="">All months</option>
             {fyMonths(fy).map((m) => <option key={m} value={m}>{format(parseISO(m), "MMMM yyyy")}</option>)}
@@ -177,6 +178,7 @@ export default function Payments() {
             {projects.map((p) => <option key={p.id} value={p.id}>{p.code} · {p.name}</option>)}
           </Select>
           {filtering && <Button size="sm" variant="ghost" icon={<X className="size-4" />} onClick={clear}>Clear</Button>}
+          </FilterBar>
         </div>
 
         {rows === null ? <Spinner /> : shown.length === 0 ? (
@@ -237,16 +239,6 @@ export default function Payments() {
   );
 }
 
-function Stat({ icon, tint, label, value, sub, onClick, active }: { icon: React.ReactNode; tint: string; label: string; value: string; sub?: string; onClick?: () => void; active?: boolean }) {
-  const C = onClick ? "button" : "div";
-  return (
-    <C onClick={onClick} className={cx("flex flex-col rounded-xl bg-white p-4 text-left shadow-card ring-1 ring-line", onClick && "hover:ring-slate-300", active && "ring-2 ring-brand-500")}>
-      <span className="flex items-center gap-2.5 text-[13px] font-medium text-slate-600 max-sm:flex-col max-sm:items-start max-sm:gap-2"><span className={cx("grid size-8 shrink-0 place-items-center rounded-lg [&>svg]:size-4", tint)} aria-hidden>{icon}</span>{label}</span>
-      <span className="mt-3 truncate text-2xl leading-none font-semibold tabular-nums text-ink">{value}</span>
-      {sub && <span className="mt-1 text-xs text-slate-500 tabular-nums">{sub}</span>}
-    </C>
-  );
-}
 
 const Chip = ({ label, style }: { label: string; style: string }) => (
   <span className={cx("inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ring-1", style)}>{label}</span>

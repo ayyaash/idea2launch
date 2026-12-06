@@ -37,22 +37,79 @@
   --color-line: #e6e1da;
   --color-line-soft: #efebe5;
 
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  /* Codes (RD-26-PD-01, TR-…) use the same family with tabular figures, not a second font. */
+  --font-mono: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 
-  --shadow-card: 0 1px 2px rgba(11, 27, 63, 0.05);
+  /* Type scale (Atlas Calm). Body and UI text is 14px; nothing people read goes under 11px. */
+  --text-2xs: 11px;
+  --text-2xs--line-height: 14px;
+  --text-meta: 12.5px;
+  --text-meta--line-height: 18px;
+
+  --shadow-card: 0 1px 2px rgba(11, 27, 63, 0.04), 0 0 0 0.5px rgba(11, 27, 63, 0.02);
   --shadow-pop: 0 12px 32px -8px rgba(11, 27, 63, 0.18), 0 2px 6px rgba(11, 27, 63, 0.06);
+  --shadow-lift: 0 4px 14px -4px rgba(11, 27, 63, 0.12), 0 1px 3px rgba(11, 27, 63, 0.06);
+
+  /* Motion: short, eased out, never decorative. */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
 
   --color-sun-400: #fbbf24;
   --color-sun-500: #faac04;
 }
 
 html, body, #root { height: 100%; }
-body { background: var(--color-canvas); color: var(--color-ink); font-size: 14px; line-height: 1.5; -webkit-font-smoothing: antialiased; font-feature-settings: "tnum" 1; }
-h1, h2, h3 { letter-spacing: -0.015em; }
+html { font-synthesis: none; text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
+body { background: var(--color-canvas); color: var(--color-ink); font-size: 14px; line-height: 1.5; -webkit-font-smoothing: antialiased; font-feature-settings: "tnum" 1; font-kerning: normal; }
+h1, h2, h3 { letter-spacing: -0.015em; text-wrap: balance; }
+p { text-wrap: pretty; }
+.font-mono { letter-spacing: 0.01em; font-variant-numeric: tabular-nums; }
 
 button:not(:disabled), [role="button"]:not([aria-disabled="true"]), select:not(:disabled), summary, label:has(input[type="checkbox"]) { cursor: pointer; }
-button, a, input, select, textarea { transition-property: color, background-color, border-color, box-shadow, opacity; transition-duration: 150ms; }
+button, a, input, select, textarea { transition-property: color, background-color, border-color, box-shadow, opacity, transform; transition-duration: 150ms; transition-timing-function: var(--ease-out); }
 :focus-visible { outline: 2px solid var(--color-brand-500); outline-offset: 2px; }
+/* fields draw their own focus ring */
+input:not([type="checkbox"]):not([type="radio"]):focus-visible, select:focus-visible, textarea:focus-visible { outline: none; }
+::selection { background: color-mix(in srgb, var(--color-brand-500) 22%, transparent); }
+
+@layer base {
+  /* Tick boxes and radios in the brand colour. */
+  input[type="checkbox"], input[type="radio"] { accent-color: var(--color-cta); }
+  /* One chevron for every dropdown, instead of each browser's own arrow. */
+  select:not([multiple]) {
+    appearance: none; -webkit-appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%2364748b' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4.5 6.5 3.5 3.5 3.5-3.5'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: right 0.6rem center; background-size: 16px;
+    padding-right: 2rem;
+  }
+  .dark select:not([multiple]) {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%2398a6bc' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4.5 6.5 3.5 3.5 3.5-3.5'/%3E%3C/svg%3E");
+  }
+}
+
+/* Phones: fields at 16px so iPhone Safari doesn't zoom in on focus. */
+@media (max-width: 639px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea { font-size: 16px; }
+  select, input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]) { min-height: 2.5rem; line-height: 1.25; }
+}
+
+/* ---------- motion ---------- */
+@keyframes i2l-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes i2l-pop { from { opacity: 0; transform: translateY(-4px) scale(0.98); } to { opacity: 1; transform: none; } }
+@keyframes i2l-rise { from { opacity: 0; transform: translateY(8px) scale(0.985); } to { opacity: 1; transform: none; } }
+@keyframes i2l-sheet { from { transform: translateY(100%); } to { transform: none; } }
+@keyframes i2l-slide { from { opacity: 0.4; transform: translateX(32px); } to { opacity: 1; transform: none; } }
+@keyframes i2l-toast { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+@keyframes i2l-tick { 0% { transform: scale(0.6); } 60% { transform: scale(1.15); } 100% { transform: scale(1); } }
+@utility anim-fade { animation: i2l-fade 160ms var(--ease-out) backwards; }
+@utility anim-pop { animation: i2l-pop 140ms var(--ease-out) backwards; transform-origin: top; }
+@utility anim-dialog {
+  animation: i2l-rise 200ms var(--ease-out) backwards;
+  @media (max-width: 639px) { animation: i2l-sheet 260ms var(--ease-out) backwards; }
+}
+@utility anim-slide { animation: i2l-slide 220ms var(--ease-out) backwards; }
+@utility anim-toast { animation: i2l-toast 220ms var(--ease-out) backwards; }
+@utility anim-tick { animation: i2l-tick 260ms var(--ease-out) backwards; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
@@ -64,6 +121,7 @@ button, a, input, select, textarea { transition-property: color, background-colo
 /* ---------- dark theme: tonal surfaces, softened tints, lighter text tones ---------- */
 .dark {
   color-scheme: dark;
+  --shadow-lift: 0 6px 18px -6px rgba(0, 0, 0, 0.6), 0 1px 3px rgba(0, 0, 0, 0.4);
   --color-canvas: #0b1120;
   --color-white: #131b2c;
   --color-ink: #e6ebf3;

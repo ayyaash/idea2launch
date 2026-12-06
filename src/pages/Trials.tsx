@@ -10,7 +10,7 @@ import { canContribute } from "../lib/perms";
 import { fmtDate } from "../lib/format";
 import { TRIAL_RESULT_LABEL, TRIAL_RESULT_STYLE, TRIAL_STATUS_LABEL, TRIAL_STATUS_STYLE } from "../lib/trials";
 import type { Trial, TrialLink, TrialNote, TrialStatus } from "../lib/types";
-import { Avatar, Button, Card, EmptyState, Input, Modal, PageHeader, Select, Spinner, cx } from "../components/ui";
+import { Avatar, Button, FilterBar, Stat, Card, EmptyState, Input, Modal, PageHeader, Select, Spinner, cx } from "../components/ui";
 import { useToast } from "../components/Toast";
 import { errorText } from "../lib/supabase";
 import { TrialForm, canEditTrial } from "../components/TrialForm";
@@ -207,10 +207,10 @@ export default function Trials() {
         </>} />
 
       <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Stat icon={<FlaskConical />} tint="bg-brand-50 text-brand-600" label="Trials this month" value={counts.total} />
-        <Stat icon={<CalendarClock />} tint="bg-sky-50 text-sky-600" label="Planned" value={counts.planned} tone="text-sky-700" onClick={() => setStatus(status === "planned" ? "" : "planned")} active={status === "planned"} />
-        <Stat icon={<CheckCircle2 />} tint="bg-emerald-50 text-emerald-600" label="Done" value={counts.done} tone="text-emerald-700" onClick={() => setStatus(status === "done" ? "" : "done")} active={status === "done"} />
-        <Stat icon={<AlertTriangle />} tint="bg-red-50 text-red-600" label="Late or overdue" value={counts.late + counts.carried} tone={counts.late + counts.carried ? "text-red-600" : undefined} />
+        <Stat icon={<FlaskConical />} label="Trials this month" value={counts.total} />
+        <Stat icon={<CalendarClock />} label="Planned" value={counts.planned} onClick={() => setStatus(status === "planned" ? "" : "planned")} active={status === "planned"} />
+        <Stat icon={<CheckCircle2 />} label="Done" value={counts.done} onClick={() => setStatus(status === "done" ? "" : "done")} active={status === "done"} />
+        <Stat icon={<AlertTriangle />} label="Late or overdue" value={counts.late + counts.carried} tone={counts.late + counts.carried ? "danger" : undefined} />
       </div>
 
       <Card className="overflow-hidden">
@@ -219,6 +219,7 @@ export default function Trials() {
             <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-slate-400" />
             <Input aria-label="Search trials" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search product, purpose, feedback…" className="pl-8" />
           </div>
+          <FilterBar inline active={[category, plant, person, project, status].filter(Boolean).length}>
           <Select aria-label="Category" value={category} onChange={(e) => setCategory(e.target.value)} className="w-auto">
             <option value="">All categories</option>
             {store.categories.map((c) => <option key={c.id} value={c.id}>{categoryCode(c)} · {c.name}</option>)}
@@ -245,6 +246,7 @@ export default function Trials() {
             {(Object.keys(STATUS_LABEL) as TrialStatus[]).map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
           </Select>
           {filtering && <Button size="sm" variant="ghost" icon={<X className="size-4" />} onClick={() => { setQ(""); setProject(""); setCategory(""); setPlant(""); setPerson(""); setStatus(""); }}>Clear</Button>}
+          </FilterBar>
         </div>
 
         {rows === null ? <Spinner /> : shown.length === 0 ? (
@@ -306,15 +308,6 @@ export default function Trials() {
   );
 }
 
-function Stat({ icon, tint, label, value, tone, onClick, active }: { icon: React.ReactNode; tint: string; label: string; value: number; tone?: string; onClick?: () => void; active?: boolean }) {
-  const C = onClick ? "button" : "div";
-  return (
-    <C onClick={onClick} className={cx("flex flex-col rounded-xl bg-white p-4 text-left shadow-card ring-1 ring-line", onClick && "hover:ring-slate-300", active && "ring-2 ring-brand-500")}>
-      <span className="flex items-center gap-2.5 text-[13px] font-medium text-slate-600 max-sm:flex-col max-sm:items-start max-sm:gap-2"><span className={cx("grid size-8 shrink-0 place-items-center rounded-lg [&>svg]:size-4", tint)} aria-hidden>{icon}</span>{label}</span>
-      <span className={cx("mt-3 text-2xl leading-none font-semibold tabular-nums text-ink", tone === "text-red-600" && tone)}>{value}</span>
-    </C>
-  );
-}
 
 function TrialRow({ t, carried, notes, sign, child, kids, open, onToggle, parent, onOpen, onForm, onMove }: {
   t: Trial; carried: boolean; notes: TrialNote[]; sign?: { asked: number; signed: number; failed: number };

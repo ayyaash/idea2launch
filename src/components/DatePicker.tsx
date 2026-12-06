@@ -158,7 +158,7 @@ function Calendar({ selected, min, max, canClear, onPick, onClose, monthOnly }: 
 
   return (
     <div role="dialog" aria-label="Choose a date" onKeyDown={onKey}
-      className="w-full rounded-xl bg-white p-3 text-ink shadow-pop ring-1 ring-line">
+      className="anim-pop w-full rounded-xl bg-white p-3 text-ink shadow-pop ring-1 ring-line">
       <div className="mb-2 flex items-center gap-1">
         <button type="button" className={navBtn} aria-label={view === "days" ? "Previous month" : "Previous year"}
           onClick={() => setMonthShown((m) => (view === "days" ? addMonths(m, -1) : addYears(m, -1)))}><ChevronLeft className="size-4" /></button>

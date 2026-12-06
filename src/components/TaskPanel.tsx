@@ -9,7 +9,7 @@ import { MAX_TASK_LEVELS, ancestorsOf, descendantsOf, taskLevel } from "../lib/t
 import { useAuth } from "../lib/auth";
 import { supabase, errorText } from "../lib/supabase";
 import {
-  PRIORITIES, PRIORITY_LABEL, PRIORITY_MARK, TASK_STATUSES, TASK_STATUS_LABEL, TASK_STATUS_DOT, fmtBytes, fmtDate, timeAgo, dueLabel,
+  PRIORITIES, PRIORITY_LABEL, TASK_STATUSES, TASK_STATUS_LABEL, TASK_STATUS_DOT, fmtBytes, fmtDate, timeAgo, dueLabel,
 } from "../lib/format";
 import { canApprove, canDeleteTask, canEditTask, canContribute, internOnTask, isManager } from "../lib/perms";
 import { addDays, differenceInCalendarDays, format, parseISO } from "date-fns";
@@ -180,8 +180,8 @@ function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => void })
           <div className="relative">
             <IconButton label="More actions" onClick={() => setMoreOpen((o) => !o)}><MoreHorizontal className="size-4" /></IconButton>
             {moreOpen && (
-              <div className="absolute right-0 z-10 mt-1 w-40 rounded-xl bg-white py-1 shadow-pop ring-1 ring-line" onMouseLeave={() => setMoreOpen(false)}>
-                <button onClick={() => { setMoreOpen(false); remove(); }} className="flex w-full items-center gap-2 px-3 py-2 text-sm text-red-600 hover:bg-red-50">
+              <div className="anim-pop absolute right-0 z-10 mt-1 w-44 rounded-xl bg-white p-1 shadow-pop ring-1 ring-line" onMouseLeave={() => setMoreOpen(false)}>
+                <button onClick={() => { setMoreOpen(false); remove(); }} className="flex h-9 w-full items-center gap-2 rounded-lg px-2.5 text-sm text-red-600 hover:bg-red-50 max-sm:h-11">
                   <Trash2 className="size-4" /> Delete task
                 </button>
               </div>
@@ -245,7 +245,7 @@ function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => void })
           <dd>
             <Select aria-label="Priority" value={task.priority} disabled={!canEdit} className="field-quiet max-w-60"
               onChange={(e) => patch({ priority: e.target.value as Task["priority"] })}>
-              {PRIORITIES.map((p) => <option key={p} value={p} className="text-ink">{PRIORITY_MARK[p]}  {PRIORITY_LABEL[p]}</option>)}
+              {PRIORITIES.map((p) => <option key={p} value={p} className="text-ink">{PRIORITY_LABEL[p]}</option>)}
             </Select>
           </dd>
           {!task.project_id && !parent && (<>
@@ -325,7 +325,7 @@ function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => void })
               <li key={s.id} className="flex items-center gap-2 px-3 py-2">
                 <button aria-label={s.status === "done" ? "Mark not done" : "Mark done"} disabled={!canEdit && !internOnTask(me, s, store.collaborators.filter((c) => c.task_id === s.id).map((c) => c.user_id))}
                   onClick={() => changeStatus(s, s.status === "done" ? "todo" : "done")}>
-                  {s.status === "done" ? <CheckCircle2 className="size-[18px] text-emerald-600" /> : <Circle className="size-[18px] text-slate-400 hover:text-emerald-600" />}
+                  {s.status === "done" ? <CheckCircle2 className="anim-tick size-[18px] text-emerald-600" /> : <Circle className="size-[18px] text-slate-400 hover:text-emerald-600" />}
                 </button>
                 <button className={cx("flex-1 truncate text-left text-sm hover:text-brand-600", s.status === "done" && "text-slate-400 line-through")}
                   onClick={() => openTask(s.id)}>{store.taskNumber.get(s.id) && <span className="mr-1.5 text-slate-400 tabular-nums">{store.taskNumber.get(s.id)}</span>}{s.title}</button>
@@ -431,9 +431,9 @@ function PanelShell({ children, onClose }: { children: React.ReactNode; onClose:
   }, [onClose]);
   return (
     <>
-      <div className="fixed inset-0 z-40 bg-scrim/40 md:hidden" onClick={onClose} />
+      <div className="anim-fade fixed inset-0 z-40 bg-scrim/40 md:hidden" onClick={onClose} />
       <section ref={ref} aria-label="Task details"
-        className="fixed inset-y-0 right-0 z-50 flex w-full flex-col bg-white shadow-pop ring-1 ring-line md:w-[560px]">
+        className="anim-slide fixed inset-y-0 right-0 z-50 flex w-full flex-col bg-white shadow-pop ring-1 ring-line md:w-[560px]">
         {children}
       </section>
     </>

@@ -270,7 +270,7 @@ function ShareIntern({ intern }: { intern: Intern }) {
           return (
             <button key={p.id} type="button" role="checkbox" aria-checked={on} disabled={!!busy} onClick={() => toggle(p.id)}
               className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-slate-100 disabled:opacity-60">
-              <span className={cx("grid size-5 place-items-center rounded-md ring-1", on ? "bg-brand-500 text-on-accent ring-brand-500" : "ring-slate-300")}>{on && <Check className="size-3.5" />}</span>
+              <span className={cx("grid size-5 place-items-center rounded-md ring-1", on ? "bg-cta text-on-accent ring-brand-500" : "ring-slate-300")}>{on && <Check className="size-3.5" />}</span>
               <Avatar person={p} size={24} />
               <span className="flex-1 truncate text-ink">{p.full_name}</span>
             </button>

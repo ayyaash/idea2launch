@@ -43,13 +43,13 @@ export function NotificationsBell() {
       <IconButton label={`Notifications${unread ? ` (${unread} unread)` : ""}`} onClick={() => setOpen((o) => !o)} className="relative">
         <Bell className="size-5" />
         {unread > 0 && (
-          <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-brand-500 px-1 text-[11px] font-semibold text-on-accent">
+          <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-cta px-1 text-[11px] font-semibold text-on-accent">
             {unread > 9 ? "9+" : unread}
           </span>
         )}
       </IconButton>
       {open && (
-        <div className="absolute right-0 z-50 mt-2 w-[min(92vw,380px)] overflow-hidden max-sm:fixed max-sm:inset-x-3 max-sm:top-14 max-sm:w-auto rounded-xl bg-white shadow-xl ring-1 ring-line">
+        <div className="anim-pop absolute right-0 z-50 mt-2 w-[min(92vw,380px)] overflow-hidden max-sm:fixed max-sm:inset-x-3 max-sm:top-14 max-sm:w-auto rounded-xl bg-white shadow-pop ring-1 ring-line">
           <div className="flex items-center justify-between border-b border-line-soft px-4 py-2.5">
             <span className="text-sm font-semibold">Notifications</span>
             {unread > 0 && (

@@ -2,11 +2,11 @@ import { DateInput } from "./DatePicker";
 import { useState, type ReactNode } from "react";
 import { CheckCircle2, Circle, ChevronRight, FlaskConical, Lock, ListTree } from "lucide-react";
 import { useStore, taskPlace } from "../lib/store";
-import { PRIORITIES, PRIORITY_LABEL, PRIORITY_MARK, PRIORITY_STYLE, TASK_STATUSES, TASK_STATUS_LABEL, TASK_STATUS_STYLE, dueLabel, fmtDate, fmtRange, fmtShort } from "../lib/format";
+import { PRIORITIES, PRIORITY_LABEL, PRIORITY_STYLE, TASK_STATUSES, TASK_STATUS_LABEL, TASK_STATUS_STYLE, dueLabel, fmtDate, fmtRange, fmtShort } from "../lib/format";
 import type { Task, Trial } from "../lib/types";
 import { TRIAL_STATUS_LABEL, TRIAL_STATUS_STYLE, trialName, trialWhen } from "../lib/trials";
 import { TrialDetail } from "./TrialDetail";
-import { Pill, cx, useWeekendCheck } from "./ui";
+import { Pill, cx, useWeekendCheck, PriorityBars } from "./ui";
 import { DueBadge, useOpenTask, useStatusChange } from "./TaskPanel";
 import { OwnerQuickPick, QuickOption, QuickPopover } from "./pickers";
 import { useToast } from "./Toast";
@@ -58,8 +58,8 @@ export function TaskRow({ task, canEdit, showProject, depth = 0, expanded, onTog
           </button>
         ) : <span className="w-4" />}
         <button aria-label={done ? `Mark "${task.title}" not done` : `Mark "${task.title}" done`} disabled={!canStatus}
-          onClick={() => changeStatus(task, done ? "todo" : "done")} className="shrink-0 disabled:cursor-default">
-          {done ? <CheckCircle2 className="size-[18px] text-emerald-600" /> : <Circle className="size-[18px] text-slate-400 hover:text-emerald-600" />}
+          onClick={() => changeStatus(task, done ? "todo" : "done")} className="group/tick -m-1.5 grid size-8 shrink-0 place-items-center rounded-full enabled:hover:bg-emerald-50 enabled:active:scale-90 disabled:cursor-default">
+          {done ? <CheckCircle2 className="anim-tick size-[18px] text-emerald-600" /> : <Circle className="size-[18px] text-slate-400 group-enabled/tick:group-hover/tick:text-emerald-600" />}
         </button>
         <button onClick={() => openTask(task.id)} className="min-w-0 flex-1 text-left">
           <span className={cx("block truncate text-sm", done ? "text-slate-400 line-through" : "font-medium text-ink")}>
@@ -107,11 +107,11 @@ export function TaskRow({ task, canEdit, showProject, depth = 0, expanded, onTog
       </div>
       <div className="hidden md:block">
         <QuickPopover label={`Priority: ${PRIORITY_LABEL[task.priority]}. Change priority`} disabled={!canEdit} width={170} trigger={
-          <Pill className={PRIORITY_STYLE[task.priority]}><span className="mr-1 font-semibold tracking-tight">{PRIORITY_MARK[task.priority]}</span>{PRIORITY_LABEL[task.priority]}</Pill>
+          <Pill className={PRIORITY_STYLE[task.priority]}><PriorityBars p={task.priority} />{PRIORITY_LABEL[task.priority]}</Pill>
         }>
           {(close) => PRIORITIES.map((p) => (
             <QuickOption key={p} selected={p === task.priority} onClick={() => { close(); if (p !== task.priority) store.patchTask(task.id, { priority: p }); }}>
-              <Pill className={PRIORITY_STYLE[p]}><span className="mr-1 font-semibold tracking-tight">{PRIORITY_MARK[p]}</span>{PRIORITY_LABEL[p]}</Pill>
+              <Pill className={PRIORITY_STYLE[p]}><PriorityBars p={p} />{PRIORITY_LABEL[p]}</Pill>
             </QuickOption>
           ))}
         </QuickPopover>

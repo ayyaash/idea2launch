@@ -10,7 +10,7 @@ import { overlaps, taskWindow, today, weekRange, isOverdue, isoToday } from "../
 import { supabase } from "../lib/supabase";
 import { trialName } from "../lib/trials";
 import type { Priority, Role, Task, TaskStatus, Trial } from "../lib/types";
-import { Avatar, Button, Card, Modal, PageHeader, Select, Spinner, cx } from "../components/ui";
+import { Avatar, Button, Card, Modal, PageHeader, Select, Spinner, cx, FilterBar } from "../components/ui";
 import { DueBadge } from "../components/TaskPanel";
 import { TrialDetail } from "../components/TrialDetail";
 
@@ -175,7 +175,8 @@ export default function Workload() {
           </div>
         } />
 
-      <Card className="mb-4 px-4 py-3">
+      <FilterBar active={active} className="mb-4">
+      <Card className="px-4 py-3">
         <div className="grid grid-cols-2 gap-x-3 gap-y-2.5 sm:grid-cols-3 lg:grid-cols-6">
           <Filter label="From">
             <DateInput aria-label="From" value={f.from || format(weeks[0].start, "yyyy-MM-dd")} onChange={(e) => set("from", e.target.value)} />
@@ -254,6 +255,7 @@ export default function Workload() {
           )}
         </div>
       </Card>
+      </FilterBar>
 
       {overloaded.length > 0 && (
         <div className="mb-4 flex items-start gap-2.5 rounded-xl bg-red-50 px-4 py-3 text-[13px] text-red-900 ring-1 ring-red-200">

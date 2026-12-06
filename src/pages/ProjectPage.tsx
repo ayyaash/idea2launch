@@ -6,7 +6,7 @@ import { useStore } from "../lib/store";
 import { useAuth } from "../lib/auth";
 import { supabase } from "../lib/supabase";
 import {
-  PRIORITIES, PRIORITY_LABEL, PRIORITY_MARK, PRIORITY_STYLE, PROJECT_STATUSES, PROJECT_STATUS_LABEL, PROJECT_STATUS_STYLE, ROLE_LABEL, TASK_STATUSES, TASK_STATUS_DOT,
+  PRIORITIES, PRIORITY_LABEL, PRIORITY_STYLE, PROJECT_STATUSES, PROJECT_STATUS_LABEL, PROJECT_STATUS_STYLE, ROLE_LABEL, TASK_STATUSES, TASK_STATUS_DOT,
   TASK_STATUS_LABEL, fmtDate, toDate,
 } from "../lib/format";
 import { progressOf, today } from "../lib/metrics";
@@ -14,7 +14,7 @@ import { canAddTask, canApprove, canContribute, canDeleteProject, canEditProject
 import { ApprovalBanner, ApprovalPill } from "../components/Approval";
 import { exportToExcel } from "../lib/excel";
 import type { Priority, ProjectStatus, Task, TaskStatus } from "../lib/types";
-import { Avatar, Button, Card, EmptyState, IconButton, Pill, Select, Spinner, Tabs, cx, useConfirm } from "../components/ui";
+import { Avatar, Button, Card, EmptyState, IconButton, MoreMenu, Pill, Select, Spinner, Tabs, cx, useConfirm, PriorityBars } from "../components/ui";
 import { ProjectForm } from "../components/ProjectForm";
 import { TemplateForm } from "../components/TemplateForm";
 import { useToast } from "../components/Toast";
@@ -98,7 +98,7 @@ export default function ProjectPage() {
             {cat && <span className="flex items-center gap-1.5 font-medium text-slate-600"><span className="size-2.5 rounded-[3px]" style={{ background: cat.color }} />{cat.name}</span>}
             <ApprovalPill project={project} />
           </div>
-          <h1 className="mt-1 text-xl font-semibold tracking-tight text-ink sm:text-2xl">{project.name}</h1>
+          <h1 className="mt-1 text-[22px] leading-7 font-semibold tracking-tight text-ink sm:text-2xl sm:leading-8">{project.name}</h1>
           <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-slate-600">
             {canManage ? (
               <label className={cx("relative inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full pr-2 pl-2.5 text-[13px] font-semibold focus-within:ring-2 focus-within:ring-navy-400", PROJECT_STATUS_STYLE[project.status])}>
@@ -120,11 +120,13 @@ export default function ProjectPage() {
           {project.description && <p className="mt-3 max-w-3xl text-sm whitespace-pre-wrap text-slate-600">{project.description}</p>}
         </div>
         <div className="flex gap-2">
-          {canAdd && <Button title="Import tasks" icon={<Upload className="size-4" />} onClick={() => setImportOpen(true)}><span className="max-sm:sr-only">Import</span></Button>}
-          <Button title="Download as Excel" icon={<Download className="size-4" />} onClick={() => exportToExcel(`${project.code}.xlsx`, [project], allTasks, store)}><span className="max-sm:sr-only">Excel</span></Button>
-          {canContribute(me) && <Button title="Copy project" icon={<CopyIcon className="size-4" />} onClick={() => setCopyOpen(true)}><span className="max-sm:sr-only">Copy</span></Button>}
-          {canManage && <Button title="Edit project" icon={<Pencil className="size-4" />} onClick={() => setEditOpen(true)}><span className="max-sm:sr-only">Edit</span></Button>}
-          {canDeleteProject(me) && <IconButton label="Delete project" onClick={del} className="size-9 bg-white shadow-card ring-1 ring-line hover:text-red-600"><Trash2 className="size-4" /></IconButton>}
+          {canManage && <Button title="Edit project" icon={<Pencil className="size-4" />} onClick={() => setEditOpen(true)}>Edit</Button>}
+          <MoreMenu items={[
+            { label: "Import tasks", icon: <Upload />, onClick: () => setImportOpen(true), hidden: !canAdd },
+            { label: "Download Excel", icon: <Download />, onClick: () => exportToExcel(`${project.code}.xlsx`, [project], allTasks, store) },
+            { label: "Copy project", icon: <CopyIcon />, onClick: () => setCopyOpen(true), hidden: !canContribute(me) },
+            { label: "Delete project", icon: <Trash2 />, onClick: del, danger: true, hidden: !canDeleteProject(me) },
+          ]} />
         </div>
       </div>
 
@@ -476,10 +478,10 @@ function BoardView({ projectId, tasks, canEdit, canAdd }: { projectId: string; t
                   return (
                     <article key={t.id} draggable={canEdit} onDragStart={() => setDragId(t.id)} onDragEnd={() => { setDragId(null); setOver(null); }}
                       onClick={() => openTask(t.id)} aria-label={t.title}
-                      className={cx("cursor-pointer rounded-xl bg-white p-3 shadow-card ring-1 ring-line hover:shadow-md hover:ring-slate-300", dragId === t.id && "opacity-50")}>
+                      className={cx("cursor-pointer rounded-xl bg-white p-3 shadow-card ring-1 ring-line hover:shadow-lift hover:ring-slate-300", dragId === t.id && "opacity-50")}>
                       <p className={cx("text-sm font-medium", t.status === "done" && "text-slate-400 line-through")}><TaskNumber id={t.id} />{t.title}</p>
                       <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                        <Pill className={PRIORITY_STYLE[t.priority]}><span className="mr-1 font-semibold tracking-tight">{PRIORITY_MARK[t.priority]}</span>{PRIORITY_LABEL[t.priority]}</Pill>
+                        <Pill className={PRIORITY_STYLE[t.priority]}><PriorityBars p={t.priority} />{PRIORITY_LABEL[t.priority]}</Pill>
                         {blocked && <Pill className="bg-amber-50 text-amber-800 ring-amber-200"><Lock className="size-3" />Waiting</Pill>}
                         {subs.length > 0 && <span className="text-xs text-slate-500">{subs.filter((s) => s.status === "done").length}/{subs.length} subtasks</span>}
                       </div>

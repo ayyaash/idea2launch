@@ -35,52 +35,72 @@ export function Layout() {
     return () => { document.removeEventListener("mousedown", f); document.removeEventListener("keydown", k); };
   }, [menu]);
 
-  const links = [
-    { to: "/", label: "Dashboard", icon: LayoutDashboard, end: true },
-    { to: "/my-tasks", label: "My tasks", icon: ListChecks },
-    { to: "/todos", label: "My to-dos", icon: ListTodo },
-    { to: "/projects", label: "Projects", icon: FolderKanban },
-    { to: "/templates", label: "Project Templates", icon: FileStack },
-    { to: "/workload", label: "Workload", icon: Users },
-    { to: "/trials", label: "R&D Trials", icon: FlaskConical },
-    ...(canSeePayments(me) ? [{ to: "/payments", label: "Payment tracking", icon: Wallet }] : []),
-    { to: "/events", label: "R&D Events", icon: CalendarDays },
-    ...(me?.role === "admin" ? [{ to: "/admin", label: "Admin panel", icon: Settings }]
-      : me?.role === "manager" ? [{ to: "/admin", label: "Categories & plants", icon: Tags }] : []),
+  type Link = { to: string; label: string; icon: typeof LayoutDashboard; end?: boolean };
+  // grouped by kind of work, so ten links read as four short lists
+  const groups: { label?: string; links: Link[] }[] = [
+    { links: [
+      { to: "/", label: "Dashboard", icon: LayoutDashboard, end: true },
+      { to: "/my-tasks", label: "My tasks", icon: ListChecks },
+      { to: "/todos", label: "My to-dos", icon: ListTodo },
+    ] },
+    { label: "Projects", links: [
+      { to: "/projects", label: "Projects", icon: FolderKanban },
+      { to: "/templates", label: "Project Templates", icon: FileStack },
+      { to: "/workload", label: "Workload", icon: Users },
+    ] },
+    { label: "R&D", links: [
+      { to: "/trials", label: "R&D Trials", icon: FlaskConical },
+      { to: "/events", label: "R&D Events", icon: CalendarDays },
+      ...(canSeePayments(me) ? [{ to: "/payments", label: "Payment tracking", icon: Wallet }] : []),
+    ] },
+    ...(me?.role === "admin" ? [{ label: "Admin", links: [{ to: "/admin", label: "Admin panel", icon: Settings }] }]
+      : me?.role === "manager" ? [{ label: "Admin", links: [{ to: "/admin", label: "Categories & plants", icon: Tags }] }] : []),
   ];
+  const links = groups.flatMap((g) => g.links);
 
   return (
     <div className="flex h-full">
       {/* sidebar */}
       <aside className={cx(
-        "fixed inset-y-0 left-0 z-40 flex w-60 flex-col border-r border-line bg-white transition-transform lg:static lg:translate-x-0",
+        "fixed inset-y-0 left-0 z-40 flex w-64 flex-col bg-white transition-transform duration-300 ease-[var(--ease-out)] lg:static lg:w-60 lg:translate-x-0 lg:bg-transparent",
         navOpen ? "translate-x-0 shadow-pop" : "-translate-x-full")}>
-        <div className="flex items-center gap-2 px-4 pt-4 pb-4">
+        <div className="flex h-16 shrink-0 items-center gap-2 px-4">
           <NavLink to="/" className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg" aria-label={settings.company_name || "Idea2Launch"}>
             <img src="/icon.png" alt="" className="size-9 shrink-0 dark:rounded-lg dark:bg-[#fff] dark:p-0.5" />
             <span className="min-w-0 leading-tight">
               <span className="block text-[15px] font-semibold tracking-tight text-navy-900">IDEA<span className="text-brand-500">2</span>LAUNCH</span>
-              <span className="block truncate text-[11px] font-medium text-slate-400">Innovate · Develop · Launch</span>
+              <span className="block truncate text-[11px] font-medium text-slate-500">Innovate · Develop · Launch</span>
             </span>
           </NavLink>
-          <button className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 lg:hidden" aria-label="Close menu" onClick={() => setNavOpen(false)}><X className="size-5" /></button>
+          <button className="grid size-10 place-items-center rounded-lg text-slate-500 hover:bg-slate-100 lg:hidden" aria-label="Close menu" onClick={() => setNavOpen(false)}><X className="size-5" /></button>
         </div>
-        <nav className="flex-1 space-y-0.5 px-3 py-1">
-          {links.map(({ to, label, icon: Icon, end }) => (
-            <NavLink key={to} to={to} end={end}
-              className={({ isActive }) => cx(
-                "flex h-9 items-center gap-2.5 rounded-lg px-3 text-sm",
-                isActive ? "bg-brand-50 font-semibold text-ink" : "font-medium text-slate-600 hover:bg-slate-100 hover:text-ink")}>
-              {({ isActive }) => (<><Icon className={cx("size-[18px]", isActive ? "text-brand-500" : "text-slate-400")} />{label}</>)}
-            </NavLink>
+        <nav className="no-scrollbar flex-1 overflow-y-auto px-3 pt-2 pb-3" aria-label="Sections">
+          {groups.map((g, gi) => (
+            <div key={gi} className={cx(gi > 0 && "mt-5")}>
+              {g.label && <p className="mb-1 px-3 text-xs font-medium text-slate-500">{g.label}</p>}
+              <div className="space-y-0.5">
+                {g.links.map(({ to, label, icon: Icon, end }) => (
+                  <NavLink key={to} to={to} end={end}
+                    className={({ isActive }) => cx(
+                      "relative flex h-9 items-center gap-2.5 rounded-lg px-3 text-sm max-lg:h-11",
+                      isActive ? "bg-white font-semibold text-ink shadow-card ring-1 ring-line max-lg:bg-brand-50 max-lg:shadow-none max-lg:ring-0"
+                        : "font-medium text-slate-600 hover:bg-slate-900/[0.04] hover:text-ink dark:hover:bg-white/[0.04]")}>
+                    {({ isActive }) => (<>
+                      {isActive && <span className="absolute inset-y-2 left-0 w-[3px] rounded-full bg-brand-500" aria-hidden />}
+                      <Icon className={cx("size-[18px] shrink-0", isActive ? "text-brand-500" : "text-slate-400")} />{label}
+                    </>)}
+                  </NavLink>
+                ))}
+              </div>
+            </div>
           ))}
         </nav>
-        <div className="border-t border-line-soft px-3 pt-2 pb-3"><InstallApp /></div>
+        <div className="px-3 pt-2 pb-3"><InstallApp /></div>
       </aside>
-      {navOpen && <div className="fixed inset-0 z-30 bg-scrim/40 lg:hidden" onClick={() => setNavOpen(false)} />}
+      {navOpen && <div className="anim-fade fixed inset-0 z-30 bg-scrim/40 backdrop-blur-[2px] lg:hidden" onClick={() => setNavOpen(false)} />}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-20 flex h-14 items-center gap-2 border-b border-line bg-white/85 px-3 backdrop-blur sm:px-6 lg:px-8">
+        <header className="sticky top-0 z-20 flex h-14 items-center gap-2 border-b border-line-soft bg-canvas/85 px-3 backdrop-blur-md backdrop-saturate-150 sm:px-6 lg:h-16 lg:border-transparent lg:px-8">
           <NavLink to="/" className="flex shrink-0 items-center gap-1.5 lg:hidden" aria-label="Dashboard">
             <img src="/icon.png" alt="" className="size-7 dark:rounded-md dark:bg-[#fff] dark:p-0.5" />
             <span className="hidden text-sm font-semibold tracking-tight text-navy-900 min-[400px]:block">IDEA<span className="text-brand-500">2</span>LAUNCH</span>
@@ -89,7 +109,7 @@ export function Layout() {
           <div className="hidden flex-1 lg:block" />
           <NotificationsBell />
           <div className="relative" ref={menuRef}>
-            <button onClick={() => setMenu((m) => !m)} className="flex items-center gap-2 rounded-lg py-1 pr-1 pl-1 hover:bg-slate-100" aria-label="Account menu">
+            <button onClick={() => setMenu((m) => !m)} className="flex items-center gap-2 rounded-full py-1 pr-1 pl-1 hover:bg-slate-900/[0.05] sm:rounded-lg sm:pr-2 dark:hover:bg-white/[0.05]" aria-label="Account menu" aria-expanded={menu}>
               <Avatar person={intern ? internPerson(intern) : me} size={30} />
               <span className="hidden text-left sm:block">
                 <span className="block text-sm leading-tight font-medium text-slate-800">{intern ? intern.name : me?.full_name}</span>
@@ -98,12 +118,12 @@ export function Layout() {
               <ChevronDown className="hidden size-4 text-slate-400 sm:block" />
             </button>
             {menu && (
-              <div className="absolute right-0 z-50 mt-2 w-60 overflow-hidden rounded-xl bg-white py-1 shadow-pop ring-1 ring-line">
-                <button className="flex w-full items-center gap-2 px-4 py-2 text-sm hover:bg-slate-50" onClick={() => { setMenu(false); nav("/account"); }}>
+              <div className="anim-pop absolute right-0 z-50 mt-2 w-64 overflow-hidden rounded-xl bg-white py-1 shadow-pop ring-1 ring-line">
+                <button className="flex w-full items-center gap-2.5 px-4 py-2.5 text-sm hover:bg-slate-50" onClick={() => { setMenu(false); nav("/account"); }}>
                   <UserCircle className="size-4" /> My account
                 </button>
                 {intern && me && (
-                  <button className="flex w-full items-center gap-2 px-4 py-2 text-sm hover:bg-slate-50" onClick={() => { setMenu(false); setCurrentInternId(me.id, null); }}>
+                  <button className="flex w-full items-center gap-2.5 px-4 py-2.5 text-sm hover:bg-slate-50" onClick={() => { setMenu(false); setCurrentInternId(me.id, null); }}>
                     <Repeat className="size-4" /> <span className="min-w-0 flex-1 truncate text-left">Switch intern <span className="text-slate-500">(now {intern.name})</span></span>
                   </button>
                 )}
@@ -118,14 +138,14 @@ export function Layout() {
                     ))}
                   </div>
                 </div>
-                <button className="flex w-full items-center gap-2 px-4 py-2 text-sm text-red-600 hover:bg-red-50" onClick={signOut}>
+                <button className="flex w-full items-center gap-2.5 px-4 py-2.5 text-sm text-red-600 hover:bg-red-50" onClick={signOut}>
                   <LogOut className="size-4" /> Sign out
                 </button>
               </div>
             )}
           </div>
         </header>
-        <main className="min-w-0 flex-1 overflow-x-hidden px-4 pt-5 pb-24 sm:px-6 lg:px-8 lg:pt-6 lg:pb-8">
+        <main className="min-w-0 flex-1 overflow-x-hidden px-4 pt-5 pb-28 sm:px-6 lg:px-8 lg:pt-2 lg:pb-10">
           <Outlet />
         </main>
         <BirthdayPrompt />
@@ -133,15 +153,15 @@ export function Layout() {
         <EventPopups />
       </div>
       {/* phone bottom bar */}
-      <nav className="no-print fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-line bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden" aria-label="Main">
+      <nav className="no-print fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-line bg-white/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-md backdrop-saturate-150 lg:hidden" aria-label="Main">
         {links.filter((l) => l.to !== "/todos" && l.to !== "/templates").slice(0, 4).map(({ to, label, icon: Icon, end }) => (
           <NavLink key={to} to={to} end={end}
-            className={({ isActive }) => cx("flex h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-semibold", isActive ? "text-navy-900" : "text-slate-500")}>
-            {({ isActive }) => (<><Icon className={cx("size-5", isActive && "text-brand-500")} />{label === "Dashboard" ? "Home" : label}</>)}
+            className={({ isActive }) => cx("group flex h-14 flex-col items-center justify-center gap-1 text-[11px] font-medium active:scale-95", isActive ? "text-cta dark:text-brand-600" : "text-slate-500")}>
+            {({ isActive }) => (<><span className={cx("grid h-7 w-12 place-items-center rounded-full transition-colors", isActive && "bg-brand-50")}><Icon className="size-5" strokeWidth={isActive ? 2.2 : 1.8} /></span>{label === "Dashboard" ? "Home" : label}</>)}
           </NavLink>
         ))}
-        <button onClick={() => setNavOpen(true)} className="flex h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-semibold text-slate-500" aria-label="Open menu">
-          <Menu className="size-5" />More
+        <button onClick={() => setNavOpen(true)} className="flex h-14 flex-col items-center justify-center gap-1 text-[11px] font-medium text-slate-500 active:scale-95" aria-label="Open menu">
+          <span className="grid h-7 w-12 place-items-center"><Menu className="size-5" strokeWidth={1.8} /></span>More
         </button>
       </nav>
       <TaskPanelHost />

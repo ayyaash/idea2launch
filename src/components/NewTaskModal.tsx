@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useStore } from "../lib/store";
 import { useAuth } from "../lib/auth";
 import { supabase } from "../lib/supabase";
-import { PRIORITIES, PRIORITY_LABEL, PRIORITY_MARK } from "../lib/format";
+import { PRIORITIES, PRIORITY_LABEL } from "../lib/format";
 import type { Priority } from "../lib/types";
 import { Button, Field, Input, Modal, Select, useWeekendCheck } from "./ui";
 import { PersonSelect } from "./pickers";
@@ -52,7 +52,7 @@ export function NewTaskModal({ open, onClose, onCreated }: { open: boolean; onCl
           <Field label="Owner"><PersonSelect label="Owner" value={owner} onChange={setOwner} /></Field>
           <Field label="Priority">
             <Select aria-label="Priority" value={priority} onChange={(e) => setPriority(e.target.value as Priority)}>
-              {PRIORITIES.map((p) => <option key={p} value={p}>{PRIORITY_MARK[p]}  {PRIORITY_LABEL[p]}</option>)}
+              {PRIORITIES.map((p) => <option key={p} value={p}>{PRIORITY_LABEL[p]}</option>)}
             </Select>
           </Field>
         </div>

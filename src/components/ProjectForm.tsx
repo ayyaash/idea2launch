@@ -6,7 +6,7 @@ import { useStore } from "../lib/store";
 import { useAuth } from "../lib/auth";
 import { supabase } from "../lib/supabase";
 import { canApprove } from "../lib/perms";
-import { PRIORITIES, PRIORITY_LABEL, PRIORITY_MARK, PROJECT_STATUSES, PROJECT_STATUS_LABEL, isoDay } from "../lib/format";
+import { PRIORITIES, PRIORITY_LABEL, PROJECT_STATUSES, PROJECT_STATUS_LABEL, isoDay } from "../lib/format";
 import type { Priority, Project, ProjectStatus } from "../lib/types";
 import { Button, Field, Input, Modal, Select, Textarea, cx } from "./ui";
 import { Copy, FileStack, FileUp, FolderKanban, Square } from "lucide-react";
@@ -249,7 +249,7 @@ export function ProjectForm({ open, onClose, project, fromTemplate }: { open: bo
           </Field>
           <Field label="Priority">
             <Select value={d.priority ?? "medium"} onChange={(e) => set("priority", e.target.value as Priority)}>
-              {PRIORITIES.map((p) => <option key={p} value={p}>{PRIORITY_MARK[p]}  {PRIORITY_LABEL[p]}</option>)}
+              {PRIORITIES.map((p) => <option key={p} value={p}>{PRIORITY_LABEL[p]}</option>)}
             </Select>
           </Field>
         </div>

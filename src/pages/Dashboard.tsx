@@ -1,16 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { addDays } from "date-fns";
-import { ChevronLeft, ChevronRight, ChevronDown, FolderKanban, Download, Plus, Filter, LayoutDashboard, AlertTriangle, CalendarClock, CheckCircle2, CalendarRange, CalendarDays, Lightbulb, PauseCircle, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, ChevronDown, FolderKanban, Download, Plus, Filter, LayoutDashboard, AlertTriangle, CalendarClock, CalendarRange, CalendarDays, X } from "lucide-react";
 import { useStore, taskHref, taskPlace } from "../lib/store";
 import { useAuth } from "../lib/auth";
-import { PROJECT_STATUSES, PROJECT_STATUS_BAR, PROJECT_STATUS_LABEL, PROJECT_STATUS_STYLE, PRIORITY_LABEL, PRIORITY_MARK, PRIORITY_MARK_COLOR, byPriority, fmtShort, isoDay } from "../lib/format";
+import { PROJECT_STATUSES, PROJECT_STATUS_BAR, PROJECT_STATUS_LABEL, PROJECT_STATUS_STYLE, PRIORITY_LABEL, PRIORITY_MARK_COLOR, byPriority, fmtShort, isoDay } from "../lib/format";
 import { inYear, isOverdue, isoToday, progressOf, today, weekRange, timelineWindow, scrollWindow, windowBar, type Window } from "../lib/metrics";
 import { canCreateProject } from "../lib/perms";
 import { PendingApprovals } from "../components/Approval";
 import { exportToExcel } from "../lib/excel";
 import type { Project, ProjectStatus, Task } from "../lib/types";
-import { Avatar, Button, Card, EmptyState, PageHeader, Pill, Select, Spinner, cx } from "../components/ui";
+import { Avatar, Button, Stat, Card, EmptyState, PageHeader, Pill, Select, Spinner, cx, PriorityBars } from "../components/ui";
 import { ProjectForm } from "../components/ProjectForm";
 import { DueBadge } from "../components/TaskPanel";
 
@@ -198,10 +198,10 @@ export default function Dashboard() {
 
       {/* KPIs */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
-        <Kpi icon={<Lightbulb />} tone="sky" label="Forecasted" note="not started yet" value={countOf("planning")} onClick={() => pickStatus("planning")} active={status === "planning"} />
-        <Kpi icon={<FolderKanban />} tone="green" label="Active projects" note={`of ${baseProjects.length} in ${year}`} value={countOf("active")} onClick={() => pickStatus("active")} active={status === "active"} />
-        <Kpi icon={<PauseCircle />} tone="amber" label="On hold" note="paused for now" value={countOf("on_hold")} onClick={() => pickStatus("on_hold")} active={status === "on_hold"} />
-        <Kpi icon={<CheckCircle2 />} tone="indigo" label="Completed" note={`in ${year}`} value={countOf("completed")} onClick={() => pickStatus("completed")} active={status === "completed"} />
+        <Stat icon={<Dot c={PROJECT_STATUS_BAR.planning} />} label="Forecasted" note="not started yet" value={countOf("planning")} onClick={() => pickStatus("planning")} active={status === "planning"} />
+        <Stat icon={<Dot c={PROJECT_STATUS_BAR.active} />} label="Active projects" note={`of ${baseProjects.length} in ${year}`} value={countOf("active")} onClick={() => pickStatus("active")} active={status === "active"} />
+        <Stat icon={<Dot c={PROJECT_STATUS_BAR.on_hold} />} label="On hold" note="paused for now" value={countOf("on_hold")} onClick={() => pickStatus("on_hold")} active={status === "on_hold"} />
+        <Stat icon={<Dot c={PROJECT_STATUS_BAR.completed} />} label="Completed" note={`in ${year}`} value={countOf("completed")} onClick={() => pickStatus("completed")} active={status === "completed"} />
       </div>
 
       <div className="mt-5 grid grid-cols-[minmax(0,1fr)] gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
@@ -304,22 +304,8 @@ export default function Dashboard() {
   );
 }
 
-const KPI_TONE = { green: "bg-emerald-50 text-emerald-600", red: "bg-red-50 text-red-600", amber: "bg-amber-50 text-amber-600", indigo: "bg-indigo-50 text-indigo-600", sky: "bg-sky-50 text-sky-600" };
-function Kpi({ icon, tone, label, note, value, alertable, onClick, active }: { icon: React.ReactNode; tone: keyof typeof KPI_TONE; label: string; note: string; value: number; alertable?: boolean; onClick?: () => void; active?: boolean }) {
-  const alert = alertable && value > 0;
-  return (
-    <button onClick={onClick} disabled={!onClick}
-      className={cx("flex flex-col rounded-xl bg-white p-4 text-left shadow-card ring-1 sm:p-5",
-        alert ? "ring-red-200 enabled:hover:ring-red-300" : "ring-line enabled:hover:ring-slate-300",
-        active && "ring-2 ring-brand-500 enabled:hover:ring-brand-500")}>
-      <span className="flex items-center gap-2.5 text-[13px] font-medium text-slate-600 max-sm:flex-col max-sm:items-start max-sm:gap-2">
-        <span className={cx("grid size-8 shrink-0 place-items-center rounded-lg [&>svg]:size-4", KPI_TONE[tone])} aria-hidden>{icon}</span>{label}
-      </span>
-      <span className={cx("mt-3 text-[28px] leading-none font-semibold tracking-tight tabular-nums", alert ? "text-red-600" : "text-ink")}>{value}</span>
-      <span className="mt-2 text-xs text-slate-500">{note}</span>
-    </button>
-  );
-}
+
+const Dot = ({ c }: { c: string }) => <span className="block size-2.5 rounded-full" style={{ background: c }} />;
 
 function TimelineRow({ p, win, seen, todayPos, tasks, onOpen }: { p: Project; win: Window; seen: { l: number; r: number }; todayPos: number | null; tasks: Task[]; onOpen: () => void }) {
   const store = useStore();
@@ -336,7 +322,7 @@ function TimelineRow({ p, win, seen, todayPos, tasks, onOpen }: { p: Project; wi
         <span className="min-w-0">
           <span title={p.name} className="block text-sm leading-snug font-medium break-words text-ink group-hover:text-brand-700">{p.name}</span>
           <span className="flex items-center gap-1.5 text-xs text-slate-500">
-            <span className={cx("font-semibold", PRIORITY_MARK_COLOR[p.priority ?? "medium"])} title={`${PRIORITY_LABEL[p.priority ?? "medium"]} priority`}>{PRIORITY_MARK[p.priority ?? "medium"]}</span>
+            <span className={cx("inline-flex font-semibold", PRIORITY_MARK_COLOR[p.priority ?? "medium"])} title={`${PRIORITY_LABEL[p.priority ?? "medium"]} priority`}><PriorityBars p={p.priority ?? "medium"} /></span>
             <span className="font-mono text-[11px]">{p.code}</span>·<span>{prog.pct}%</span>
           </span>
         </span>

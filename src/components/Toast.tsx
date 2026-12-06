@@ -17,10 +17,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <Ctx.Provider value={api}>
       {children}
-      <div className="pointer-events-none fixed inset-x-0 bottom-4 z-[80] flex flex-col items-center gap-2 px-4" aria-live="polite">
+      <div className="pointer-events-none fixed inset-x-0 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-[80] lg:bottom-6 flex flex-col items-center gap-2 px-4" aria-live="polite">
         {items.map((t) => (
           <div key={t.id} role="status"
-            className={`pointer-events-auto flex max-w-md items-start gap-2 rounded-lg px-4 py-3 text-sm shadow-pop ring-1 ${
+            className={`anim-toast pointer-events-auto flex max-w-md items-start gap-2.5 rounded-xl px-4 py-3 text-sm shadow-pop ring-1 ${
               t.kind === "success" ? "bg-deep text-on-accent ring-deep" : "bg-red-600 text-on-accent ring-red-700"}`}>
             {t.kind === "success" ? <CheckCircle2 className="mt-0.5 size-4 shrink-0" /> : <AlertCircle className="mt-0.5 size-4 shrink-0" />}
             <span className="flex-1">{t.text}</span>

@@ -369,9 +369,9 @@ function Shell({ children, onClose }: { children: React.ReactNode; onClose: () =
   return (
     <>
       {/* data-keep-panel: a click here mustn't close a task panel underneath */}
-      <div data-keep-panel className="fixed inset-0 z-[55] bg-scrim/30" onClick={onClose} />
+      <div data-keep-panel className="anim-fade fixed inset-0 z-[55] bg-scrim/30" onClick={onClose} />
       <section role="dialog" aria-modal="true" aria-label="Trial details"
-        className="fixed inset-y-0 right-0 z-[56] flex w-full flex-col bg-white shadow-pop ring-1 ring-line md:w-[560px]">
+        className="anim-slide fixed inset-y-0 right-0 z-[56] flex w-full flex-col bg-white shadow-pop ring-1 ring-line md:w-[560px]">
         {children}
       </section>
     </>

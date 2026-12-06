@@ -3,13 +3,13 @@ import { Link } from "react-router-dom";
 import { Plus, Search, FolderKanban, Download } from "lucide-react";
 import { useStore } from "../lib/store";
 import { useAuth } from "../lib/auth";
-import { PRIORITY_LABEL, PRIORITY_MARK, PRIORITY_MARK_COLOR, PROJECT_STATUSES, PROJECT_STATUS_LABEL, byPriority } from "../lib/format";
+import { PRIORITY_LABEL, PRIORITY_MARK_COLOR, PROJECT_STATUSES, PROJECT_STATUS_LABEL, byPriority } from "../lib/format";
 import { progressOf } from "../lib/metrics";
 import { canCreateProject } from "../lib/perms";
 import { ApprovalPill } from "../components/Approval";
 import { exportToExcel } from "../lib/excel";
 import type { ProjectStatus } from "../lib/types";
-import { Button, Card, EmptyState, Input, PageHeader, Select, Spinner } from "../components/ui";
+import { Button, Card, EmptyState, Input, PageHeader, Select, Spinner, PriorityBars } from "../components/ui";
 import { ProjectForm } from "../components/ProjectForm";
 import { ProjectStatusPill } from "./Dashboard";
 
@@ -81,11 +81,11 @@ export default function Projects() {
                 <li key={p.id} className="border-b border-line-soft last:border-0">
                   <Link to={`/projects/${p.id}`} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1.5 px-4 py-3 hover:bg-slate-50 md:grid-cols-[84px_minmax(0,1fr)_120px_130px]">
                     <span className={`hidden text-sm font-medium md:block ${PRIORITY_MARK_COLOR[pr]}`} title={`${PRIORITY_LABEL[pr]} priority`}>
-                      <span className="inline-block w-6 font-semibold">{PRIORITY_MARK[pr]}</span>{PRIORITY_LABEL[pr]}
+                      <PriorityBars p={pr} className="mr-1.5 align-[-1px]" />{PRIORITY_LABEL[pr]}
                     </span>
                     <span className="min-w-0">
                       <span className="flex min-w-0 items-center gap-2">
-                        <span className={`shrink-0 text-xs font-semibold md:hidden ${PRIORITY_MARK_COLOR[pr]}`} title={`${PRIORITY_LABEL[pr]} priority`}>{PRIORITY_MARK[pr]}</span>
+                        <span className={`inline-flex shrink-0 text-xs font-semibold md:hidden ${PRIORITY_MARK_COLOR[pr]}`} title={`${PRIORITY_LABEL[pr]} priority`}><PriorityBars p={pr} /></span>
                         <span className="truncate font-medium text-ink" title={p.name}>{p.name}</span><ApprovalPill project={p} />
                       </span>
                       <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-slate-500">

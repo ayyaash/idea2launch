@@ -7,7 +7,7 @@ import { internPerson, namesList, supervisorIds, useCurrentIntern, useVisibleInt
 import type { Intern } from "../lib/types";
 import { useStore } from "../lib/store";
 import type { TodoItem } from "../lib/todos";
-import { Avatar, Button, Input, PageHeader, Select, Spinner, cx } from "../components/ui";
+import { Avatar, Button, Stat, Input, PageHeader, Select, Spinner, cx } from "../components/ui";
 import { TodoBoardView, TodoEditor, TodoListView, useTodos } from "../components/Todos";
 
 type View = "list" | "board";
@@ -104,11 +104,11 @@ export default function Todos() {
 
       {whoseBar}
       <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Stat icon={<ListTodo />} tint="bg-brand-50 text-brand-600" label="To do" value={counts.todo} />
-        <Stat icon={<CircleDot />} tint="bg-blue-50 text-blue-600" label="In progress" value={counts.doing} />
-        <Stat icon={<AlertTriangle />} tint="bg-red-50 text-red-600" label="Overdue" value={counts.late} danger={counts.late > 0}
+        <Stat icon={<ListTodo />} label="To do" value={counts.todo} />
+        <Stat icon={<CircleDot />} label="In progress" value={counts.doing} />
+        <Stat icon={<AlertTriangle />} label="Overdue" value={counts.late} tone={counts.late > 0 ? "danger" : undefined}
           onClick={() => setOverdueOnly((o) => !o)} active={overdueOnly} />
-        <Stat icon={<CheckCircle2 />} tint="bg-emerald-50 text-emerald-600" label="Done this week" value={counts.doneWeek} />
+        <Stat icon={<CheckCircle2 />} label="Done this week" value={counts.doneWeek} />
       </div>
 
       <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -146,15 +146,3 @@ function WhoseChip({ active, onClick, title, children }: { active: boolean; onCl
   );
 }
 
-function Stat({ icon, tint, label, value, danger, onClick, active }: { icon: React.ReactNode; tint: string; label: string; value: number; danger?: boolean; onClick?: () => void; active?: boolean }) {
-  const C = onClick ? "button" : "div";
-  return (
-    <C onClick={onClick} aria-pressed={onClick ? !!active : undefined}
-      className={cx("flex flex-col rounded-xl bg-white p-4 text-left shadow-card ring-1 ring-line", onClick && "hover:ring-slate-300", active && "ring-2 ring-brand-500")}>
-      <span className="flex items-center gap-2.5 text-[13px] font-medium text-slate-600 max-sm:flex-col max-sm:items-start max-sm:gap-2">
-        <span className={cx("grid size-8 shrink-0 place-items-center rounded-lg [&>svg]:size-4", tint)} aria-hidden>{icon}</span>{label}
-      </span>
-      <span className={cx("mt-3 text-2xl leading-none font-semibold tabular-nums text-ink", danger && "text-red-600")}>{value}</span>
-    </C>
-  );
-}

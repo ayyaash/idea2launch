@@ -6,13 +6,13 @@ import { useStore, taskPlace } from "../lib/store";
 import { useAuth } from "../lib/auth";
 import { supabase, errorText } from "../lib/supabase";
 import { canAddTask } from "../lib/perms";
-import { dueLabel, fmtDate, PRIORITIES, PRIORITY_LABEL, PRIORITY_MARK, PRIORITY_MARK_COLOR, PRIORITY_STYLE } from "../lib/format";
+import { dueLabel, fmtDate, PRIORITIES, PRIORITY_LABEL, PRIORITY_MARK_COLOR, PRIORITY_STYLE } from "../lib/format";
 import {
   taskToTodoStatus, todoToTaskStatus, TODO_STATUSES, TODO_STATUS_DOT, TODO_STATUS_LABEL, useTodoRows,
   type Todo, type TodoItem, type TodoStatus,
 } from "../lib/todos";
 import type { Priority, Task } from "../lib/types";
-import { Button, Field, Input, Modal, Pill, Select, Textarea, cx, useConfirm } from "./ui";
+import { Button, Field, Input, Modal, Pill, Select, Textarea, cx, useConfirm, PriorityBars } from "./ui";
 import { QuickAdd, useOpenTask, useStatusChange } from "./TaskPanel";
 import { useToast } from "./Toast";
 
@@ -157,7 +157,7 @@ function CheckButton({ item, api }: { item: TodoItem; api: TodoApi }) {
     <button type="button" aria-label={done ? "Mark not done" : "Mark done"} title={done ? "Mark not done" : "Mark done"}
       onClick={(e) => { e.stopPropagation(); api.setStatus(item, done ? "todo" : "done"); }}
       className="shrink-0 rounded-full">
-      {done ? <CheckCircle2 className="size-[18px] text-emerald-600" />
+      {done ? <CheckCircle2 className="anim-tick size-[18px] text-emerald-600" />
         : item.status === "doing" ? <CircleDot className="size-[18px] text-blue-500 hover:text-emerald-600" />
           : <Circle className="size-[18px] text-slate-400 hover:text-emerald-600" />}
     </button>
@@ -182,7 +182,7 @@ function TodoRow({ item, api, onOpen }: { item: TodoItem; api: TodoApi; onOpen: 
       <div className="flex shrink-0 items-center gap-2 pt-0.5">
         {item.status === "doing" && <Pill className={cx("ring-transparent max-sm:hidden", item.review ? "bg-violet-100/70 text-violet-700" : "bg-blue-100/70 text-blue-700")}>{item.review ? "Review" : "In progress"}</Pill>}
         <DueText item={item} />
-        {!done && <span className={cx("w-6 text-right text-xs font-semibold tracking-tight", PRIORITY_MARK_COLOR[item.priority])} title={`${PRIORITY_LABEL[item.priority]} priority`}>{PRIORITY_MARK[item.priority]}</span>}
+        {!done && <span className={cx("flex w-6 text-right text-xs font-semibold tracking-tight", PRIORITY_MARK_COLOR[item.priority])} title={`${PRIORITY_LABEL[item.priority]} priority`}><PriorityBars p={item.priority} className="ml-auto" /></span>}
       </div>
     </div>
   );
@@ -264,7 +264,7 @@ export function TodoEditor({ item, api, onClose, defaultProjectId }: {
           </Field>
           <Field label="Priority">
             <Select value={f.priority} onChange={(e) => set({ priority: e.target.value as Priority })}>
-              {PRIORITIES.map((p) => <option key={p} value={p}>{PRIORITY_MARK[p]}  {PRIORITY_LABEL[p]}</option>)}
+              {PRIORITIES.map((p) => <option key={p} value={p}>{PRIORITY_LABEL[p]}</option>)}
             </Select>
           </Field>
           <Field label="Due date" className="col-span-2 sm:col-span-1">
@@ -453,7 +453,7 @@ export function TodoBoardView({ list, api, onOpen }: { list: TodoItem[]; api: To
                     {g.items.map((t) => (
                       <article key={t.todo.id} draggable onDragStart={() => setDragId(t.todo.id)} onDragEnd={() => { setDragId(null); setOver(null); }}
                         onClick={() => onOpen(t)} aria-label={t.title}
-                        className={cx("cursor-pointer rounded-xl bg-white p-3 shadow-card ring-1 ring-line hover:shadow-md hover:ring-slate-300", dragId === t.todo.id && "opacity-50")}>
+                        className={cx("cursor-pointer rounded-xl bg-white p-3 shadow-card ring-1 ring-line hover:shadow-lift hover:ring-slate-300", dragId === t.todo.id && "opacity-50")}>
                         <div className="flex items-start gap-2">
                           <span className="pt-px"><CheckButton item={t} api={api} /></span>
                           <p className={cx("min-w-0 flex-1 text-sm font-medium", t.status === "done" && "text-slate-400 line-through")}>{t.title}</p>
@@ -461,7 +461,7 @@ export function TodoBoardView({ list, api, onOpen }: { list: TodoItem[]; api: To
                         {t.task && <div className="mt-2 flex min-w-0"><TodoLink item={t} /></div>}
                         <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
                           <span className="flex items-center gap-1.5">
-                            <Pill className={PRIORITY_STYLE[t.priority]}><span className="mr-1 font-semibold tracking-tight">{PRIORITY_MARK[t.priority]}</span>{PRIORITY_LABEL[t.priority]}</Pill>
+                            <Pill className={PRIORITY_STYLE[t.priority]}><PriorityBars p={t.priority} />{PRIORITY_LABEL[t.priority]}</Pill>
                             {t.review && <Pill className="bg-violet-100/70 text-violet-700 ring-transparent">Review</Pill>}
                           </span>
                           <span className="flex items-center gap-1.5">
