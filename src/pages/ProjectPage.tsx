@@ -509,7 +509,7 @@ function BoardView({ projectId, tasks, canEdit, canAdd }: { projectId: string; t
 
 /* ------------------------------ Timeline ------------------------------ */
 const ROW_H = 34;
-/** Narrowest timeline bar that still fits the 14px owner avatar plus its padding. */
+/** Narrowest timeline bar that still fits the 14px owner avatar plus its padding; shorter bars show no avatar. */
 const BAR_AVATAR_MIN = 24;
 /** Time frames for the project timeline: how many months fit on screen (the rest scrolls). */
 type Frame = 1 | 3 | 6 | 12;
@@ -764,12 +764,6 @@ function TimelineView({ tasks, range }: { tasks: Task[]; range?: { start: string
                       style={{ left: x1, width: Math.max(x2 - x1, 8) }}>
                       {owner && x2 - x1 >= BAR_AVATAR_MIN && <Avatar person={owner} size={14} />}
                     </button>}
-                    {/* a bar too short to hold the owner's face shows it just after the bar instead of cutting it off */}
-                    {own && owner && x2 - x1 < BAR_AVATAR_MIN && (
-                      <span className={cx("pointer-events-none absolute top-1/2 z-[1] -translate-y-1/2", dim && "opacity-40")} style={{ left: x1 + Math.max(x2 - x1, 8) + 3 }}>
-                        <Avatar person={owner} size={14} />
-                      </span>
-                    )}
                     {hint && (
                       <button onClick={() => scrollToDate(s)} title={`Go to ${fmtDate(t.start_date ?? t.due_date)}`}
                         className="absolute top-1/2 z-[3] flex -translate-y-1/2 items-center gap-0.5 rounded-md bg-white px-1.5 py-0.5 text-[11px] font-medium whitespace-nowrap text-slate-600 shadow-card ring-1 ring-slate-300 hover:text-ink"
