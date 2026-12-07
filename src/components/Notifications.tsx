@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Bell, CheckCheck } from "lucide-react";
+import { Bell, CheckCheck, FlaskConical } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "../lib/supabase";
 import { useStore } from "../lib/store";
@@ -29,11 +29,12 @@ export function NotificationsBell() {
     refreshNotifications();
   }
 
-  async function openOne(id: string, projectId: string | null, taskId: string | null, eventId?: string | null, kind?: string) {
+  async function openOne(id: string, projectId: string | null, taskId: string | null, eventId?: string | null, kind?: string, trialId?: string | null) {
     await supabase.from("notifications").update({ read_at: new Date().toISOString() }).eq("id", id);
     refreshNotifications();
     setOpen(false);
-    if (eventId || kind?.startsWith("event_")) nav(eventId ? `/events?event=${eventId}` : "/events");
+    if (trialId) nav(`/trials?trial=${trialId}`);
+    else if (eventId || kind?.startsWith("event_")) nav(eventId ? `/events?event=${eventId}` : "/events");
     else if (projectId) nav(`/projects/${projectId}${taskId ? `?task=${taskId}` : ""}`);
     else if (taskId) nav(`/my-tasks?task=${taskId}`);
   }
@@ -62,13 +63,16 @@ export function NotificationsBell() {
             {notifications.length === 0 && <p className="px-4 py-8 text-center text-sm text-slate-500">You're all caught up.</p>}
             {notifications.map((n) => {
               const actor = n.actor_id ? profileById.get(n.actor_id) : undefined;
+              const reminder = n.kind.startsWith("trial_");
               return (
-                <button key={n.id} onClick={() => openOne(n.id, n.project_id, n.task_id, n.event_id, n.kind)}
+                <button key={n.id} onClick={() => openOne(n.id, n.project_id, n.task_id, n.event_id, n.kind, n.trial_id)}
                   className={cx("flex w-full items-start gap-3 px-4 py-3 text-left hover:bg-slate-50", !n.read_at && "bg-brand-50/60")}>
-                  <Avatar person={actor} size={28} />
+                  {reminder
+                    ? <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-brand-50 text-brand-600"><FlaskConical className="size-4" /></span>
+                    : <Avatar person={actor} size={28} />}
                   <span className="min-w-0 flex-1">
                     <span className="block text-sm text-slate-800">
-                      <b className="font-semibold">{actor?.full_name ?? "Someone"}</b> {n.title}
+                      {reminder ? <b className="font-semibold">{n.title}</b> : <><b className="font-semibold">{actor?.full_name ?? "Someone"}</b> {n.title}</>}
                     </span>
                     <span className="text-xs text-slate-500">{timeAgo(n.created_at)}</span>
                   </span>

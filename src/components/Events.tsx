@@ -2,7 +2,7 @@ import { DateInput } from "./DatePicker";
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { format } from "date-fns";
-import { CalendarDays, MapPin, Pencil, Trash2, Users, X } from "lucide-react";
+import { CalendarDays, FlaskConical, MapPin, Pencil, Trash2, Users, X } from "lucide-react";
 import { supabase, errorText } from "../lib/supabase";
 import { useStore } from "../lib/store";
 import { useAuth } from "../lib/auth";
@@ -12,7 +12,7 @@ import { eventTime, eventWhen, hhmm, type EventInvite, type RdEvent } from "../l
 import { Avatar, Button, Field, Input, Modal, Textarea, useConfirm } from "./ui";
 import { PeoplePicker, PersonChip } from "./pickers";
 import { useToast } from "./Toast";
-import type { Profile } from "../lib/types";
+import type { Notification, Profile, Trial } from "../lib/types";
 
 /** The organiser, or an Admin, Manager or Network Planner. */
 export function canEditEvent(me: Profile | null, e: RdEvent) {
@@ -182,12 +182,38 @@ export function EventDetail({ event, invites, onClose, onEdit, onChanged }: {
 
 interface PendingInvite extends EventInvite { events: RdEvent | null }
 
-/** In-app popup, bottom right, for each new or changed invitation until it's closed or opened. */
+type ReminderTrial = Pick<Trial, "id" | "trial_no" | "mould" | "purpose" | "planned_date" | "status" | "intern_name">;
+
+/** In-app popups, bottom right: each new or changed invitation until it's closed or opened, and
+ *  each trial reminder (day before and day of a trial you're responsible for) until it's closed or opened. */
 export function EventPopups() {
   const { me } = useAuth();
-  const { notifications, profileById } = useStore();
+  const { notifications, profileById, refreshNotifications } = useStore();
   const nav = useNavigate();
   const [items, setItems] = useState<PendingInvite[]>([]);
+  const [trials, setTrials] = useState<Map<string, ReminderTrial>>(new Map());
+  const [hidden, setHidden] = useState<Set<string>>(new Set());
+
+  // unread trial reminders for today or tomorrow, whose trial is still to run
+  const today = isoDay(new Date());
+  const reminderRows = notifications.filter((n) => n.kind.startsWith("trial_") && n.trial_id && !n.read_at && !hidden.has(n.id)
+    && (n.remind_date ?? "") >= today);
+  const trialIds = [...new Set(reminderRows.map((n) => n.trial_id!))].sort().join(",");
+  useEffect(() => {
+    if (!trialIds) return;
+    supabase.from("trials").select("id,trial_no,mould,purpose,planned_date,status,intern_name").in("id", trialIds.split(","))
+      .then(({ data }) => setTrials(new Map(((data ?? []) as ReminderTrial[]).map((t) => [t.id, t]))));
+  }, [trialIds]);
+  const reminders = reminderRows.filter((n) => {
+    const t = trials.get(n.trial_id!);
+    return t && t.planned_date === n.remind_date && !["done", "cancelled", "postponed"].includes(t.status);
+  });
+
+  async function closeReminder(n: Notification) {
+    setHidden((h) => new Set(h).add(n.id));
+    await supabase.from("notifications").update({ read_at: new Date().toISOString() }).eq("id", n.id);
+    refreshNotifications();
+  }
 
   const load = useCallback(async () => {
     if (!me) return;
@@ -206,11 +232,38 @@ export function EventPopups() {
     await supabase.from("event_invites").update({ seen_at: new Date().toISOString() }).eq("event_id", i.event_id).eq("user_id", me!.id);
   }
 
-  if (!me || items.length === 0) return null;
-  const shown = items.slice(0, 3);
+  if (!me || (items.length === 0 && reminders.length === 0)) return null;
+  const shownReminders = reminders.slice(0, 3);
+  const shown = items.slice(0, Math.max(0, 3 - shownReminders.length));
   return (
     <div aria-live="polite"
       className="no-print pointer-events-none fixed right-3 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-[45] flex w-[min(calc(100vw-1.5rem),340px)] flex-col gap-2 lg:right-6 lg:bottom-6">
+      {shownReminders.map((n) => {
+        const t = trials.get(n.trial_id!)!;
+        const isToday = n.kind === "trial_today";
+        return (
+          <div key={n.id} role="dialog" aria-label={`Trial reminder: ${t.trial_no}`}
+            className="pointer-events-auto rounded-xl bg-white p-3.5 shadow-pop ring-1 ring-line" style={{ animation: "bday-pop 0.3s ease-out" }}>
+            <div className="flex items-start gap-3">
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-brand-50 text-brand-600"><FlaskConical className="size-5" /></span>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs text-slate-500">
+                  <b className="font-semibold text-ink">{isToday ? "Your trial is today" : "Your trial is tomorrow"}</b> · {format(toDate(t.planned_date)!, "EEE d MMM")}
+                </p>
+                <p className="truncate text-sm font-semibold text-ink">{t.trial_no}{t.mould ? ` · ${t.mould}` : ""}</p>
+                {(t.purpose || t.intern_name) && (
+                  <p className="truncate text-xs text-slate-600">{[t.intern_name, t.purpose].filter(Boolean).join(" · ")}</p>
+                )}
+                <div className="mt-2.5 flex gap-2">
+                  <Button size="sm" variant="primary" onClick={() => { closeReminder(n); nav(`/trials?trial=${t.id}`); }}>View trial</Button>
+                  <Button size="sm" variant="ghost" onClick={() => closeReminder(n)}>Got it</Button>
+                </div>
+              </div>
+              <button aria-label="Close" onClick={() => closeReminder(n)} className="-mt-1 -mr-1 rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-ink"><X className="size-4" /></button>
+            </div>
+          </div>
+        );
+      })}
       {shown.map((i) => {
         const e = i.events!;
         const who = e.created_by ? profileById.get(e.created_by) : undefined;
@@ -233,6 +286,11 @@ export function EventPopups() {
           </div>
         );
       })}
+      {reminders.length > shownReminders.length && (
+        <button onClick={() => nav("/trials")} className="pointer-events-auto self-end rounded-full bg-white px-3 py-1 text-xs font-medium text-slate-600 shadow-card ring-1 ring-line hover:text-ink">
+          +{reminders.length - shownReminders.length} more trial reminders
+        </button>
+      )}
       {items.length > shown.length && (
         <button onClick={() => nav("/events")} className="pointer-events-auto self-end rounded-full bg-white px-3 py-1 text-xs font-medium text-slate-600 shadow-card ring-1 ring-line hover:text-ink">
           +{items.length - shown.length} more invitations
