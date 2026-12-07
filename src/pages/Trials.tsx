@@ -9,13 +9,14 @@ import { supabase } from "../lib/supabase";
 import { fmtDate } from "../lib/format";
 import { TRIAL_RESULT_LABEL, TRIAL_RESULT_STYLE, TRIAL_STATUS_LABEL, TRIAL_STATUS_STYLE } from "../lib/trials";
 import type { Trial, TrialLink, TrialNote, TrialStatus } from "../lib/types";
-import { Avatar, Button, FilterBar, MultiSelect, Stat, Card, EmptyState, Input, Modal, PageHeader, Spinner, cx, useWeekendCheck } from "../components/ui";
+import { Avatar, Button, FilterBar, MultiSelect, Stat, Card, EmptyState, Input, Modal, PageHeader, Spinner, Tabs, cx, useWeekendCheck } from "../components/ui";
 import { TrialShares } from "../components/TrialShares";
 import { useToast } from "../components/Toast";
 import { errorText } from "../lib/supabase";
 import { TrialForm, canAddTrial, canEditTrial } from "../components/TrialForm";
 import { TrialDetail } from "../components/TrialDetail";
 import { TrialSheet } from "../components/TrialSheet";
+import { TrialSheetsList } from "../components/TrialSheetsList";
 import { formProgress, formTitle } from "../lib/trialForms";
 import { categoryCode } from "../lib/projectCode";
 
@@ -50,6 +51,13 @@ export default function Trials() {
   // /trials?trial=<id> (from a trial reminder) opens that trial
   const [params, setParams] = useSearchParams();
   const linked = params.get("trial");
+  // /trials?view=sheets: every trial form in one list
+  const view = params.get("view") === "sheets" ? "sheets" : "list";
+  const setView = (v: "list" | "sheets") => setParams((p) => { if (v === "sheets") p.set("view", "sheets"); else p.delete("view"); return p; }, { replace: true });
+  /** A form opened from the sheets list (its trial may be from any month). */
+  const [sheet, setSheet] = useState<Trial | null>(null);
+  const [sheetsKey, setSheetsKey] = useState(0);
+  const reloadSheets = () => setSheetsKey((k) => k + 1);
   useEffect(() => {
     if (!linked) return;
     setOpenId(linked);
@@ -211,6 +219,7 @@ export default function Trials() {
     <div className="mx-auto max-w-[1400px]">
       <PageHeader icon={<FlaskConical />} title="R&D Trials" subtitle="Product trials by month: when they were requested and planned, when they ran, and what came out of them."
         actions={<>
+          {view === "list" && <>
           <div className="flex items-center rounded-lg bg-white ring-1 ring-line shadow-card">
             <button aria-label="Previous month" className="p-2 text-slate-500 hover:text-ink" onClick={() => setMonth(addMonths(month, -1))}><ChevronLeft className="size-4" /></button>
             <div className="w-[9.5rem]"><DateInput mode="month" variant="bare" required aria-label="Month" value={format(month, "yyyy-MM")}
@@ -220,10 +229,18 @@ export default function Trials() {
           </div>
           <Button icon={<Download className="size-4" />} onClick={exportMonth} disabled={!shown.length}
             title={filtering ? "Exports only the trials that match the filters" : "Exports all trials in this month"}>Excel</Button>
+          </>}
           {me?.role === "admin" && <Button icon={<Share2 className="size-4" />} onClick={() => setSharing(true)} title="View-only links for people outside the app">Share</Button>}
           {canAddTrial(me) && <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setAdding(true)}>New trial</Button>}
         </>} />
 
+      <div className="mb-4">
+        <Tabs value={view} onChange={setView} tabs={[{ id: "list", label: "Trials", icon: <FlaskConical /> }, { id: "sheets", label: "Trial sheets", icon: <ClipboardList /> }]} />
+      </div>
+
+      {view === "sheets" ? (
+        <TrialSheetsList reloadKey={sheetsKey} onOpenSheet={setSheet} onOpenTrial={setOpenId} />
+      ) : <>
       <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Stat icon={<FlaskConical />} label="Trials this month" value={counts.total} />
         <Stat icon={<CalendarClock />} label="Planned" value={counts.planned} onClick={() => setStatus(onlyStatus("planned") ? [] : ["planned"])} active={onlyStatus("planned")} />
@@ -296,6 +313,7 @@ export default function Trials() {
           </div>
         )}
       </Card>
+      </>}
 
       {sharing && (
         <Modal open wide onClose={() => setSharing(false)} title="Share trials"
@@ -306,15 +324,16 @@ export default function Trials() {
 
       {adding && (
         <TrialForm trial={null} month={month} moulds={moulds} internNames={(rows ?? []).map((t) => t.intern_name)}
-          onClose={() => setAdding(false)} onSaved={(id) => { setAdding(false); load(); store.refresh(); setOpenId(id); }} />
+          onClose={() => setAdding(false)} onSaved={(id) => { setAdding(false); load(); reloadSheets(); store.refresh(); setOpenId(id); }} />
       )}
       {moving && <MoveTrial t={moving} onClose={() => setMoving(null)} onDone={() => { setMoving(null); load(); store.refresh(); }} />}
       {formId && allTrials.get(formId) && (
         <TrialSheet trial={allTrials.get(formId)!} onClose={() => setFormId(null)} onSaved={() => load()} />
       )}
+      {sheet && <TrialSheet trial={sheet} onClose={() => { setSheet(null); reloadSheets(); }} onSaved={() => { load(); reloadSheets(); }} />}
       {openId && (
         <TrialDetail key={openId} trialId={openId} month={month} moulds={moulds} internNames={(rows ?? []).map((t) => t.intern_name)}
-          onClose={() => setOpenId(null)} onChanged={() => { load(); store.refresh(); }} />
+          onClose={() => setOpenId(null)} onChanged={() => { load(); reloadSheets(); store.refresh(); }} />
       )}
     </div>
   );

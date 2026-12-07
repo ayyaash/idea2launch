@@ -3,7 +3,6 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { format } from "date-fns";
 import { FileText, Paperclip, Trash2, Upload } from "lucide-react";
 import { isImageFile, isPdfFile, type FormFile } from "../lib/trialForms";
-import { cx } from "./ui";
 
 /** Short-lived links for showing private files (photos, attachments). */
 export function useSignedUrls(client: SupabaseClient, paths: string[]) {
@@ -124,6 +123,14 @@ export function usePrintFiles() {
   return { prepare, preparing };
 }
 
+/**
+ * One printed page for an attachment: a fixed-height box, shorter than the printable area of A4 and Letter,
+ * whose picture shrinks to fit. A picture taller than the page used to spill onto a page of its own,
+ * leaving a blank page (only the caption) between attached PDF pages.
+ */
+const PAGE = "print-page break-before-page break-inside-avoid flex h-[240mm] flex-col overflow-hidden";
+const PIC = "mx-auto min-h-0 w-full flex-1 object-contain";
+
 /** Only on paper: each attachment on its own page after the form, saying who uploaded it. */
 export function PrintFiles({ files, urls }: { files: FormFile[]; urls: Record<string, string> }) {
   const pages = useSyncExternalStore(subscribe, () => pdfPages);
@@ -132,25 +139,25 @@ export function PrintFiles({ files, urls }: { files: FormFile[]; urls: Record<st
     <div className="print-files hidden print:block">
       {files.map((f, n) => {
         const head = (
-          <div className="mb-3 border-b border-slate-300 pb-2 text-[12px] text-black">
+          <div className="mb-3 shrink-0 border-b border-slate-300 pb-2 text-[12px] text-black">
             <p className="font-semibold">Attachment {n + 1} of {files.length}: {f.name}</p>
             <p>{uploadedLine(f)}</p>
           </div>
         );
         if (isImageFile(f)) {
           return (
-            <section key={f.id} className="break-before-page">
+            <section key={f.id} className={PAGE}>
               {head}
-              {urls[f.path] && <img src={urls[f.path]} alt={f.name} className="mx-auto max-h-[230mm] max-w-full object-contain" />}
+              {urls[f.path] && <img src={urls[f.path]} alt={f.name} className={PIC} />}
             </section>
           );
         }
         const pdf = isPdfFile(f) ? pages[f.path] : undefined;
         if (pdf?.length) {
           return pdf.map((src, i) => (
-            <section key={`${f.id}-${i}`} className="break-before-page">
-              {i === 0 ? head : <p className="mb-2 text-[11px] text-slate-600">{f.name}, page {i + 1}</p>}
-              <img src={src} alt={`${f.name} page ${i + 1}`} className={cx("mx-auto max-w-full object-contain", i === 0 ? "max-h-[230mm]" : "max-h-[250mm]")} />
+            <section key={`${f.id}-${i}`} className={PAGE}>
+              {i === 0 ? head : <p className="mb-2 shrink-0 text-[11px] text-slate-600">{f.name}, page {i + 1}</p>}
+              <img src={src} alt={`${f.name} page ${i + 1}`} className={PIC} />
             </section>
           ));
         }
