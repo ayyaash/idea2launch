@@ -2,7 +2,7 @@ import {
   createContext, forwardRef, useCallback, useContext, useEffect, useRef, useState,
   type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes,
 } from "react";
-import { X, Loader2, SlidersHorizontal, MoreHorizontal } from "lucide-react";
+import { X, Loader2, SlidersHorizontal, MoreHorizontal, Check, ChevronDown } from "lucide-react";
 import { avatarColor, initials } from "../lib/format";
 import type { Profile } from "../lib/types";
 
@@ -306,4 +306,80 @@ export function useWeekendCheck() {
     const nice = new Date(y, m - 1, d).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
     return confirm({ title: `${what} is a ${name}`, text: `${nice} falls on a weekend. Do you want to use it anyway?`, confirm: "Use this date", cancel: "Pick another day" });
   }, [confirm]);
+}
+
+export interface MultiOption { value: string; label: string; hint?: string }
+/** A filter dropdown where any number of options can be ticked. None ticked = no filter ("All …"). */
+export function MultiSelect({ label, all, options, value, onChange, className, search }: {
+  /** Name of the filter, e.g. "Plant" (screen readers, and the "2 plants" summary). */
+  label: string;
+  /** Text when nothing is ticked, e.g. "All plants". */
+  all: string;
+  options: MultiOption[];
+  value: string[];
+  onChange: (v: string[]) => void;
+  className?: string;
+  /** Show a search box (defaults to on for long lists). */
+  search?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState("");
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const f = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", f); document.addEventListener("keydown", k);
+    return () => { document.removeEventListener("mousedown", f); document.removeEventListener("keydown", k); };
+  }, [open]);
+  useEffect(() => { if (!open) setQ(""); }, [open]);
+  const picked = new Set(value);
+  const names = options.filter((o) => picked.has(o.value)).map((o) => o.label);
+  // a ticked value missing from the options (e.g. a person with no trials this month) still counts
+  const extra = value.length - names.length;
+  const summary = !value.length ? all : value.length === 1 && names.length === 1 ? names[0]
+    : names.length ? `${names[0]} +${value.length - 1}` : `${extra} ${label.toLowerCase()}`;
+  const withSearch = search ?? options.length > 8;
+  const s = q.trim().toLowerCase();
+  const list = s ? options.filter((o) => `${o.label} ${o.hint ?? ""}`.toLowerCase().includes(s)) : options;
+  const flip = (v: string) => onChange(picked.has(v) ? value.filter((x) => x !== v) : [...value, v]);
+  return (
+    <div className={cx("relative", className)} ref={ref}>
+      <button type="button" aria-label={label} aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((o) => !o)}
+        className={cx(fieldBase, "flex w-full items-center gap-1.5 text-left sm:max-w-56", value.length > 0 && "ring-brand-300 text-brand-700")}>
+        <span className="min-w-0 flex-1 truncate">{summary}</span>
+        <ChevronDown className="size-4 shrink-0 text-slate-400" />
+      </button>
+      {open && (
+        <div className="anim-pop absolute left-0 z-50 mt-1.5 w-64 max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-xl bg-white shadow-pop ring-1 ring-line max-sm:w-full">
+          {withSearch && (
+            <div className="border-b border-line-soft p-1.5">
+              <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Find ${label.toLowerCase()}`} aria-label={`Find ${label.toLowerCase()}`}
+                className="w-full rounded-md bg-slate-50 px-2.5 py-1.5 text-sm text-ink outline-none placeholder:text-slate-400 focus:ring-2 focus:ring-brand-500" />
+            </div>
+          )}
+          <div role="listbox" aria-multiselectable aria-label={label} className="max-h-72 overflow-y-auto p-1">
+            {!list.length && <p className="px-2.5 py-2 text-sm text-slate-500">Nothing found</p>}
+            {list.map((o) => (
+              <button key={o.value} type="button" role="option" aria-selected={picked.has(o.value)} onClick={() => flip(o.value)}
+                className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-sm text-ink hover:bg-slate-100 max-sm:py-2.5">
+                <span className={cx("grid size-4 shrink-0 place-items-center rounded ring-1",
+                  picked.has(o.value) ? "bg-cta text-on-accent ring-cta" : "bg-white ring-slate-300")}>
+                  {picked.has(o.value) && <Check className="size-3" strokeWidth={3} />}
+                </span>
+                <span className="min-w-0 flex-1 truncate">{o.label}</span>
+                {o.hint && <span className="shrink-0 text-xs text-slate-400">{o.hint}</span>}
+              </button>
+            ))}
+          </div>
+          {value.length > 0 && (
+            <div className="flex items-center justify-between border-t border-line-soft px-2.5 py-1.5 text-xs">
+              <span className="text-slate-500">{value.length} picked</span>
+              <button type="button" onClick={() => onChange([])} className="rounded px-1.5 py-1 font-semibold text-cta hover:text-cta-hover">Clear</button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
 }

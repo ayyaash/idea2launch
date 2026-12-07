@@ -1,7 +1,7 @@
 import { DateInput } from "../components/DatePicker";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { addMonths, format, parseISO, startOfMonth, endOfMonth } from "date-fns";
-import { ChevronLeft, ChevronRight, ClipboardList, Download, FlaskConical, PenLine, Plus, Search, X, CalendarClock, CheckCircle2, AlertTriangle, Lock, ListTree, ChevronDown, Layers, Check } from "lucide-react";
+import { ChevronLeft, ChevronRight, ClipboardList, Download, FlaskConical, PenLine, Plus, Search, X, CalendarClock, CheckCircle2, AlertTriangle, Lock, ListTree, ChevronDown, Layers, Check, Share2 } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useStore, taskHref } from "../lib/store";
 import { useAuth } from "../lib/auth";
@@ -10,7 +10,8 @@ import { canContribute } from "../lib/perms";
 import { fmtDate } from "../lib/format";
 import { TRIAL_RESULT_LABEL, TRIAL_RESULT_STYLE, TRIAL_STATUS_LABEL, TRIAL_STATUS_STYLE } from "../lib/trials";
 import type { Trial, TrialLink, TrialNote, TrialStatus } from "../lib/types";
-import { Avatar, Button, FilterBar, Stat, Card, EmptyState, Input, Modal, PageHeader, Select, Spinner, cx, useWeekendCheck } from "../components/ui";
+import { Avatar, Button, FilterBar, MultiSelect, Stat, Card, EmptyState, Input, Modal, PageHeader, Spinner, cx, useWeekendCheck } from "../components/ui";
+import { TrialShares } from "../components/TrialShares";
 import { useToast } from "../components/Toast";
 import { errorText } from "../lib/supabase";
 import { TrialForm, canEditTrial } from "../components/TrialForm";
@@ -38,11 +39,13 @@ export default function Trials() {
   const [rows, setRows] = useState<Trial[] | null>(null);
   const [moulds, setMoulds] = useState<string[]>([]);
   const [q, setQ] = useState("");
-  const [project, setProject] = useState("");
-  const [category, setCategory] = useState("");
-  const [plant, setPlant] = useState("");
-  const [person, setPerson] = useState("");
-  const [status, setStatus] = useState<"" | TrialStatus>("");
+  // filters: any number of values each; none ticked = no filter
+  const [project, setProject] = useState<string[]>([]);
+  const [category, setCategory] = useState<string[]>([]);
+  const [plant, setPlant] = useState<string[]>([]);
+  const [person, setPerson] = useState<string[]>([]);
+  const [status, setStatus] = useState<TrialStatus[]>([]);
+  const [sharing, setSharing] = useState(false);
   const [adding, setAdding] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   // /trials?trial=<id> (from a trial reminder) opens that trial
@@ -121,11 +124,11 @@ export default function Trials() {
   useEffect(() => { setRows(null); load(); }, [load]);
 
   const match = useCallback((t: Trial) => {
-    if (project && (project === "none" ? t.project_id : t.project_id !== project)) return false;
-    if (category && t.category_id !== category) return false;
-    if (plant && (plant === "none" ? t.plant_id : t.plant_id !== plant)) return false;
-    if (person && personKey(t) !== person) return false;
-    if (status && t.status !== status) return false;
+    if (project.length && !project.includes(t.project_id ?? "none")) return false;
+    if (category.length && !category.includes(t.category_id ?? "")) return false;
+    if (plant.length && !plant.includes(t.plant_id ?? "none")) return false;
+    if (person.length && !person.includes(personKey(t))) return false;
+    if (status.length && !status.includes(t.status)) return false;
     if (q) {
       const s = q.toLowerCase();
       const p = t.project_id ? store.projectById.get(t.project_id) : undefined;
@@ -139,7 +142,7 @@ export default function Trials() {
     const ids = new Set((rows ?? []).map((t) => t.id));
     return (rows ?? []).filter((t) => !(t.parent_id && ids.has(t.parent_id)) && (match(t) || (kidsOf.get(t.id) ?? []).some(match)));
   }, [rows, kidsOf, match]);
-  const filtering = !!(q || project || category || plant || person || status);
+  const filtering = !!q || [project, category, plant, person, status].some((f) => f.length > 0);
   /** Everyone responsible for a trial on screen (interns on a shared login one by one), for the person filter. */
   const people = useMemo(() => {
     const m = new Map<string, string>();
@@ -149,9 +152,10 @@ export default function Trials() {
       m.set(personKey(t), t.intern_name ? `${t.intern_name} (Intern)` : o?.full_name ?? "Former member");
     }
     // keep the chosen person in the list when moving to a month where they have no trials
-    if (person && person !== "none" && !m.has(person)) {
-      const [id, intern] = person.split("|");
-      m.set(person, intern ? `${intern} (Intern)` : store.profileById.get(id)?.full_name ?? "Former member");
+    for (const k of person) {
+      if (k === "none" || m.has(k)) continue;
+      const [id, intern] = k.split("|");
+      m.set(k, intern ? `${intern} (Intern)` : store.profileById.get(id)?.full_name ?? "Former member");
     }
     return [...m].sort((a, b) => a[1].localeCompare(b[1]));
   }, [rows, kidsOf, person, store.profileById]);
@@ -198,6 +202,7 @@ export default function Trials() {
   const allTrials = new Map([...(rows ?? []), ...[...kidsOf.values()].flat()].map((t) => [t.id, t]));
   if (!store.ready) return <Spinner />;
   const projects = [...store.projects].sort((a, b) => a.code.localeCompare(b.code));
+  const onlyStatus = (s: TrialStatus) => status.length === 1 && status[0] === s;
 
   return (
     <div className="mx-auto max-w-[1400px]">
@@ -212,13 +217,14 @@ export default function Trials() {
           </div>
           <Button icon={<Download className="size-4" />} onClick={exportMonth} disabled={!shown.length}
             title={filtering ? "Exports only the trials that match the filters" : "Exports all trials in this month"}>Excel</Button>
+          {me?.role === "admin" && <Button icon={<Share2 className="size-4" />} onClick={() => setSharing(true)} title="View-only links for people outside the app">Share</Button>}
           {canContribute(me) && <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setAdding(true)}>New trial</Button>}
         </>} />
 
       <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Stat icon={<FlaskConical />} label="Trials this month" value={counts.total} />
-        <Stat icon={<CalendarClock />} label="Planned" value={counts.planned} onClick={() => setStatus(status === "planned" ? "" : "planned")} active={status === "planned"} />
-        <Stat icon={<CheckCircle2 />} label="Done" value={counts.done} onClick={() => setStatus(status === "done" ? "" : "done")} active={status === "done"} />
+        <Stat icon={<CalendarClock />} label="Planned" value={counts.planned} onClick={() => setStatus(onlyStatus("planned") ? [] : ["planned"])} active={onlyStatus("planned")} />
+        <Stat icon={<CheckCircle2 />} label="Done" value={counts.done} onClick={() => setStatus(onlyStatus("done") ? [] : ["done"])} active={onlyStatus("done")} />
         <Stat icon={<AlertTriangle />} label="Late or overdue" value={counts.late + counts.carried} tone={counts.late + counts.carried ? "danger" : undefined} />
       </div>
 
@@ -228,33 +234,20 @@ export default function Trials() {
             <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-slate-400" />
             <Input aria-label="Search trials" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search product, purpose, feedback…" className="pl-8" />
           </div>
-          <FilterBar inline active={[category, plant, person, project, status].filter(Boolean).length}>
-          <Select aria-label="Category" value={category} onChange={(e) => setCategory(e.target.value)} className="w-auto">
-            <option value="">All categories</option>
-            {store.categories.map((c) => <option key={c.id} value={c.id}>{categoryCode(c)} · {c.name}</option>)}
-          </Select>
+          <FilterBar inline active={[category, plant, person, project, status].filter((f) => f.length > 0).length}>
+          <MultiSelect label="Categories" all="All categories" value={category} onChange={setCategory}
+            options={store.categories.map((c) => ({ value: c.id, label: `${categoryCode(c)} · ${c.name}` }))} />
           {store.plants.length > 0 && (
-            <Select aria-label="Plant" value={plant} onChange={(e) => setPlant(e.target.value)} className="w-auto">
-              <option value="">All plants</option>
-              <option value="none">No plant</option>
-              {store.plants.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </Select>
+            <MultiSelect label="Plants" all="All plants" value={plant} onChange={setPlant}
+              options={[...store.plants.map((p) => ({ value: p.id, label: p.name })), { value: "none", label: "No plant" }]} />
           )}
-          <Select aria-label="Person" value={person} onChange={(e) => setPerson(e.target.value)} className="w-auto">
-            <option value="">Everyone</option>
-            {people.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
-            <option value="none">No one responsible</option>
-          </Select>
-          <Select aria-label="Project" value={project} onChange={(e) => setProject(e.target.value)} className="w-auto">
-            <option value="">All projects</option>
-            <option value="none">No project</option>
-            {projects.map((p) => <option key={p.id} value={p.id}>{p.code} · {p.name}</option>)}
-          </Select>
-          <Select aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value as "" | TrialStatus)} className="w-auto">
-            <option value="">Any status</option>
-            {(Object.keys(STATUS_LABEL) as TrialStatus[]).map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
-          </Select>
-          {filtering && <Button size="sm" variant="ghost" icon={<X className="size-4" />} onClick={() => { setQ(""); setProject(""); setCategory(""); setPlant(""); setPerson(""); setStatus(""); }}>Clear</Button>}
+          <MultiSelect label="People" all="Everyone" value={person} onChange={setPerson}
+            options={[...people.map(([k, label]) => ({ value: k, label })), { value: "none", label: "No one responsible" }]} />
+          <MultiSelect label="Projects" all="All projects" value={project} onChange={setProject} search
+            options={[{ value: "none", label: "No project" }, ...projects.map((p) => ({ value: p.id, label: `${p.code} · ${p.name}` }))]} />
+          <MultiSelect label="Statuses" all="Any status" value={status} onChange={(v) => setStatus(v as TrialStatus[])}
+            options={(Object.keys(STATUS_LABEL) as TrialStatus[]).map((s) => ({ value: s, label: STATUS_LABEL[s] }))} />
+          {filtering && <Button size="sm" variant="ghost" icon={<X className="size-4" />} onClick={() => { setQ(""); setProject([]); setCategory([]); setPlant([]); setPerson([]); setStatus([]); }}>Clear</Button>}
           </FilterBar>
         </div>
 
@@ -300,6 +293,13 @@ export default function Trials() {
           </div>
         )}
       </Card>
+
+      {sharing && (
+        <Modal open wide onClose={() => setSharing(false)} title="Share trials"
+          footer={<Button onClick={() => setSharing(false)}>Done</Button>}>
+          <TrialShares />
+        </Modal>
+      )}
 
       {adding && (
         <TrialForm trial={null} month={month} moulds={moulds} internNames={(rows ?? []).map((t) => t.intern_name)}

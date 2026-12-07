@@ -8,11 +8,12 @@ import { useStore } from "../lib/store";
 import { useAuth } from "../lib/auth";
 import { supabase, errorText } from "../lib/supabase";
 import { categoryCode, initials } from "../lib/projectCode";
-import { ROLES, ROLE_HELP, ROLE_LABEL, SWATCHES, fmtDate, randomToken } from "../lib/format";
+import { ROLES, ROLE_HELP, ROLE_LABEL, SWATCHES, fmtDate } from "../lib/format";
 import type { Category, Profile, Role } from "../lib/types";
 import { Avatar, Button, Card, ColorPicker, Field, IconButton, Input, Modal, PageHeader, Select, Spinner, Tabs, cx, useConfirm } from "../components/ui";
 import { useToast } from "../components/Toast";
 import { PlantsAdmin } from "../components/PlantsAdmin";
+import { TrialShares } from "../components/TrialShares";
 import { Factory } from "lucide-react";
 
 type Tab = "people" | "categories" | "plants" | "settings" | "roles";
@@ -513,47 +514,12 @@ function TrialFormHeaders() {
   );
 }
 
-/** One secret link that shows completed trials and their forms to anyone who has it (no login). */
+/** View-only trial links, the same list as Trials > Share. */
 function TrialShareLink() {
-  const store = useStore();
-  const { me } = useAuth();
-  const toast = useToast();
-  const confirm = useConfirm();
-  const [busy, setBusy] = useState(false);
-  const token = store.settings.public_trials?.token ?? "";
-  const link = token ? `${window.location.origin}/shared/${token}` : "";
-  const isAdmin = me?.role === "admin";
-  async function setToken(next: string) {
-    setBusy(true);
-    const { error } = await supabase.from("app_settings").upsert({ key: "public_trials", value: { token: next }, updated_at: new Date().toISOString() });
-    setBusy(false);
-    if (error) return toast.error(errorText(error));
-    store.refresh();
-  }
   return (
     <Card className="mt-5 max-w-2xl p-5">
-      <h3 className="text-sm font-semibold text-ink">Share completed trials</h3>
-      <p className="mt-1 mb-4 text-xs text-slate-500">One secret link that shows every Done trial with its form, signatures and attachments, read only and with no login. Anyone who has the link can open it, so share it with care. Only Admins can change it.</p>
-      {link ? (
-        <>
-          <div className="flex flex-wrap gap-2">
-            <Input readOnly value={link} aria-label="Share link" className="min-w-0 flex-1 font-mono text-xs" onFocus={(e) => e.target.select()} />
-            <Button variant="secondary" icon={<Copy className="size-4" />} onClick={async () => { await navigator.clipboard.writeText(link).catch(() => {}); toast.success("Share link copied"); }}>Copy</Button>
-          </div>
-          {isAdmin && (
-            <div className="mt-3 flex flex-wrap gap-2">
-              <Button variant="secondary" size="sm" icon={<RefreshCw className="size-4" />} loading={busy}
-                onClick={async () => { if (await confirm({ title: "Make a new link?", text: "The current link stops working. Send the new one to the people who should see the trials.", confirm: "Make new link" })) setToken(randomToken()); }}>Make a new link</Button>
-              <Button variant="secondary" size="sm" loading={busy}
-                onClick={async () => { if (await confirm({ title: "Turn off sharing?", text: "The link stops working for everyone.", confirm: "Turn off", danger: true })) setToken(""); }}>Turn off sharing</Button>
-            </div>
-          )}
-        </>
-      ) : isAdmin ? (
-        <Button variant="primary" loading={busy} onClick={() => setToken(randomToken())}>Create share link</Button>
-      ) : (
-        <p className="text-sm text-slate-600">Sharing is off. An Admin can turn it on.</p>
-      )}
+      <h3 className="mb-2 text-sm font-semibold text-ink">Share trials</h3>
+      <TrialShares />
     </Card>
   );
 }
