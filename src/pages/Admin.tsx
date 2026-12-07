@@ -13,7 +13,6 @@ import type { Category, Profile, Role } from "../lib/types";
 import { Avatar, Button, Card, ColorPicker, Field, IconButton, Input, Modal, PageHeader, Select, Spinner, Tabs, cx, useConfirm } from "../components/ui";
 import { useToast } from "../components/Toast";
 import { PlantsAdmin } from "../components/PlantsAdmin";
-import { TrialShares } from "../components/TrialShares";
 import { Factory } from "lucide-react";
 
 type Tab = "people" | "categories" | "plants" | "settings" | "roles";
@@ -471,7 +470,6 @@ function SettingsAdmin() {
       </div>
     </Card>
     <TrialFormHeaders />
-      <TrialShareLink />
     </>
   );
 }
@@ -510,16 +508,6 @@ function TrialFormHeaders() {
         </tbody>
       </table>
       <Button variant="primary" className="mt-4" loading={busy} onClick={save}>Save form headers</Button>
-    </Card>
-  );
-}
-
-/** View-only trial links, the same list as Trials > Share. */
-function TrialShareLink() {
-  return (
-    <Card className="mt-5 max-w-2xl p-5">
-      <h3 className="mb-2 text-sm font-semibold text-ink">Share trials</h3>
-      <TrialShares />
     </Card>
   );
 }
