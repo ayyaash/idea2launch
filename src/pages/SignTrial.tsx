@@ -1,3 +1,4 @@
+import { ThemeToggle } from "../components/ThemeToggle";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { format } from "date-fns";
 import { CheckCircle2, FileText, Image as ImageIcon, Lock, PenLine, Trash2, Upload } from "lucide-react";
@@ -32,6 +33,7 @@ export default function SignTrial({ token }: { token: string }) {
 function Gone() {
   return (
     <div className="grid min-h-dvh place-items-center bg-canvas p-6">
+      <ThemeToggle className="fixed top-3 right-3" />
       <div className="max-w-sm rounded-xl bg-white p-6 text-center ring-1 ring-line">
         <Lock className="mx-auto mb-2 size-6 text-slate-400" />
         <h1 className="text-base font-semibold text-ink">This sign link doesn't work</h1>
@@ -54,7 +56,7 @@ function SignView({ b, token, reload }: { b: SignBundle; token: string; reload: 
     <SheetFrame
       title={`Sign as ${b.me.slot_label}`}
       subtitle={`${b.trial.trial_no} · ${formTitle(b.trial)} · ${b.trial.mould || "Untitled trial"}`}
-      actions={<PrintButton files={b.files} urls={urls} />}>
+      actions={<><PrintButton files={b.files} urls={urls} /><ThemeToggle /></>}>
       <SheetCtx.Provider value={{ headers: b.headers, signoffs: b.signoffs }}>
         <div className="no-print mx-auto mb-4 max-w-4xl rounded-xl bg-white p-4 ring-1 ring-line sm:px-6">
           {b.me.signed_at ? (

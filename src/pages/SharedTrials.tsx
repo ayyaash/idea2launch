@@ -1,3 +1,4 @@
+import { ThemeToggle } from "../components/ThemeToggle";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { format } from "date-fns";
 import { ChevronRight, FlaskConical, Lock, Paperclip, PenLine, Search, X } from "lucide-react";
@@ -59,6 +60,7 @@ export default function SharedTrials({ token }: { token: string }) {
   if (rows === false) {
     return (
       <div className="grid min-h-dvh place-items-center bg-canvas p-6">
+        <ThemeToggle className="fixed top-3 right-3" />
         <div className="max-w-sm rounded-xl bg-white p-6 text-center ring-1 ring-line">
           <Lock className="mx-auto mb-2 size-6 text-slate-400" />
           <h1 className="text-base font-semibold text-ink">This link doesn't work</h1>
@@ -79,6 +81,7 @@ export default function SharedTrials({ token }: { token: string }) {
               Read only. {page.all_plants ? "Every trial, all plants." : page.plants?.length ? `Every trial for ${page.plants.join(", ")}.` : ""} Open a trial to see its form, signatures and attachments.
             </p>
           </div>
+          <ThemeToggle />
         </div>
       </header>
       <main className="mx-auto max-w-5xl px-4 py-5">
@@ -145,7 +148,7 @@ function SharedForm({ token, id, onClose }: { token: string; id: string; onClose
   const d = useMemo(() => (b ? formWithDefaults(b.trial, b.owner_name, b.project, b.plant) : {}), [b]);
   const urls = useSignedUrls(db, b ? [...(d.photos ?? []).map((p) => p.path), ...b.files.map((f) => f.path)] : []);
   const noop = () => {};
-  const close = <IconButton label="Close" onClick={onClose}><X className="size-5" /></IconButton>;
+  const close = <><ThemeToggle /><IconButton label="Close" onClick={onClose}><X className="size-5" /></IconButton></>;
 
   if (b === null) return <SheetFrame title="Trial form" actions={close}><Spinner label="Opening the form" /></SheetFrame>;
   if (b === false) return <SheetFrame title="Trial form" actions={close}><p className="mx-auto max-w-md rounded-xl bg-white p-6 text-center text-sm text-slate-600 ring-1 ring-line">This trial can't be shown.</p></SheetFrame>;
