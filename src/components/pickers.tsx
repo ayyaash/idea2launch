@@ -2,31 +2,115 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { Check, ChevronDown, Plus, Search } from "lucide-react";
 import { internsOnLogin } from "../lib/interns";
 import { useStore } from "../lib/store";
-import { Avatar, Select, cx } from "./ui";
+import { Avatar, cx } from "./ui";
 import type { Profile, Project } from "../lib/types";
 
-/** Owner picker: people on the project first, then everyone else (assigning adds them to the project). */
-export function PersonSelect({ value, onChange, projectId, disabled, placeholder = "Unassigned", id, className, label }: {
+/** Person picker you can type in, with avatars: people on the project first, then everyone else. */
+export function PersonSelect({ value, onChange, projectId, disabled, placeholder = "Unassigned", id, className, label = "Person", inline }: {
   value: string | null; onChange: (id: string | null) => void; projectId?: string; disabled?: boolean;
   placeholder?: string; id?: string; className?: string; label?: string;
+  /** Show as plain text (project header) instead of a bordered field; gets the picked person. */
+  inline?: (p: Profile | undefined) => ReactNode;
 }) {
-  const { profiles, membersOf } = useStore();
-  const active = profiles.filter((p) => p.is_active && p.role !== "viewer");
+  const { profiles, profileById, membersOf } = useStore();
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState("");
+  const [hi, setHi] = useState(0);
+  const [pos, setPos] = useState<CSSProperties>({});
+  const box = useRef<HTMLDivElement>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+
+  // fixed position so a modal's scroll area doesn't cut the list off; follows the field on scroll or when the phone keyboard opens
+  function place() {
+    const b = btn.current;
+    if (!b) return;
+    const r = b.getBoundingClientRect();
+    const width = Math.max(inline ? 0 : r.width, Math.min(288, window.innerWidth - 16));
+    const left = Math.max(8, Math.min(r.left, window.innerWidth - width - 8));
+    setPos(window.innerHeight - r.bottom < 320 && r.top > 320
+      ? { position: "fixed", left, width, bottom: window.innerHeight - r.top + 4 }
+      : { position: "fixed", left, width, top: r.bottom + 4 });
+  }
+  useEffect(() => {
+    if (!open) return;
+    const f = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener("mousedown", f);
+    window.addEventListener("scroll", place, true);
+    window.addEventListener("resize", place);
+    return () => { document.removeEventListener("mousedown", f); window.removeEventListener("scroll", place, true); window.removeEventListener("resize", place); };
+  }, [open]);
+  useEffect(() => { list.current?.querySelector<HTMLElement>(`[data-i="${hi}"]`)?.scrollIntoView({ block: "nearest" }); }, [hi]);
+
+  const current = value ? profileById.get(value) : undefined;
   const members = projectId ? membersOf(projectId) : new Set<string>();
-  const onProject = active.filter((p) => members.has(p.id));
-  const others = active.filter((p) => !members.has(p.id));
+  const s = q.trim().toLowerCase();
+  const people = profiles.filter((p) => p.is_active && p.role !== "viewer" && (!s || (p.full_name + " " + p.username).toLowerCase().includes(s)))
+    .sort((a, b) => Number(members.has(b.id)) - Number(members.has(a.id)) || a.full_name.localeCompare(b.full_name));
+  const options: (Profile | null)[] = [...(s ? [] : [null]), ...people];
+  const pick = (p: Profile | null) => { setOpen(false); setQ(""); if ((p?.id ?? null) !== value) onChange(p?.id ?? null); btn.current?.focus(); };
+  const openList = () => {
+    if (open) { setOpen(false); return; }
+    place(); setQ("");
+    setHi(Math.max(0, options.findIndex((p) => (p?.id ?? null) === value)));
+    setOpen(true);
+  };
+
+  if (disabled && inline) return <>{inline(current)}</>;
+  const firstMember = options.findIndex((p) => p && members.has(p.id));
+  const firstOther = members.size ? options.findIndex((p) => p && !members.has(p.id)) : -1;
   return (
-    <Select id={id} aria-label={label} className={className} value={value ?? ""} disabled={disabled} onChange={(e) => onChange(e.target.value || null)}>
-      <option value="">{placeholder}</option>
-      {projectId && onProject.length > 0 ? (
-        <>
-          <optgroup label="On this project">{onProject.map((p) => <option key={p.id} value={p.id}>{p.full_name}{p.role === "intern" ? " (Intern)" : ""}</option>)}</optgroup>
-          {others.length > 0 && <optgroup label="Everyone else">{others.map((p) => <option key={p.id} value={p.id}>{p.full_name}{p.role === "intern" ? " (Intern)" : ""}</option>)}</optgroup>}
-        </>
-      ) : (
-        active.map((p) => <option key={p.id} value={p.id}>{p.full_name}{p.role === "intern" ? " (Intern)" : ""}</option>)
+    <div className={inline ? "relative -mx-1 max-w-[calc(100%+0.5rem)]" : "relative min-w-0"} ref={box}>
+      <button ref={btn} id={id} type="button" disabled={disabled} aria-label={`${label}: ${current?.full_name ?? placeholder}. Change`}
+        aria-haspopup="listbox" aria-expanded={open} onClick={(e) => { e.stopPropagation(); openList(); }}
+        onKeyDown={(e) => { if (!open && (e.key === "ArrowDown" || e.key === "Enter")) { e.preventDefault(); openList(); } }}
+        className={inline
+          ? "flex max-w-full min-w-0 items-center gap-1.5 rounded-lg px-1 py-0.5 text-left hover:bg-slate-100 hover:ring-1 hover:ring-slate-300 focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none"
+          : cx("flex w-full min-w-0 items-center gap-2 rounded-lg bg-white px-3 py-2 text-left text-sm ring-1 ring-slate-300 hover:ring-slate-400 focus:ring-2 focus:ring-brand-500 focus:outline-none disabled:bg-slate-50 disabled:text-slate-500", className)}>
+        {inline ? <>{inline(current)}<ChevronDown className="size-3.5 shrink-0 text-slate-400" /></> : <>
+          {current ? <Avatar person={current} size={20} /> : null}
+          <span className={cx("min-w-0 flex-1 truncate", current ? "text-ink" : "text-slate-400")}>{current?.full_name ?? placeholder}</span>
+          {current?.role === "intern" && <InternTag />}
+          <ChevronDown className="size-4 shrink-0 text-slate-500" />
+        </>}
+      </button>
+      {open && (
+        <div style={pos} onClick={(e) => e.preventDefault()} className="anim-pop z-[70] rounded-xl bg-white p-2 shadow-pop ring-1 ring-line">
+          <div className="relative mb-1">
+            <Search className="pointer-events-none absolute top-1/2 left-2 size-4 -translate-y-1/2 text-slate-400" />
+            <input autoFocus aria-label="Search people" value={q} placeholder="Search people"
+              onChange={(e) => { setQ(e.target.value); setHi(0); }}
+              onKeyDown={(e) => {
+                if (e.key === "ArrowDown") { e.preventDefault(); setHi((h) => Math.min(h + 1, options.length - 1)); }
+                else if (e.key === "ArrowUp") { e.preventDefault(); setHi((h) => Math.max(h - 1, 0)); }
+                else if (e.key === "Enter") { e.preventDefault(); if (options[hi] !== undefined) pick(options[hi]); }
+                else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setOpen(false); btn.current?.focus(); }
+                else if (e.key === "Tab") setOpen(false);
+              }}
+              className="h-9 w-full rounded-md bg-slate-100 pr-2 pl-8 text-sm text-ink placeholder:text-slate-400 focus:ring-2 focus:ring-brand-500 focus:outline-none" />
+          </div>
+          <div ref={list} className="max-h-64 overflow-y-auto" role="listbox" aria-label="People">
+            {options.length === 0 && <p className="px-2 py-3 text-center text-sm text-slate-500">No one matches “{q.trim()}”.</p>}
+            {options.map((p, i) => {
+              const selected = (p?.id ?? null) === value;
+              return (
+                <div key={p?.id ?? "none"}>
+                  {i === firstMember && firstOther > 0 && <p className="px-2 pt-1 pb-0.5 text-xs font-medium text-slate-400">On this project</p>}
+                  {i === firstOther && firstMember >= 0 && <p className="px-2 pt-2 pb-0.5 text-xs font-medium text-slate-400">Everyone else</p>}
+                  <button data-i={i} type="button" role="option" aria-selected={selected} onMouseEnter={() => setHi(i)} onClick={() => pick(p)}
+                    className={cx("flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm", i === hi && "bg-slate-100")}>
+                    {p ? <Avatar person={p} size={22} /> : <span className="size-[22px] shrink-0" />}
+                    <span className={cx("min-w-0 flex-1 truncate", p ? "text-ink" : "text-slate-500")}>{p ? p.full_name : placeholder}</span>
+                    {p?.role === "intern" && <InternTag />}
+                    {selected && <Check className="size-4 shrink-0 text-brand-600" />}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
       )}
-    </Select>
+    </div>
   );
 }
 

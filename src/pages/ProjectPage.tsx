@@ -23,7 +23,7 @@ import { CopyProjectModal } from "../components/CopyProjectModal";
 import { ImportTasksModal } from "../components/ImportTasksModal";
 import { TaskNumber, TaskRow, TaskTableHeader, TrialSubtaskRow } from "../components/TaskRow";
 import { DueBadge, QuickAdd, useOpenTask, useStatusChange } from "../components/TaskPanel";
-import { PeoplePicker } from "../components/pickers";
+import { PeoplePicker, PersonSelect } from "../components/pickers";
 import type { ReactNode } from "react";
 
 type View = "list" | "board" | "timeline" | "people";
@@ -72,7 +72,6 @@ export default function ProjectPage() {
   const canAdd = canAddTask(me, project, members);
   const canManage = canManageProject(me, project);
   const cat = project.category_id ? store.categoryById.get(project.category_id) : undefined;
-  const lead = project.lead_id ? store.profileById.get(project.lead_id) : undefined;
   const prog = progressOf(project.id, store.tasks);
   const owners = [...new Set(allTasks.map((t) => t.owner_id).filter(Boolean) as string[])].map((o) => store.profileById.get(o)).filter(Boolean);
 
@@ -110,7 +109,9 @@ export default function ProjectPage() {
                 </select>
               </label>
             ) : <StatusText s={project.status} />}
-            <span className="flex items-center gap-1.5"><Avatar person={lead} size={22} />{lead ? `Lead: ${lead.full_name}` : "No lead"}</span>
+            <PersonSelect label="Project lead" value={project.lead_id} projectId={project.id} placeholder="No lead" disabled={!canManage}
+              onChange={async (v) => { if (await store.patchProject(project.id, { lead_id: v })) store.refresh(); }}
+              inline={(p) => <><Avatar person={p} size={22} /><span className="truncate">{p ? `Lead: ${p.full_name}` : "No lead"}</span></>} />
             <span className="flex items-center gap-1.5"><CalendarRange className="size-4 text-slate-400" />{fmtDate(project.start_date) || "?"} – {fmtDate(project.end_date) || "open"}</span>
             <span className="flex items-center gap-2">
               <span className="h-1.5 w-28 overflow-hidden rounded-full bg-slate-200/70"><span className="block h-full rounded-full bg-emerald-500" style={{ width: `${prog.pct}%` }} /></span>

@@ -253,7 +253,7 @@ export function ProjectForm({ open, onClose, project, fromTemplate }: { open: bo
             </Select>
           </Field>
         </div>
-        <Field label="Project lead"><PersonSelect value={d.lead_id} onChange={(v) => set("lead_id", v)} placeholder="No lead yet" /></Field>
+        <Field label="Project lead"><PersonSelect label="Project lead" value={d.lead_id} projectId={project?.id} onChange={(v) => set("lead_id", v)} placeholder="No lead yet" /></Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Start date"><DateInput value={d.start_date ?? ""} onChange={(e) => set("start_date", e.target.value || null)} /></Field>
           <Field label="End date"><DateInput value={d.end_date ?? ""} min={d.start_date ?? undefined} onChange={(e) => set("end_date", e.target.value || null)} /></Field>
