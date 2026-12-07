@@ -10,7 +10,7 @@ import { canContribute } from "../lib/perms";
 import { fmtDate } from "../lib/format";
 import { TRIAL_RESULT_LABEL, TRIAL_RESULT_STYLE, TRIAL_STATUS_LABEL, TRIAL_STATUS_STYLE } from "../lib/trials";
 import type { Trial, TrialLink, TrialNote, TrialStatus } from "../lib/types";
-import { Avatar, Button, FilterBar, Stat, Card, EmptyState, Input, Modal, PageHeader, Select, Spinner, cx } from "../components/ui";
+import { Avatar, Button, FilterBar, Stat, Card, EmptyState, Input, Modal, PageHeader, Select, Spinner, cx, useWeekendCheck } from "../components/ui";
 import { useToast } from "../components/Toast";
 import { errorText } from "../lib/supabase";
 import { TrialForm, canEditTrial } from "../components/TrialForm";
@@ -282,7 +282,7 @@ export default function Trials() {
                     <TrialRow key={x.id} t={x} carried={carried.has(x.id)} notes={notes.get(x.id) ?? []} sign={signs.get(x.id)} child={child}
                       kids={child ? undefined : kids.length} open={open} onToggle={() => toggle(t.id)}
                       parent={!child && x.parent_id ? parents.get(x.parent_id) : undefined}
-                      onOpen={() => setOpenId(x.id)} onForm={() => setFormId(x.id)} onMove={() => setMoving(x)} />
+                      onOpen={() => setOpenId(x.id)} onDated={() => { load(); store.refresh(); }} onForm={() => setFormId(x.id)} onMove={() => setMoving(x)} />
                   );
                   return [row(t), ...(open ? kids.map((x) => row(x, true)) : [])];
                 })}
@@ -309,7 +309,7 @@ export default function Trials() {
 }
 
 
-function TrialRow({ t, carried, notes, sign, child, kids, open, onToggle, parent, onOpen, onForm, onMove }: {
+function TrialRow({ t, carried, notes, sign, child, kids, open, onToggle, parent, onOpen, onDated, onForm, onMove }: {
   t: Trial; carried: boolean; notes: TrialNote[]; sign?: { asked: number; signed: number; failed: number };
   /** A trial listed under its MPT. */
   child?: boolean;
@@ -317,7 +317,7 @@ function TrialRow({ t, carried, notes, sign, child, kids, open, onToggle, parent
   kids?: number; open?: boolean; onToggle?: () => void;
   /** The MPT of a trial whose MPT isn't on screen. */
   parent?: Pick<Trial, "trial_no" | "mould" | "purpose">;
-  onOpen: () => void; onForm: () => void; onMove: () => void;
+  onOpen: () => void; onDated: () => void; onForm: () => void; onMove: () => void;
 }) {
   const { me } = useAuth();
   const store = useStore();
@@ -330,7 +330,9 @@ function TrialRow({ t, carried, notes, sign, child, kids, open, onToggle, parent
   return (
     <tr className={cx("cursor-pointer align-top", carried ? "bg-red-50 hover:bg-red-100/70 [&>td:first-child]:border-l-4 [&>td:first-child]:border-red-500" : child ? "bg-slate-50/70 hover:bg-slate-100/70" : "hover:bg-slate-50")} onClick={onOpen}>
       <td className="whitespace-nowrap px-4 py-2.5 text-slate-700">{fmtDate(t.request_date, "d MMM")}</td>
-      <td className="whitespace-nowrap px-2 py-2.5 font-medium text-ink">{t.planned_date ? fmtDate(t.planned_date, "d MMM") : <span className="font-normal text-slate-400">Not set</span>}
+      <td className="whitespace-nowrap px-2 py-2.5 font-medium text-ink">{canEditTrial(me, t) && t.status !== "done"
+          ? <PlannedDate t={t} onSaved={onDated} />
+          : t.planned_date ? fmtDate(t.planned_date, "d MMM") : <span className="font-normal text-slate-400">Not set</span>}
         {(overdue || carried) && <span className="block text-[11px] font-semibold text-red-600">{carried ? `Not done, from ${fmtDate(t.planned_date!, "MMM")}` : "Not run yet"}</span>}
         {carried && canEditTrial(me, t) && (
           <button type="button" onClick={(e) => { e.stopPropagation(); onMove(); }}
@@ -394,6 +396,33 @@ function FormCell({ t, sign, onOpen }: { t: Trial; sign?: { asked: number; signe
           </span>
         : p && <span className="mt-0.5 text-[11px] text-slate-500">{p.filled ? `${p.filled} of ${p.total} filled in` : "Not filled in yet"}</span>}
     </button>
+  );
+}
+
+/** The planned date, set or changed right in the list with the calendar. */
+function PlannedDate({ t, onSaved }: { t: Trial; onSaved: () => void }) {
+  const toast = useToast();
+  const weekendOk = useWeekendCheck();
+  const [busy, setBusy] = useState(false);
+  async function save(v: string) {
+    if (v && t.request_date && v < t.request_date) { toast.error("The planned date can't be before the request date."); return; }
+    if (!v && t.actual_date) { toast.error("This trial has an actual date, so it needs a planned date."); return; }
+    if (v && !(await weekendOk(v, "The planned date"))) return;
+    setBusy(true);
+    const r = await supabase.from("trials").update({ planned_date: v || null }).eq("id", t.id).select("id");
+    setBusy(false);
+    if (r.error) { toast.error(errorText(r.error)); return; }
+    if (!r.data?.length) { toast.error("You can't change this trial."); return; }
+    toast.success(v ? `${t.trial_no} planned for ${format(parseISO(v), "d MMM")}` : `${t.trial_no}: planned date cleared`);
+    onSaved();
+  }
+  return (
+    <div onClick={(e) => e.stopPropagation()} className="-mx-1.5 w-fit">
+      <DateInput variant="bare" aria-label="Planned date" placeholder="Not set" labelFormat="d MMM" disabled={busy}
+        title={t.planned_date ? "Change the planned date" : "Set the planned date"}
+        min={t.request_date || undefined} value={t.planned_date ?? ""} onChange={(e) => save(e.target.value)}
+        className={cx("rounded-md px-1.5 py-0.5 hover:bg-slate-100", !t.planned_date && "font-normal")} />
+    </div>
   );
 }
 

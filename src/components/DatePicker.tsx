@@ -29,7 +29,7 @@ const quietBase = "rounded-lg bg-white px-2.5 py-1.5 text-sm ring-1 ring-slate-3
  */
 export function DateInput({
   value, onChange, min, max, disabled, required, className, placeholder = "Pick a date", title, variant = "field",
-  "aria-label": ariaLabel, id, mode = "day",
+  "aria-label": ariaLabel, id, mode = "day", labelFormat,
 }: {
   value?: string | null;
   onChange: (e: DateChange) => void;
@@ -41,6 +41,8 @@ export function DateInput({
   variant?: "field" | "bare";
   /** "month": pick a whole month, value is "yyyy-MM" (replaces <input type="month">). */
   mode?: "day" | "month";
+  /** date-fns format for the shown date, e.g. "d MMM" in tight table cells. */
+  labelFormat?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<CSSProperties>({});
@@ -87,7 +89,7 @@ export function DateInput({
   const isBare = variant === "bare";
   const quiet = className?.includes("field-quiet");
   const width = className && /(^|\s)(w-|max-w-)/.test(className) ? "" : "w-full";
-  const label = picked ? format(picked, months ? "MMMM yyyy" : "EEE, d MMM yyyy") : "";
+  const label = picked ? format(picked, labelFormat ?? (months ? "MMMM yyyy" : "EEE, d MMM yyyy")) : "";
 
   return (
     <div ref={box} className={cx("relative min-w-0", isBare ? "" : width, !isBare && className?.match(/(^|\s)(max-w-\S+|w-\S+)/g)?.join(" "))}>
