@@ -548,7 +548,7 @@ function DependencyEditor({ task, waitingOn, blocking, canEdit, template }: { ta
   // A task can't start before its predecessors are due to end.
   const latest = [
     ...waitingOn.filter((t) => t.status !== "done" && t.due_date).map((t) => t.due_date!),
-    ...trialPreds.filter((t) => t.status === "planned" && t.planned_date).map((t) => t.planned_date!),
+    ...trialPreds.filter((t) => (t.status === "planned" || t.status === "in_progress") && t.planned_date).map((t) => t.planned_date!),
   ].sort().pop();
   const start = task.start_date ?? task.due_date;
   const conflict = task.status !== "done" && latest && start && start <= latest;

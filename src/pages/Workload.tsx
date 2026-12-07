@@ -32,8 +32,8 @@ function loadFilters(): Filters {
   try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(STORE_KEY) ?? "{}"), from: "" }; } catch { return DEFAULTS; }
 }
 
-/** Planned and postponed trials are still to do; Done and Cancelled ones aren't work any more. */
-const OPEN_TRIAL = new Set(["planned", "postponed"]);
+/** Planned, in-progress and postponed trials are still to do; Done and Cancelled ones aren't work any more. */
+const OPEN_TRIAL = new Set(["planned", "in_progress", "postponed"]);
 /** A trial takes its planned day (or the day it was requested, until it is planned). A late one counts up to today. */
 function trialWindow(t: Trial, now = today()) {
   const d = parseISO(t.planned_date ?? t.request_date);

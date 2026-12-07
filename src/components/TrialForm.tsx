@@ -103,7 +103,7 @@ export function TrialForm({ trial, addTrial, month, moulds, internNames = [], pr
       if (cat && (!o.category_id || o.category_id === was)) n.category_id = cat;
     }
     // the status follows the actual date
-    if (k === "actual_date") n.status = v ? (o.status === "planned" ? "done" : o.status) : (o.status === "done" ? "planned" : o.status);
+    if (k === "actual_date") n.status = v ? (o.status === "planned" || o.status === "in_progress" ? "done" : o.status) : (o.status === "done" ? "planned" : o.status);
     return n;
   });
 

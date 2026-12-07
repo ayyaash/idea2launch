@@ -1,8 +1,9 @@
 import type { Trial, TrialResult, TrialStatus } from "./types";
 
-export const TRIAL_STATUS_LABEL: Record<TrialStatus, string> = { planned: "Planned", done: "Done", postponed: "Postponed", cancelled: "Cancelled" };
+export const TRIAL_STATUS_LABEL: Record<TrialStatus, string> = { planned: "Planned", in_progress: "In progress", done: "Done", postponed: "Postponed", cancelled: "Cancelled" };
 export const TRIAL_STATUS_STYLE: Record<TrialStatus, string> = {
   planned: "bg-sky-50 text-sky-700 ring-sky-200",
+  in_progress: "bg-violet-50 text-violet-700 ring-violet-200",
   done: "bg-emerald-50 text-emerald-700 ring-emerald-200",
   postponed: "bg-amber-50 text-amber-800 ring-amber-200",
   cancelled: "bg-slate-100 text-slate-600 ring-slate-200",

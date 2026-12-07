@@ -1,7 +1,7 @@
 import { DateInput } from "../components/DatePicker";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { addMonths, format, parseISO, startOfMonth, endOfMonth } from "date-fns";
-import { ChevronLeft, ChevronRight, ClipboardList, Download, FlaskConical, PenLine, Plus, Search, X, CalendarClock, CheckCircle2, AlertTriangle, Lock, ListTree, ChevronDown, Layers } from "lucide-react";
+import { ChevronLeft, ChevronRight, ClipboardList, Download, FlaskConical, PenLine, Plus, Search, X, CalendarClock, CheckCircle2, AlertTriangle, Lock, ListTree, ChevronDown, Layers, Check } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useStore, taskHref } from "../lib/store";
 import { useAuth } from "../lib/auth";
@@ -23,6 +23,7 @@ export type { Trial, TrialStatus } from "../lib/types";
 
 const STATUS_LABEL = TRIAL_STATUS_LABEL;
 const STATUS_STYLE = TRIAL_STATUS_STYLE;
+const STATUS_DOT: Record<TrialStatus, string> = { planned: "bg-sky-500", in_progress: "bg-violet-500", done: "bg-emerald-500", postponed: "bg-amber-500", cancelled: "bg-slate-400" };
 
 const isLate = (t: Trial) => !!t.actual_date && !!t.planned_date && t.actual_date > t.planned_date;
 const isOverdue = (t: Trial) => t.status === "planned" && !!t.planned_date && t.planned_date < format(new Date(), "yyyy-MM-dd");
@@ -66,7 +67,7 @@ export default function Trials() {
       supabase.from("trials").select("*").gte("list_date", from).lte("list_date", to).order("list_date").order("created_at"),
       supabase.from("trials").select("mould").neq("mould", "").limit(1000),
       thisMonth
-        ? supabase.from("trials").select("*").in("status", ["planned", "postponed"]).lt("planned_date", from).order("planned_date").order("created_at")
+        ? supabase.from("trials").select("*").in("status", ["planned", "in_progress", "postponed"]).lt("planned_date", from).order("planned_date").order("created_at")
         : Promise.resolve({ data: [] }),
     ]);
     const older = (old ?? []) as Trial[];
@@ -371,7 +372,9 @@ function TrialRow({ t, carried, notes, sign, child, kids, open, onToggle, parent
       <td className="px-2 py-2.5">{owner ? <span className="flex items-center gap-1.5 whitespace-nowrap text-slate-700" title={t.intern_name ? `${t.intern_name} (${owner.full_name})` : owner.full_name}><Avatar person={owner} size={20} />{t.intern_name || owner.full_name.split(" ")[0]}
         {owner.role === "intern" && <span className="rounded-full bg-sky-500/10 px-1.5 text-[10px] font-semibold text-sky-600 ring-1 ring-sky-500/30">Intern</span>}</span> : <span className="text-slate-300">–</span>}</td>
       <td className="whitespace-nowrap px-2 py-2.5">
-        <span className={cx("inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ring-1", STATUS_STYLE[t.status])}>{STATUS_LABEL[t.status]}</span>
+        {canEditTrial(me, t)
+          ? <StatusMenu t={t} onSaved={onDated} />
+          : <span className={cx("inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ring-1", STATUS_STYLE[t.status])}>{STATUS_LABEL[t.status]}</span>}
         {t.result && <span className={cx("mt-1 flex w-fit rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1", TRIAL_RESULT_STYLE[t.result])}>{TRIAL_RESULT_LABEL[t.result]}</span>}
       </td>
       <td className="px-2 py-2.5" onClick={(e) => e.stopPropagation()}><FormCell t={t} sign={sign} onOpen={onForm} /></td>
@@ -423,6 +426,73 @@ function PlannedDate({ t, onSaved }: { t: Trial; onSaved: () => void }) {
         min={t.request_date || undefined} value={t.planned_date ?? ""} onChange={(e) => save(e.target.value)}
         className={cx("rounded-md px-1.5 py-0.5 hover:bg-slate-100", !t.planned_date && "font-normal")} />
     </div>
+  );
+}
+
+/** The status pill opens a short list to change the status right in the row. */
+function StatusMenu({ t, onSaved }: { t: Trial; onSaved: () => void }) {
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [pos, setPos] = useState<CSSProperties>({});
+  const btn = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const down = (e: MouseEvent) => { if (!btn.current?.contains(e.target as Node) && !menu.current?.contains(e.target as Node)) setOpen(false); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { setOpen(false); btn.current?.focus(); } };
+    const close = () => setOpen(false);
+    document.addEventListener("mousedown", down); document.addEventListener("keydown", key);
+    window.addEventListener("scroll", close, true); window.addEventListener("resize", close);
+    return () => {
+      document.removeEventListener("mousedown", down); document.removeEventListener("keydown", key);
+      window.removeEventListener("scroll", close, true); window.removeEventListener("resize", close);
+    };
+  }, [open]);
+  function toggle() {
+    if (open) { setOpen(false); return; }
+    const r = btn.current!.getBoundingClientRect();
+    const h = 5 * 36 + 8;
+    setPos(window.innerHeight - r.bottom < h + 8 ? { left: r.left, bottom: window.innerHeight - r.top + 4 } : { left: r.left, top: r.bottom + 4 });
+    setOpen(true);
+  }
+  async function pick(s: TrialStatus) {
+    setOpen(false);
+    if (s === t.status) return;
+    const today = format(new Date(), "yyyy-MM-dd");
+    // the actual date goes with Done: set it when done, clear it when the trial is reopened
+    const row: Partial<Trial> = s === "done"
+      ? { status: s, actual_date: t.actual_date ?? today, planned_date: t.planned_date ?? t.actual_date ?? today }
+      : { status: s, actual_date: null };
+    setBusy(true);
+    const r = await supabase.from("trials").update(row).eq("id", t.id).select("id");
+    setBusy(false);
+    if (r.error) { toast.error(errorText(r.error)); return; }
+    if (!r.data?.length) { toast.error("You can't change this trial."); return; }
+    toast.success(`${t.trial_no} is now ${STATUS_LABEL[s].toLowerCase()}`);
+    onSaved();
+  }
+  return (
+    <>
+      <button ref={btn} type="button" disabled={busy} onClick={(e) => { e.stopPropagation(); toggle(); }}
+        aria-haspopup="menu" aria-expanded={open} title="Change the status"
+        className={cx("inline-flex items-center gap-0.5 rounded-full py-0.5 pl-2 pr-1 text-xs font-semibold ring-1 hover:brightness-95 disabled:opacity-60", STATUS_STYLE[t.status])}>
+        {STATUS_LABEL[t.status]}<ChevronDown className="size-3 opacity-70" />
+      </button>
+      {open && (
+        <div ref={menu} role="menu" style={{ position: "fixed", ...pos }} onClick={(e) => e.stopPropagation()}
+          className="anim-pop z-[100] w-40 rounded-xl bg-white p-1 shadow-pop ring-1 ring-line">
+          {(Object.keys(STATUS_LABEL) as TrialStatus[]).map((s) => (
+            <button key={s} type="button" role="menuitem" onClick={() => pick(s)}
+              className={cx("flex h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-sm hover:bg-slate-100", s === t.status ? "font-semibold text-ink" : "text-slate-700")}>
+              <span className={cx("size-2 rounded-full", STATUS_DOT[s])} />
+              <span className="flex-1">{STATUS_LABEL[s]}</span>
+              {s === t.status && <Check className="size-4 text-brand-600" />}
+            </button>
+          ))}
+        </div>
+      )}
+    </>
   );
 }
 

@@ -158,7 +158,7 @@ export interface Settings {
   trial_form_headers: Partial<Record<string, { doc_number?: string; version_number?: string }>>;
 }
 
-export type TrialStatus = "planned" | "done" | "postponed" | "cancelled";
+export type TrialStatus = "planned" | "in_progress" | "done" | "postponed" | "cancelled";
 export interface Trial {
   id: string;
   /** CC-YY-MM-NN (category letters, year and month of the request date, number in that category and month).
