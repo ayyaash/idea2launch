@@ -6,7 +6,7 @@ import { useAuth } from "./auth";
 import { isoDay, setAvatarOrder } from "./format";
 import { useToast } from "../components/Toast";
 import type {
-  Category, Collaborator, Plant, Dependency, Intern, Notification, Profile, Project, ProjectMember, Settings, Task, TaskTrial, Trial,
+  Category, Collaborator, Plant, Dependency, Intern, Notification, Profile, Project, ProjectMember, Settings, Task, TaskTrial, Trial, TrialCollaborator,
 } from "./types";
 
 const DEFAULT_SETTINGS: Settings = { overload_threshold: 25, max_upload_mb: 10, company_name: "Idea2Launch", week_starts_on: 1, trial_form_headers: {} };
@@ -26,6 +26,8 @@ interface Data {
   dependencies: Dependency[];
   /** Trials linked to tasks (as predecessors or subtasks). */
   taskTrials: TaskTrial[];
+  /** People on trials besides the person responsible. */
+  trialCollaborators: TrialCollaborator[];
   notifications: Notification[];
   settings: Settings;
   /** Every intern, finished ones included (they share Intern logins). */
@@ -63,7 +65,7 @@ const StoreContext = createContext<Store | null>(null);
 
 const EMPTY: Data = {
   ready: false, profiles: [], categories: [], plants: [], projects: [], projectCodes: [], members: [], tasks: [], collaborators: [],
-  dependencies: [], taskTrials: [], notifications: [], settings: DEFAULT_SETTINGS, interns: [],
+  dependencies: [], taskTrials: [], trialCollaborators: [], notifications: [], settings: DEFAULT_SETTINGS, interns: [],
 };
 
 export function StoreProvider({ children }: { children: ReactNode }) {
@@ -96,7 +98,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     let finish!: () => void;
     loading.current = new Promise<void>((r) => { finish = r; });
     try {
-      const [profiles, categories, projects, members, tasks, collaborators, dependencies, settingsRows, taskTrials, codes, internRows, internShares, plants] = await Promise.all([
+      const [profiles, categories, projects, members, tasks, collaborators, dependencies, settingsRows, taskTrials, codes, internRows, internShares, plants, trialCollaborators] = await Promise.all([
         fetchAll<Profile>((a, b) => supabase.from("profiles").select("*").order("full_name").range(a, b)),
         fetchAll<Category>((a, b) => supabase.from("categories").select("*").order("sort_order").order("name").range(a, b)),
         fetchAll<Project>((a, b) => supabase.from("projects").select("*").order("start_date", { nullsFirst: false }).range(a, b)),
@@ -116,6 +118,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         fetchAll<{ intern_id: string; user_id: string }>((a, b) => supabase.from("intern_supervisors").select("intern_id,user_id").range(a, b)).catch(() => []),
         // older database without plants: none
         fetchAll<Plant>((a, b) => supabase.from("plants").select("*").order("sort_order").order("name").range(a, b)).catch(() => [] as Plant[]),
+        // older database without trial collaborators: none
+        fetchAll<TrialCollaborator>((a, b) => supabase.from("trial_collaborators").select("trial_id,user_id,intern_name").range(a, b)).catch(() => [] as TrialCollaborator[]),
       ]);
       let interns = internRows;
       const shared = new Map<string, string[]>();
@@ -125,7 +129,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const settings = { ...DEFAULT_SETTINGS } as Record<string, unknown>;
       for (const r of settingsRows) settings[r.key] = r.value;
       setData((d) => ({
-        ...d, ready: true, profiles, categories, plants, projects, projectCodes: codes ?? projects.map((p) => p.code), members, tasks, collaborators, dependencies, taskTrials, interns,
+        ...d, ready: true, profiles, categories, plants, projects, projectCodes: codes ?? projects.map((p) => p.code), members, tasks, collaborators, dependencies, taskTrials, trialCollaborators, interns,
         settings: settings as unknown as Settings,
       }));
     } catch (e) {

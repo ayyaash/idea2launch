@@ -6,7 +6,6 @@ import { Link, useSearchParams } from "react-router-dom";
 import { useStore, taskHref } from "../lib/store";
 import { useAuth } from "../lib/auth";
 import { supabase } from "../lib/supabase";
-import { canContribute } from "../lib/perms";
 import { fmtDate } from "../lib/format";
 import { TRIAL_RESULT_LABEL, TRIAL_RESULT_STYLE, TRIAL_STATUS_LABEL, TRIAL_STATUS_STYLE } from "../lib/trials";
 import type { Trial, TrialLink, TrialNote, TrialStatus } from "../lib/types";
@@ -14,7 +13,7 @@ import { Avatar, Button, FilterBar, MultiSelect, Stat, Card, EmptyState, Input, 
 import { TrialShares } from "../components/TrialShares";
 import { useToast } from "../components/Toast";
 import { errorText } from "../lib/supabase";
-import { TrialForm, canEditTrial } from "../components/TrialForm";
+import { TrialForm, canAddTrial, canEditTrial } from "../components/TrialForm";
 import { TrialDetail } from "../components/TrialDetail";
 import { TrialSheet } from "../components/TrialSheet";
 import { formProgress, formTitle } from "../lib/trialForms";
@@ -127,7 +126,7 @@ export default function Trials() {
     if (project.length && !project.includes(t.project_id ?? "none")) return false;
     if (category.length && !category.includes(t.category_id ?? "")) return false;
     if (plant.length && !plant.includes(t.plant_id ?? "none")) return false;
-    if (person.length && !person.includes(personKey(t))) return false;
+    if (person.length && !person.includes(personKey(t)) && !store.trialCollaborators.some((c) => c.trial_id === t.id && person.includes(personKey({ owner_id: c.user_id, intern_name: c.intern_name })))) return false;
     if (status.length && !status.includes(t.status)) return false;
     if (q) {
       const s = q.toLowerCase();
@@ -136,21 +135,25 @@ export default function Trials() {
       if (![t.trial_no ?? "", pl, t.mould, t.purpose, t.feedback, t.intern_name, p?.code ?? "", p?.name ?? "", ...(notes.get(t.id) ?? []).map((x) => x.body)].some((x) => x.toLowerCase().includes(s))) return false;
     }
     return true;
-  }, [project, category, plant, person, status, q, store.projectById, store.plantById, notes]);
+  }, [project, category, plant, person, status, q, store.projectById, store.plantById, store.trialCollaborators, notes]);
   /** Top-level rows: trials inside an MPT on screen are listed under it. An MPT shows when it or one of its trials matches. */
   const shown = useMemo(() => {
     const ids = new Set((rows ?? []).map((t) => t.id));
     return (rows ?? []).filter((t) => !(t.parent_id && ids.has(t.parent_id)) && (match(t) || (kidsOf.get(t.id) ?? []).some(match)));
   }, [rows, kidsOf, match]);
   const filtering = !!q || [project, category, plant, person, status].some((f) => f.length > 0);
-  /** Everyone responsible for a trial on screen (interns on a shared login one by one), for the person filter. */
+  /** Everyone responsible for or collaborating on a trial on screen (interns on a shared login one by one), for the person filter. */
   const people = useMemo(() => {
     const m = new Map<string, string>();
-    for (const t of [...(rows ?? []), ...[...kidsOf.values()].flat()]) {
-      if (!t.owner_id) continue;
+    const add = (t: Pick<Trial, "owner_id" | "intern_name">) => {
+      if (!t.owner_id) return;
       const o = store.profileById.get(t.owner_id);
       m.set(personKey(t), t.intern_name ? `${t.intern_name} (Intern)` : o?.full_name ?? "Former member");
-    }
+    };
+    const onScreen = [...(rows ?? []), ...[...kidsOf.values()].flat()];
+    const ids = new Set(onScreen.map((t) => t.id));
+    for (const t of onScreen) add(t);
+    for (const c of store.trialCollaborators) if (ids.has(c.trial_id)) add({ owner_id: c.user_id, intern_name: c.intern_name });
     // keep the chosen person in the list when moving to a month where they have no trials
     for (const k of person) {
       if (k === "none" || m.has(k)) continue;
@@ -158,7 +161,7 @@ export default function Trials() {
       m.set(k, intern ? `${intern} (Intern)` : store.profileById.get(id)?.full_name ?? "Former member");
     }
     return [...m].sort((a, b) => a[1].localeCompare(b[1]));
-  }, [rows, kidsOf, person, store.profileById]);
+  }, [rows, kidsOf, person, store.profileById, store.trialCollaborators]);
   const toggle = (id: string) => setExpanded((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
   const counts = useMemo(() => {
@@ -218,7 +221,7 @@ export default function Trials() {
           <Button icon={<Download className="size-4" />} onClick={exportMonth} disabled={!shown.length}
             title={filtering ? "Exports only the trials that match the filters" : "Exports all trials in this month"}>Excel</Button>
           {me?.role === "admin" && <Button icon={<Share2 className="size-4" />} onClick={() => setSharing(true)} title="View-only links for people outside the app">Share</Button>}
-          {canContribute(me) && <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setAdding(true)}>New trial</Button>}
+          {canAddTrial(me) && <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setAdding(true)}>New trial</Button>}
         </>} />
 
       <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -256,7 +259,7 @@ export default function Trials() {
             <EmptyState icon={<FlaskConical className="size-8" />}
               title={rows.length ? "No trials match these filters" : `No trials for ${format(month, "MMMM yyyy")}`}
               text={rows.length ? undefined : "Log a trial when it's requested. Add the planned date when you know it, and the actual date, document and feedback after it runs."}
-              action={!rows.length && canContribute(me) ? <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setAdding(true)}>New trial</Button> : undefined} />
+              action={!rows.length && canAddTrial(me) ? <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setAdding(true)}>New trial</Button> : undefined} />
           </div>
         ) : (
           <div className="overflow-x-auto scroll-thin">
@@ -336,14 +339,15 @@ function TrialRow({ t, carried, notes, sign, child, kids, open, onToggle, parent
   const overdue = isOverdue(t);
   const links = store.taskTrials.filter((l) => l.trial_id === t.id);
   const plantName = t.plant_id ? store.plantById.get(t.plant_id)?.name : "";
+  const nCollabs = store.trialCollaborators.filter((c) => c.trial_id === t.id).length;
   return (
     <tr className={cx("cursor-pointer align-top", carried ? "bg-red-50 hover:bg-red-100/70 [&>td:first-child]:border-l-4 [&>td:first-child]:border-red-500" : child ? "bg-slate-50/70 hover:bg-slate-100/70" : "hover:bg-slate-50")} onClick={onOpen}>
       <td className="whitespace-nowrap px-4 py-2.5 text-slate-700">{fmtDate(t.request_date, "d MMM")}</td>
-      <td className="whitespace-nowrap px-2 py-2.5 font-medium text-ink">{canEditTrial(me, t) && t.status !== "done"
+      <td className="whitespace-nowrap px-2 py-2.5 font-medium text-ink">{canEditTrial(me, t, store.trialCollaborators) && t.status !== "done"
           ? <PlannedDate t={t} onSaved={onDated} />
           : t.planned_date ? fmtDate(t.planned_date, "d MMM") : <span className="font-normal text-slate-400">Not set</span>}
         {(overdue || carried) && <span className="block text-[11px] font-semibold text-red-600">{carried ? `Not done, from ${fmtDate(t.planned_date!, "MMM")}` : "Not run yet"}</span>}
-        {carried && canEditTrial(me, t) && (
+        {carried && canEditTrial(me, t, store.trialCollaborators) && (
           <button type="button" onClick={(e) => { e.stopPropagation(); onMove(); }}
             className="mt-1 flex items-center gap-1 rounded-md bg-white px-1.5 py-0.5 text-[11px] font-semibold text-red-700 ring-1 ring-red-300 hover:bg-red-100">
             <CalendarClock className="size-3" /> Reschedule
@@ -378,9 +382,10 @@ function TrialRow({ t, carried, notes, sign, child, kids, open, onToggle, parent
         })}</td>
       <td className="max-w-44 px-2 py-2.5 text-slate-600">{p ? <span className="line-clamp-2"><span className="font-mono text-xs">{p.code}</span> {p.name}</span> : <span className="text-slate-300">–</span>}</td>
       <td className="px-2 py-2.5">{owner ? <span className="flex items-center gap-1.5 whitespace-nowrap text-slate-700" title={t.intern_name ? `${t.intern_name} (${owner.full_name})` : owner.full_name}><Avatar person={owner} size={20} />{t.intern_name || owner.full_name.split(" ")[0]}
-        {owner.role === "intern" && <span className="rounded-full bg-sky-500/10 px-1.5 text-[10px] font-semibold text-sky-600 ring-1 ring-sky-500/30">Intern</span>}</span> : <span className="text-slate-300">–</span>}</td>
+        {owner.role === "intern" && <span className="rounded-full bg-sky-500/10 px-1.5 text-[10px] font-semibold text-sky-600 ring-1 ring-sky-500/30">Intern</span>}
+        {nCollabs > 0 && <span className="text-xs text-slate-500" title={`${nCollabs} collaborator${nCollabs > 1 ? "s" : ""}`}>+{nCollabs}</span>}</span> : <span className="text-slate-300">–</span>}</td>
       <td className="whitespace-nowrap px-2 py-2.5">
-        {canEditTrial(me, t)
+        {canEditTrial(me, t, store.trialCollaborators)
           ? <StatusMenu t={t} onSaved={onDated} />
           : <span className={cx("inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ring-1", STATUS_STYLE[t.status])}>{STATUS_LABEL[t.status]}</span>}
         {t.result && <span className={cx("mt-1 flex w-fit rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1", TRIAL_RESULT_STYLE[t.result])}>{TRIAL_RESULT_LABEL[t.result]}</span>}

@@ -4043,3 +4043,263 @@ begin
 end $$;
 revoke execute on function public.trial_reminders(date) from public, anon;
 grant execute on function public.trial_reminders(date) to authenticated;
+
+-- ===== 20261207000072_trial_share_links.sql =====
+-- Trial share links (Yash, 2026-12-07): "when share trial share all the trial, also I need more control
+-- like selecting plants when sharing (one or multiple)".
+-- One kind of view-only link replaces the two old ones (the single "completed trials" link and the
+-- one-link-per-plant). Admins make as many links as they need; each link names the plants it shows
+-- (one, several, or all plants). A link shows EVERY trial of those plants, whatever its status, with
+-- its form, signatures and attachments, read only and with no login.
+-- The old links keep working: their secrets move into the new table.
+
+create table if not exists public.trial_shares (
+  id uuid primary key default gen_random_uuid(),
+  token text not null unique check (length(token) >= 20),
+  name text not null default '' check (length(name) <= 80),
+  -- true: every trial, also trials with no plant. false: only the plants in trial_share_plants.
+  all_plants boolean not null default false,
+  created_by uuid references public.profiles (id) on delete set null default auth.uid(),
+  created_at timestamptz not null default now()
+);
+create table if not exists public.trial_share_plants (
+  share_id uuid not null references public.trial_shares (id) on delete cascade,
+  plant_id uuid not null references public.plants (id) on delete cascade,
+  primary key (share_id, plant_id)
+);
+create index if not exists trial_share_plants_plant_idx on public.trial_share_plants (plant_id);
+
+alter table public.trial_shares enable row level security;
+alter table public.trial_share_plants enable row level security;
+drop policy if exists "admins" on public.trial_shares;
+create policy "admins" on public.trial_shares for all to authenticated using (public.is_admin()) with check (public.is_admin());
+drop policy if exists "admins" on public.trial_share_plants;
+create policy "admins" on public.trial_share_plants for all to authenticated using (public.is_admin()) with check (public.is_admin());
+grant select, insert, update, delete on public.trial_shares, public.trial_share_plants to authenticated;
+grant all on public.trial_shares, public.trial_share_plants to service_role;
+
+-- Move the old links over (same secrets, so links already sent keep working).
+do $$
+declare v_token text; r record; v_id uuid;
+begin
+  if to_regclass('public.plant_shares') is not null then
+    for r in select s.plant_id, s.token, s.created_at, pl.name from public.plant_shares s join public.plants pl on pl.id = s.plant_id loop
+      if not exists (select 1 from public.trial_shares where token = r.token) then
+        insert into public.trial_shares (token, name, all_plants, created_by, created_at)
+        values (r.token, r.name, false, null, r.created_at) returning id into v_id;
+        insert into public.trial_share_plants (share_id, plant_id) values (v_id, r.plant_id);
+      end if;
+    end loop;
+  end if;
+  select value->>'token' into v_token from public.app_settings where key = 'public_trials';
+  if length(coalesce(v_token, '')) >= 20 and not exists (select 1 from public.trial_shares where token = v_token) then
+    insert into public.trial_shares (token, name, all_plants, created_by) values (v_token, 'All plants', true, null);
+  end if;
+end $$;
+
+-- The link a secret opens (null when it is wrong or the link was deleted).
+create or replace function public.trial_share_for_token(p_token text)
+returns uuid language sql stable security definer set search_path = public as $$
+  select s.id from public.trial_shares s where length(coalesce(p_token, '')) >= 20 and s.token = p_token
+$$;
+revoke execute on function public.trial_share_for_token(text) from public, anon, authenticated;
+
+-- Does this link show this trial?
+create or replace function public.trial_share_shows(p_share uuid, p_trial uuid)
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (
+    select 1 from public.trial_shares s join public.trials t on t.id = p_trial
+    where s.id = p_share
+      and (s.all_plants or exists (select 1 from public.trial_share_plants sp where sp.share_id = s.id and sp.plant_id = t.plant_id)))
+$$;
+revoke execute on function public.trial_share_shows(uuid, uuid) from public, anon, authenticated;
+
+-- Files of a trial can be opened without login while a department still has to sign it, or when
+-- some share link shows the trial.
+create or replace function public.trial_files_public(p_trial uuid)
+returns boolean language sql stable security definer set search_path = public as $$
+  select p_trial is not null and (
+    exists (select 1 from public.trial_signoffs s where s.trial_id = p_trial and s.signed_at is null)
+    or exists (select 1 from public.trial_shares s where public.trial_share_shows(s.id, p_trial)))
+$$;
+grant execute on function public.trial_files_public(uuid) to anon, authenticated;
+
+-- A link's page: every trial it shows (any status), newest first, read only.
+create or replace function public.shared_trials(p_token text)
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare v_share uuid := public.trial_share_for_token(p_token); v_all boolean;
+begin
+  if v_share is null then return null; end if;
+  select all_plants into v_all from public.trial_shares where id = v_share;
+  return jsonb_build_object(
+    'name', (select name from public.trial_shares where id = v_share),
+    'all_plants', v_all,
+    'plants', case when v_all then '[]'::jsonb else coalesce((select jsonb_agg(pl.name order by pl.sort_order, pl.name)
+        from public.trial_share_plants sp join public.plants pl on pl.id = sp.plant_id where sp.share_id = v_share), '[]'::jsonb) end,
+    'trials', coalesce((select jsonb_agg(jsonb_build_object(
+        'id', t.id, 'trial_no', t.trial_no, 'mould', t.mould, 'purpose', t.purpose, 'request_date', t.request_date,
+        'planned_date', t.planned_date, 'actual_date', t.actual_date, 'status', t.status, 'result', t.result,
+        'is_mpt', t.is_mpt, 'form_type', t.form_type, 'parent_id', t.parent_id,
+        'owner_name', coalesce(nullif(t.intern_name, ''), o.full_name, ''),
+        'plant', coalesce(pl.name, ''),
+        'category', coalesce(c.name, ''),
+        'project', case when p.id is null then null else jsonb_build_object('code', p.code, 'name', p.name) end,
+        'signed', (select count(*) from public.trial_signoffs s where s.trial_id = t.id and s.signed_at is not null),
+        'files', (select count(*) from public.trial_form_files f where f.trial_id = t.id))
+        order by coalesce(t.actual_date, t.planned_date, t.request_date) desc, t.trial_no desc)
+      from public.trials t
+      left join public.profiles o on o.id = t.owner_id
+      left join public.projects p on p.id = t.project_id
+      left join public.plants pl on pl.id = t.plant_id
+      left join public.categories c on c.id = t.category_id
+      where v_all or t.plant_id in (select plant_id from public.trial_share_plants where share_id = v_share)), '[]'::jsonb));
+end $$;
+revoke execute on function public.shared_trials(text) from public;
+grant execute on function public.shared_trials(text) to anon, authenticated;
+
+create or replace function public.shared_trial(p_token text, p_trial uuid)
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare v_share uuid := public.trial_share_for_token(p_token);
+begin
+  if v_share is null or not public.trial_share_shows(v_share, p_trial) then return null; end if;
+  return public.trial_bundle(p_trial);
+end $$;
+revoke execute on function public.shared_trial(text, uuid) from public;
+grant execute on function public.shared_trial(text, uuid) to anon, authenticated;
+
+-- Old per-plant link addresses (/shared/plant/<secret>) open the same page.
+create or replace function public.shared_plant_trials(p_token text)
+returns jsonb language sql stable security definer set search_path = public as $$ select public.shared_trials(p_token) $$;
+create or replace function public.shared_plant_trial(p_token text, p_trial uuid)
+returns jsonb language sql stable security definer set search_path = public as $$ select public.shared_trial(p_token, p_trial) $$;
+revoke execute on function public.shared_plant_trials(text) from public;
+revoke execute on function public.shared_plant_trial(text, uuid) from public;
+grant execute on function public.shared_plant_trials(text) to anon, authenticated;
+grant execute on function public.shared_plant_trial(text, uuid) to anon, authenticated;
+
+-- The old link stores are no longer read; their secrets now live in trial_shares.
+drop function if exists public.plant_for_token(text);
+drop table if exists public.plant_shares;
+delete from public.app_settings where key = 'public_trials';
+
+-- ===== 20261207000080_trial_collaborators.sql =====
+-- Trial collaborators, and interns working on trials (Yash, 2026-12-07).
+-- * A trial can have collaborators besides the person responsible. On a shared Intern login the
+--   collaborator row names which intern (like task collaborators).
+-- * Collaborators can do what the person responsible can: edit the trial, fill in its form,
+--   complete it, add feedback and document links. They also get the trial reminders.
+-- * Interns can add trials, and edit, fill in and complete the trials they are on.
+
+create table if not exists public.trial_collaborators (
+  trial_id uuid not null references public.trials (id) on delete cascade,
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  intern_name text not null default '',
+  added_by uuid default auth.uid() references public.profiles (id) on delete set null,
+  created_at timestamptz not null default now(),
+  primary key (trial_id, user_id, intern_name)
+);
+create index if not exists trial_collaborators_user_idx on public.trial_collaborators (user_id);
+
+create or replace function public.trial_collaborator(p_trial uuid)
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.trial_collaborators c where c.trial_id = p_trial and c.user_id = auth.uid())
+$$;
+
+-- who can change a trial: whoever added it, the person responsible, a collaborator,
+-- or a Network Planner, Manager or Admin
+create or replace function public.can_edit_trial(p_trial uuid)
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (
+    select 1 from public.trials t
+    where t.id = p_trial
+      and (t.created_by = auth.uid() or t.owner_id = auth.uid() or public.can_approve() or public.trial_collaborator(t.id))
+  ) and public.my_role() is not null
+$$;
+
+-- interns add trials too (Viewers still can't)
+drop policy if exists "create" on public.trials;
+create policy "create" on public.trials for insert to authenticated
+  with check ((public.can_contribute() or public.is_intern()) and created_by = auth.uid());
+drop policy if exists "edit" on public.trials;
+create policy "edit" on public.trials for update to authenticated
+  using (created_by = auth.uid() or owner_id = auth.uid() or public.can_approve() or public.trial_collaborator(id))
+  with check (public.can_contribute() or public.is_intern());
+
+-- feedback and document links: members, and anyone on the trial (interns too)
+drop policy if exists "create" on public.trial_notes;
+create policy "create" on public.trial_notes for insert to authenticated
+  with check (author_id = auth.uid() and (public.can_contribute() or public.can_edit_trial(trial_id)));
+drop policy if exists "create" on public.trial_links;
+create policy "create" on public.trial_links for insert to authenticated
+  with check (added_by = auth.uid() and (public.can_contribute() or public.can_edit_trial(trial_id)));
+
+alter table public.trial_collaborators enable row level security;
+drop policy if exists "read" on public.trial_collaborators;
+drop policy if exists "add" on public.trial_collaborators;
+drop policy if exists "remove" on public.trial_collaborators;
+create policy "read" on public.trial_collaborators for select to authenticated using (public.my_role() is not null);
+create policy "add" on public.trial_collaborators for insert to authenticated
+  with check (public.can_edit_trial(trial_id) and (public.can_contribute() or public.is_intern())
+    and exists (select 1 from public.profiles p where p.id = user_id and p.is_active and p.role::text <> 'viewer'));
+create policy "remove" on public.trial_collaborators for delete to authenticated
+  using (public.can_edit_trial(trial_id) and (public.can_contribute() or public.is_intern()));
+grant select, insert, delete on public.trial_collaborators to authenticated;
+grant all on public.trial_collaborators to service_role;
+
+-- a bell notification for the person added
+create or replace function public.notify_trial_collaborator()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare t record;
+begin
+  if new.user_id = auth.uid() then return new; end if;
+  select trial_no, mould, project_id into t from public.trials where id = new.trial_id;
+  insert into public.notifications (user_id, actor_id, kind, title, trial_id, project_id)
+  values (new.user_id, auth.uid(), 'trial_collaborator',
+    'added you to trial ' || coalesce(nullif(t.trial_no, ''), '') || coalesce(' · ' || nullif(t.mould, ''), '')
+      || coalesce(' (for ' || nullif(new.intern_name, '') || ')', ''),
+    new.trial_id, t.project_id);
+  return new;
+end $$;
+revoke execute on function public.notify_trial_collaborator() from public, anon, authenticated;
+drop trigger if exists trial_collaborators_notify on public.trial_collaborators;
+create trigger trial_collaborators_notify after insert on public.trial_collaborators
+  for each row execute function public.notify_trial_collaborator();
+
+-- reminders (day before and day of) go to the collaborators too
+create or replace function public.trial_reminders(p_today date)
+returns integer language plpgsql security definer set search_path = public as $$
+declare
+  d date;
+  n integer;
+begin
+  if auth.uid() is null then return 0; end if;
+  -- the browser's own date (time zones), but never more than a day from the server's
+  d := least(greatest(coalesce(p_today, current_date), current_date - 1), current_date + 1);
+  with mine as (
+    select t.id, t.trial_no, t.mould, t.project_id, t.planned_date, t.intern_name as who
+    from public.trials t
+    where t.owner_id = auth.uid()
+      and t.planned_date in (d, d + 1) and t.status not in ('done', 'cancelled', 'postponed')
+    union all
+    select t.id, t.trial_no, t.mould, t.project_id, t.planned_date, c.intern_name
+    from public.trials t join public.trial_collaborators c on c.trial_id = t.id and c.user_id = auth.uid()
+    where t.planned_date in (d, d + 1) and t.status not in ('done', 'cancelled', 'postponed')
+  ), per_trial as (
+    select id, trial_no, mould, project_id, planned_date, string_agg(distinct nullif(who, ''), ', ') as who
+    from mine group by id, trial_no, mould, project_id, planned_date
+  )
+  insert into public.notifications (user_id, actor_id, kind, title, trial_id, project_id, remind_date)
+  select auth.uid(), null,
+         case when p.planned_date = d then 'trial_today' else 'trial_tomorrow' end,
+         case when p.planned_date = d then 'Trial today: ' else 'Trial tomorrow: ' end
+           || coalesce(nullif(p.trial_no, ''), 'trial')
+           || coalesce(' · ' || nullif(p.mould, ''), '')
+           || coalesce(' (' || p.who || ')', ''),
+         p.id, p.project_id, p.planned_date
+  from per_trial p
+  on conflict (user_id, trial_id, kind, remind_date) where trial_id is not null and remind_date is not null do nothing;
+  get diagnostics n = row_count;
+  return n;
+end $$;
+revoke execute on function public.trial_reminders(date) from public, anon;
+grant execute on function public.trial_reminders(date) to authenticated;

@@ -11,15 +11,17 @@ import {
   FORM_TEMPLATES, MPT_OUTCOMES, PRI_BLOCK_KIND_LABEL, PRI_CHECKLIST, PRI_FORMS, SIGNOFF_COLUMNS, checklistKey, headerKey, isPriForm, priBlocks, orderSignoffs, signoffName, formTitle, headerDefaults, trialFormKind,
   type FormData, type FormFile, type PriBlock, type PriCriterion, type FormPhoto, type FormSection, type FormTemplate, type Signoff, type TrialBundle, type ValueCell,
 } from "../lib/trialForms";
-import type { Profile, Trial } from "../lib/types";
+import type { Profile, Trial, TrialCollaborator } from "../lib/types";
 import { Button, IconButton, cx, useConfirm } from "./ui";
 import { useToast } from "./Toast";
 import { EsignPanel } from "./EsignPanel";
 import { FormFiles, PrintFiles, usePrintFiles, useSignedUrls } from "./FormFiles";
 
-/** Who can fill in a trial's form: whoever added it, the person responsible (an intern too), and Network Planners, Managers and Admins. */
-export function canFillTrialForm(me: Profile | null, t: Trial) {
-  return !!me && me.role !== "viewer" && (t.created_by === me.id || t.owner_id === me.id || canApprove(me));
+/** Who can fill in a trial's form: whoever added it, the person responsible, a collaborator (interns too),
+ *  and Network Planners, Managers and Admins. */
+export function canFillTrialForm(me: Profile | null, t: Trial, collabs: TrialCollaborator[]) {
+  return !!me && me.role !== "viewer" && (t.created_by === me.id || t.owner_id === me.id || canApprove(me)
+    || collabs.some((c) => c.trial_id === t.id && c.user_id === me.id));
 }
 
 /** What the paper shows besides the form values: the header numbers and the signatures. */
@@ -71,7 +73,7 @@ export function TrialSheet({ trial, onClose, onSaved }: { trial: Trial; onClose:
   const toast = useToast();
   const confirm = useConfirm();
   const kind = trialFormKind(trial);
-  const canFill = canFillTrialForm(me, trial);
+  const canFill = canFillTrialForm(me, trial, store.trialCollaborators);
   const owner = trial.owner_id ? store.profileById.get(trial.owner_id) : undefined;
   const project = trial.project_id ? store.projectById.get(trial.project_id) : undefined;
 

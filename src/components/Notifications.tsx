@@ -63,7 +63,7 @@ export function NotificationsBell() {
             {notifications.length === 0 && <p className="px-4 py-8 text-center text-sm text-slate-500">You're all caught up.</p>}
             {notifications.map((n) => {
               const actor = n.actor_id ? profileById.get(n.actor_id) : undefined;
-              const reminder = n.kind.startsWith("trial_");
+              const reminder = n.kind === "trial_today" || n.kind === "trial_tomorrow";
               return (
                 <button key={n.id} onClick={() => openOne(n.id, n.project_id, n.task_id, n.event_id, n.kind, n.trial_id)}
                   className={cx("flex w-full items-start gap-3 px-4 py-3 text-left hover:bg-slate-50", !n.read_at && "bg-brand-50/60")}>

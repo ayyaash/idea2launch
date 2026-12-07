@@ -13,6 +13,7 @@ import { TRIAL_RESULT_LABEL, TRIAL_STATUS_LABEL, TRIAL_STATUS_STYLE, linkLabel, 
 import type { Trial, TrialLink, TrialNote, TrialResult } from "../lib/types";
 import { Avatar, Button, IconButton, Input, Select, Spinner, Textarea, cx, useConfirm } from "./ui";
 import { TrialForm, canEditTrial } from "./TrialForm";
+import { PersonChip } from "./pickers";
 import { TrialSheet, canFillTrialForm } from "./TrialSheet";
 import { formProgress, formTitle, trialFormKind } from "../lib/trialForms";
 import { useToast } from "./Toast";
@@ -81,9 +82,10 @@ export function TrialDetail({ trialId: startId, onClose, onChanged, month, mould
     return <Shell onClose={onClose}><div className="p-8 text-center text-sm text-slate-500">This trial no longer exists.</div></Shell>;
   }
 
-  const editable = canEditTrial(me, trial);
-  // the person responsible can always add feedback and links, interns too
-  const canAdd = canContribute(me) || (!!me && trial.owner_id === me.id);
+  const collabs = store.trialCollaborators.filter((c) => c.trial_id === trial.id);
+  const editable = canEditTrial(me, trial, store.trialCollaborators);
+  // members, and anyone on the trial (interns too), add feedback and links
+  const canAdd = canContribute(me) || editable;
   const canRemove = (by: string | null) => !!me && (by === me.id || canApprove(me));
   const done = trial.status === "done";
   const project = trial.project_id ? store.projectById.get(trial.project_id) : undefined;
@@ -147,7 +149,7 @@ export function TrialDetail({ trialId: startId, onClose, onChanged, month, mould
     <Shell onClose={onClose}>
       <div className="flex h-14 shrink-0 items-center gap-2 border-b border-line-soft px-4">
         <Button size="sm" variant="secondary" disabled={!editable} loading={busy}
-          title={editable ? undefined : "Only the person who added this trial, the person responsible, and Network Planners, Managers and Admins can complete it"}
+          title={editable ? undefined : "Only the person who added this trial, the person responsible, its collaborators, and Network Planners, Managers and Admins can complete it"}
           icon={done ? <CheckCircle2 className="size-4 text-emerald-600" /> : <Circle className="size-4 text-slate-400" />}
           onClick={toggleComplete}>
           {done ? "Completed" : "Mark complete"}
@@ -183,7 +185,7 @@ export function TrialDetail({ trialId: startId, onClose, onChanged, month, mould
 
         {trial.purpose && <p className="mt-3 text-sm whitespace-pre-wrap text-slate-700">{trial.purpose}</p>}
 
-        <FormCard trial={trial} canFill={canFillTrialForm(me, trial)} canEdit={editable} onOpen={() => setSheet(true)} onChoose={() => setEditing(true)} />
+        <FormCard trial={trial} canFill={canFillTrialForm(me, trial, store.trialCollaborators)} canEdit={editable} onOpen={() => setSheet(true)} onChoose={() => setEditing(true)} />
 
         {trial.is_mpt && (
           <Section title={`Trials in this MPT${kids.length ? ` · ${kids.filter((k) => k.status === "done").length} of ${kids.length} done` : ""}`} icon={<Layers className="size-4" />}>
@@ -218,6 +220,12 @@ export function TrialDetail({ trialId: startId, onClose, onChanged, month, mould
             {owner ? <><Avatar person={owner} size={22} /><span className="truncate">{trial.intern_name ? `${trial.intern_name} (${owner.full_name})` : owner.full_name}</span></>
               : <span className="text-slate-400">No one yet</span>}
           </dd>
+          {collabs.length > 0 && <>
+            <dt className="self-start pt-1">Collaborators</dt>
+            <dd className="flex min-w-0 flex-wrap gap-1.5">
+              {collabs.map((c) => <PersonChip key={c.user_id + "|" + c.intern_name} person={store.profileById.get(c.user_id)} internName={c.intern_name} />)}
+            </dd>
+          </>}
           <dt>Plant</dt>
           <dd className="text-slate-800">{trial.plant_id && store.plantById.get(trial.plant_id) ? store.plantById.get(trial.plant_id)!.name : <span className="text-slate-400">Not set</span>}</dd>
           <dt>Requested</dt>

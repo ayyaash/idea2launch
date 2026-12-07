@@ -197,6 +197,12 @@ export interface Trial {
   created_at: string;
 }
 export type TrialResult = "" | "pass" | "fail" | "retrial";
+/** Someone working on a trial besides the person responsible (on an Intern login: which intern). */
+export interface TrialCollaborator {
+  trial_id: string;
+  user_id: string;
+  intern_name: string;
+}
 export type TrialFormType = "injection" | "blow" | "foiling" | "screen" | "general" | PriFormType;
 /** PRI (printing) plant: the Material / Machine / Trial Run Validation Form, one preset per material. */
 export type PriFormType = "pri_ink" | "pri_board" | "pri_reel" | "pri_glue" | "pri_varnish";

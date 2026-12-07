@@ -5,14 +5,14 @@ import { Plus, Trash2, X } from "lucide-react";
 import { useStore } from "../lib/store";
 import { useAuth } from "../lib/auth";
 import { supabase, errorText } from "../lib/supabase";
-import { canApprove, canContribute } from "../lib/perms";
+import { canApprove, canContribute, isIntern } from "../lib/perms";
 import { TRIAL_STATUS_LABEL as STATUS_LABEL } from "../lib/trials";
-import type { Profile, Trial, TrialFormType, TrialStatus } from "../lib/types";
+import type { Profile, Trial, TrialCollaborator, TrialFormType, TrialStatus } from "../lib/types";
 import { FORM_TYPE_LABEL, formTypesForPlant, isPriForm } from "../lib/trialForms";
-import { internsOnLogin } from "../lib/interns";
+import { internsOnLogin, useCurrentIntern } from "../lib/interns";
 import { categoryCode } from "../lib/projectCode";
 import { Button, Field, Input, Modal, Select, Textarea, cx, useConfirm, useWeekendCheck } from "./ui";
-import { PersonSelect, ProjectSearchSelect } from "./pickers";
+import { PeoplePicker, PersonChip, PersonSelect, ProjectSearchSelect } from "./pickers";
 import { useToast } from "./Toast";
 
 /** The form choices for a plant (PRI sheets only for the PRI plant), keeping a form already chosen. */
@@ -26,8 +26,14 @@ function FormOptions({ plantName, current }: { plantName?: string; current?: Tri
   </>;
 }
 
-export function canEditTrial(me: Profile | null, t: Trial) {
-  return !!me && canContribute(me) && (t.created_by === me.id || t.owner_id === me.id || canApprove(me));
+/** Who can add trials: everyone except Viewers (interns too). */
+export const canAddTrial = (me: Profile | null) => canContribute(me) || isIntern(me);
+
+/** Who can change a trial: whoever added it, the person responsible, a collaborator (interns too),
+ *  and Network Planners, Managers and Admins. */
+export function canEditTrial(me: Profile | null, t: Trial, collabs: TrialCollaborator[]) {
+  return !!me && canAddTrial(me) && (t.created_by === me.id || t.owner_id === me.id || canApprove(me)
+    || collabs.some((c) => c.trial_id === t.id && c.user_id === me.id));
 }
 
 /** A trial inside an MPT, as typed in the form (no id yet) or already saved. */
@@ -52,7 +58,8 @@ export function TrialForm({ trial, addTrial, month, moulds, internNames = [], pr
   const { me } = useAuth();
   const toast = useToast();
   const confirm = useConfirm();
-  const editable = trial ? canEditTrial(me, trial) : canContribute(me);
+  const editable = trial ? canEditTrial(me, trial, store.trialCollaborators) : canAddTrial(me);
+  const currentIntern = useCurrentIntern();
   const today = format(new Date(), "yyyy-MM-dd");
   const [d, setD] = useState({
     request_date: trial?.request_date ?? today,
@@ -63,8 +70,9 @@ export function TrialForm({ trial, addTrial, month, moulds, internNames = [], pr
     project_id: trial?.project_id ?? projectId ?? "",
     category_id: trial?.category_id ?? (projectId ? store.projectById.get(projectId)?.category_id ?? "" : ""),
     plant_id: trial?.plant_id ?? "",
-    owner_id: trial?.owner_id ?? (me && canContribute(me) ? me.id : ""),
-    intern_name: trial?.intern_name ?? "",
+    owner_id: trial?.owner_id ?? (me && canAddTrial(me) ? me.id : ""),
+    // an intern adding a trial is responsible for it
+    intern_name: trial?.intern_name ?? (isIntern(me) ? currentIntern?.name ?? "" : ""),
     status: trial?.status ?? ("planned" as TrialStatus),
     is_mpt: trial?.is_mpt ?? false,
     form_type: (trial?.form_type ?? "") as TrialFormType | "",
@@ -78,6 +86,10 @@ export function TrialForm({ trial, addTrial, month, moulds, internNames = [], pr
       .then(({ data }) => setKids((ks) => [...(data ?? []).map((k) => ({ ...k, key: k.id as string, planned_date: (k.planned_date as string | null) ?? "" }) as Kid), ...ks.filter((k) => !k.id)]));
   }, [trial?.id, trial?.is_mpt]);
   const setKid = (key: string, patch: Partial<Kid>) => setKids((ks) => ks.map((k) => (k.key === key ? { ...k, ...patch } : k)));
+  /** Collaborators as saved, and as picked in this form (saved with the trial). */
+  const savedCollabs = trial ? store.trialCollaborators.filter((c) => c.trial_id === trial.id) : [];
+  const [collabs, setCollabs] = useState<{ user_id: string; intern_name: string }[]>(() => savedCollabs.map(({ user_id, intern_name }) => ({ user_id, intern_name })));
+  const collabKey = (c: { user_id: string; intern_name: string }) => `${c.user_id}|${c.intern_name}`;
   const [busy, setBusy] = useState(false);
   const [loadedMoulds, setLoadedMoulds] = useState<string[]>([]);
   useEffect(() => {
@@ -141,6 +153,18 @@ export function TrialForm({ trial, addTrial, month, moulds, internNames = [], pr
       if (r.error) throw r.error;
       if (!r.data?.length) throw new Error("You don't have permission to change this trial.");
       const id = r.data[0].id as string;
+      // collaborators: remove the ones taken off, add the new ones
+      const was = new Set(savedCollabs.map(collabKey)), now = new Set(collabs.map(collabKey));
+      for (const c of savedCollabs.filter((c) => !now.has(collabKey(c)))) {
+        const x = await supabase.from("trial_collaborators").delete().match({ trial_id: id, user_id: c.user_id, intern_name: c.intern_name });
+        if (x.error) throw x.error;
+      }
+      const toAdd = collabs.filter((c) => !was.has(collabKey(c)));
+      if (toAdd.length) {
+        const x = await supabase.from("trial_collaborators").insert(toAdd.map((c) => ({ trial_id: id, ...c })));
+        if (x.error) throw x.error;
+      }
+      if (toAdd.length || savedCollabs.length !== collabs.length) store.refresh();
       // the trials inside an MPT share its project, person responsible and request date
       if (trial?.is_mpt && savedKids.length && (trial.project_id !== row.project_id || trial.category_id !== row.category_id || (trial.plant_id ?? null) !== row.plant_id)) {
         await supabase.from("trials").update({ project_id: row.project_id, category_id: row.category_id, plant_id: row.plant_id }).eq("parent_id", id);
@@ -306,9 +330,25 @@ export function TrialForm({ trial, addTrial, month, moulds, internNames = [], pr
             </Select>
           </Field>}
         </div>
+        <Field label="Collaborators (optional)" hint="They can edit the trial, fill in its form and complete it, and get its reminders too.">
+          <div className="flex min-h-9 flex-wrap items-center gap-1.5">
+            {collabs.map((c) => (
+              <PersonChip key={collabKey(c)} person={store.profileById.get(c.user_id)} internName={c.intern_name}
+                onRemove={editable ? () => setCollabs((cs) => cs.filter((x) => collabKey(x) !== collabKey(c))) : undefined} />
+            ))}
+            {editable && (
+              <PeoplePicker selected={collabs.map((c) => c.user_id)} exclude={d.owner_id ? [d.owner_id] : []} selectedInterns={collabs}
+                onToggle={(uid, on) => setCollabs((cs) => on ? [...cs, { user_id: uid, intern_name: "" }] : cs.filter((x) => x.user_id !== uid))}
+                onToggleIntern={(uid, name, on) => setCollabs((cs) => on
+                  ? [...cs.filter((x) => !(x.user_id === uid && !x.intern_name)), { user_id: uid, intern_name: name }]
+                  : cs.filter((x) => !(x.user_id === uid && x.intern_name === name)))} />
+            )}
+            {!editable && collabs.length === 0 && <span className="text-sm text-slate-400">None</span>}
+          </div>
+        </Field>
         {!trial && <p className="text-xs text-slate-500">Open the trial after adding it to fill in its form. After it runs, mark it complete and add documents and feedback.</p>}
       </fieldset>
-      {!editable && trial && <p className="mt-3 text-xs text-slate-500">Only the person who added this trial, the person responsible, and Network Planners, Managers and Admins can change it.</p>}
+      {!editable && trial && <p className="mt-3 text-xs text-slate-500">Only the person who added this trial, the person responsible, its collaborators, and Network Planners, Managers and Admins can change it.</p>}
       {err && <p className="mt-3 text-sm text-red-600">{err}</p>}
     </Modal>
   );

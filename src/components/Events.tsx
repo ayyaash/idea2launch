@@ -196,7 +196,7 @@ export function EventPopups() {
 
   // unread trial reminders for today or tomorrow, whose trial is still to run
   const today = isoDay(new Date());
-  const reminderRows = notifications.filter((n) => n.kind.startsWith("trial_") && n.trial_id && !n.read_at && !hidden.has(n.id)
+  const reminderRows = notifications.filter((n) => (n.kind === "trial_today" || n.kind === "trial_tomorrow") && n.trial_id && !n.read_at && !hidden.has(n.id)
     && (n.remind_date ?? "") >= today);
   const trialIds = [...new Set(reminderRows.map((n) => n.trial_id!))].sort().join(",");
   useEffect(() => {
