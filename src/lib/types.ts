@@ -143,6 +143,9 @@ export interface Notification {
   project_id: string | null;
   task_id: string | null;
   event_id?: string | null;
+  /** A trial reminder's trial, and the day the reminder is for. */
+  trial_id?: string | null;
+  remind_date?: string | null;
   read_at: string | null;
   created_at: string;
 }

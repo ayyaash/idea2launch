@@ -3,7 +3,7 @@ import { useLocation } from "react-router-dom";
 import { numberTasks } from "./taskNumbers";
 import { supabase, fetchAll, errorText } from "./supabase";
 import { useAuth } from "./auth";
-import { setAvatarOrder } from "./format";
+import { isoDay, setAvatarOrder } from "./format";
 import { useToast } from "../components/Toast";
 import type {
   Category, Collaborator, Plant, Dependency, Intern, Notification, Profile, Project, ProjectMember, Settings, Task, TaskTrial, Trial,
@@ -73,8 +73,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const loading = useRef<Promise<void> | null>(null);
   const again = useRef<Promise<void> | null>(null);
 
+  // trial reminders (day before and day of) are written once a day, when the app first loads that day
+  const remindedOn = useRef("");
   const refreshNotifications = useCallback(async () => {
     if (!me) return;
+    const today = isoDay(new Date());
+    if (remindedOn.current !== `${me.id}:${today}`) {
+      remindedOn.current = `${me.id}:${today}`;
+      // older database without trial_reminders(): no reminders
+      await supabase.rpc("trial_reminders", { p_today: today }).then(() => undefined, () => undefined);
+    }
     const { data: rows } = await supabase.from("notifications").select("*").eq("user_id", me.id)
       .order("created_at", { ascending: false }).limit(60);
     setData((d) => ({ ...d, notifications: rows ?? [] }));

@@ -2,7 +2,7 @@ import { DateInput } from "../components/DatePicker";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { addMonths, format, parseISO, startOfMonth, endOfMonth } from "date-fns";
 import { ChevronLeft, ChevronRight, ClipboardList, Download, FlaskConical, PenLine, Plus, Search, X, CalendarClock, CheckCircle2, AlertTriangle, Lock, ListTree, ChevronDown, Layers } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useStore, taskHref } from "../lib/store";
 import { useAuth } from "../lib/auth";
 import { supabase } from "../lib/supabase";
@@ -44,6 +44,14 @@ export default function Trials() {
   const [status, setStatus] = useState<"" | TrialStatus>("");
   const [adding, setAdding] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
+  // /trials?trial=<id> (from a trial reminder) opens that trial
+  const [params, setParams] = useSearchParams();
+  const linked = params.get("trial");
+  useEffect(() => {
+    if (!linked) return;
+    setOpenId(linked);
+    setParams((p) => { p.delete("trial"); return p; }, { replace: true });
+  }, [linked, setParams]);
   /** Feedback notes and document links of the trials on screen, by trial. */
   const [notes, setNotes] = useState<Map<string, TrialNote[]>>(new Map());
   const [docs, setDocs] = useState<Map<string, TrialLink[]>>(new Map());
