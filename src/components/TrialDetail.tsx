@@ -15,7 +15,7 @@ import { Avatar, Button, IconButton, Input, Select, Spinner, Textarea, cx, useCo
 import { TrialForm, canEditTrial } from "./TrialForm";
 import { PersonChip } from "./pickers";
 import { TrialSheet, canFillTrialForm } from "./TrialSheet";
-import { formProgress, formTitle, trialFormKind } from "../lib/trialForms";
+import { formProgress, formTitle, mayISign, trialFormKind, type Signoff } from "../lib/trialForms";
 import { useToast } from "./Toast";
 
 /**
@@ -44,6 +44,20 @@ export function TrialDetail({ trialId: startId, onClose, onChanged, month, mould
   const [links, setLinks] = useState<TrialLink[]>([]);
   const [editing, setEditing] = useState<false | true | "add">(false);
   const [sheet, setSheet] = useState(false);
+  // R&D parts of the form this person is asked to sign in the app
+  const [toSign, setToSign] = useState<string[]>([]);
+  useEffect(() => {
+    if (sheet) return;
+    let live = true;
+    supabase.from("trial_signoffs").select("id, slot_label, final, in_app, signer_id, signed_at").eq("trial_id", trialId).is("signed_at", null)
+      .then(({ data }) => {
+        if (!live) return;
+        const open = (data ?? []) as Signoff[];
+        const deptsLeft = open.some((s) => !s.final);
+        setToSign(open.filter((s) => mayISign(s, me) && !(s.final && deptsLeft)).map((s) => s.slot_label));
+      });
+    return () => { live = false; };
+  }, [trialId, sheet, me]);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -185,7 +199,7 @@ export function TrialDetail({ trialId: startId, onClose, onChanged, month, mould
 
         {trial.purpose && <p className="mt-3 text-sm whitespace-pre-wrap text-slate-700">{trial.purpose}</p>}
 
-        <FormCard trial={trial} canFill={canFillTrialForm(me, trial, store.trialCollaborators)} canEdit={editable} onOpen={() => setSheet(true)} onChoose={() => setEditing(true)} />
+        <FormCard trial={trial} canFill={canFillTrialForm(me, trial, store.trialCollaborators)} canEdit={editable} toSign={toSign} onOpen={() => setSheet(true)} onChoose={() => setEditing(true)} />
 
         {trial.is_mpt && (
           <Section title={`Trials in this MPT${kids.length ? ` · ${kids.filter((k) => k.status === "done").length} of ${kids.length} done` : ""}`} icon={<Layers className="size-4" />}>
@@ -341,7 +355,7 @@ export function TrialDetail({ trialId: startId, onClose, onChanged, month, mould
 }
 
 /** The trial's digital form: which one, how much is filled in, and a button to open it. */
-function FormCard({ trial, canFill, canEdit, onOpen, onChoose }: { trial: Trial; canFill: boolean; canEdit: boolean; onOpen: () => void; onChoose: () => void }) {
+function FormCard({ trial, canFill, canEdit, toSign, onOpen, onChoose }: { trial: Trial; canFill: boolean; canEdit: boolean; toSign: string[]; onOpen: () => void; onChoose: () => void }) {
   const kind = trialFormKind(trial);
   if (!kind) {
     if (!canEdit) return null;
@@ -365,9 +379,10 @@ function FormCard({ trial, canFill, canEdit, onOpen, onChoose }: { trial: Trial;
             <span className="text-xs text-slate-500">{p.filled ? `${p.filled} of ${p.total} filled in` : "Not started"}</span>
           </div>
         )}
+        {toSign.length > 0 && <p className="mt-1 text-xs font-semibold text-cta">Waiting for your signature as {toSign.join(", ")}</p>}
       </div>
-      <Button size="sm" variant={canFill && p && p.filled < p.total ? "primary" : "secondary"} onClick={onOpen}>
-        {canFill ? (p?.filled ? "Open form" : "Fill in form") : "View form"}
+      <Button size="sm" variant={toSign.length || (canFill && p && p.filled < p.total) ? "primary" : "secondary"} onClick={onOpen}>
+        {toSign.length ? "Open to sign" : canFill ? (p?.filled ? "Open form" : "Fill in form") : "View form"}
       </Button>
     </div>
   );

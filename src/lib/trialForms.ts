@@ -419,8 +419,23 @@ export interface Signoff {
   result: "" | "ok" | "failed";
   remarks: string;
   signature: string;
+  /** Signed by a signed-in person in the app instead of through a link. */
+  in_app?: boolean;
+  /** In the app: who was asked (null = anyone who can sign). */
+  signer_id?: string | null;
+  signed_by?: string | null;
 }
-export const SIGNOFF_COLUMNS = "id, trial_id, slot, slot_label, final, requested_name, created_at, signed_at, signer_name, result, remarks, signature";
+export const SIGNOFF_COLUMNS = "id, trial_id, slot, slot_label, final, requested_name, created_at, signed_at, signer_name, result, remarks, signature, in_app, signer_id, signed_by";
+
+/** R&D's own sign-offs (R&D and R&D Manager) are signed in the app by default; other departments get a link. */
+export const signsInAppByDefault = (slot: string) => slot.split(":")[0] === "rnd" || slot === "rnd_manager";
+
+/** Interns and Viewers never sign trial forms. */
+export const canSignInApp = (me: { role: string } | null | undefined) => !!me && me.role !== "intern" && me.role !== "viewer";
+
+/** Whether this person can sign this in-app sign-off now (ignoring the departments-first rule). */
+export const mayISign = (s: Signoff, me: { id: string; role: string } | null | undefined) =>
+  !!s.in_app && !s.signed_at && canSignInApp(me) && (!s.signer_id || s.signer_id === me!.id);
 
 /** A document or picture attached to a form (from a department's remarks, or added in the app). */
 export interface FormFile {
