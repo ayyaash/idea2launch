@@ -30,6 +30,15 @@ const isLate = (t: Trial) => !!t.actual_date && !!t.planned_date && t.actual_dat
 const isOverdue = (t: Trial) => t.status === "planned" && !!t.planned_date && t.planned_date < format(new Date(), "yyyy-MM-dd");
 /** The person filter's key for a trial: its responsible person, or the intern on a shared Intern login. */
 const personKey = (t: Pick<Trial, "owner_id" | "intern_name">) => (t.owner_id ? (t.intern_name ? `${t.owner_id}|${t.intern_name}` : t.owner_id) : "none");
+/** List order: open trials past their planned date first (oldest first), then open trials by planned date (nearest first),
+ *  then open trials with no planned date, then done/cancelled trials by planned date. Ties keep the order they came in. */
+const OPEN: TrialStatus[] = ["planned", "in_progress", "postponed"];
+function byPlannedDate(list: Trial[]): Trial[] {
+  const today = format(new Date(), "yyyy-MM-dd");
+  const rank = (t: Trial) => !OPEN.includes(t.status) ? 3 : !t.planned_date ? 2 : t.planned_date < today ? 0 : 1;
+  return list.map((t, i) => [t, i] as const).sort(([a, i], [b, j]) =>
+    rank(a) - rank(b) || (a.planned_date ?? "9999").localeCompare(b.planned_date ?? "9999") || i - j).map(([t]) => t);
+}
 const lateDays = (t: Trial) => Math.round((parseISO(t.actual_date!).getTime() - parseISO(t.planned_date!).getTime()) / 86400000);
 
 export default function Trials() {
@@ -100,6 +109,7 @@ export default function Trials() {
     ]);
     const km = new Map<string, Trial[]>();
     for (const x of (k ?? []) as Trial[]) km.set(x.parent_id!, [...(km.get(x.parent_id!) ?? []), x]);
+    for (const [id, ks] of km) km.set(id, byPlannedDate(ks));
     setKidsOf(km);
     // an MPT with a trial left over from an earlier month opens, so the red row is seen
     const late = new Set(older.map((t) => t.id));
@@ -125,7 +135,7 @@ export default function Trials() {
     };
     setNotes(group((n ?? []) as TrialNote[]));
     setDocs(group((l ?? []) as TrialLink[]));
-    setRows(list);
+    setRows(byPlannedDate(list));
     setMoulds([...new Set((m ?? []).map((r) => r.mould as string))].sort((a, b) => a.localeCompare(b)));
   }, [month]);
   useEffect(() => { setRows(null); load(); }, [load]);
