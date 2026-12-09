@@ -13,6 +13,7 @@ import { TRIAL_RESULT_LABEL, TRIAL_STATUS_LABEL, TRIAL_STATUS_STYLE, linkLabel, 
 import type { Trial, TrialLink, TrialNote, TrialResult } from "../lib/types";
 import { Avatar, Button, IconButton, Input, Select, Spinner, Textarea, cx, useConfirm } from "./ui";
 import { TrialForm, canEditTrial } from "./TrialForm";
+import { TrialStatusMenu } from "./TrialStatusMenu";
 import { PersonChip } from "./pickers";
 import { TrialSheet, canFillTrialForm } from "./TrialSheet";
 import { formProgress, formTitle, mayISign, trialFormKind, type Signoff } from "../lib/trialForms";
@@ -192,7 +193,9 @@ export function TrialDetail({ trialId: startId, onClose, onChanged, month, mould
         </div>
         <h2 className={cx("text-xl leading-snug font-semibold tracking-tight text-ink", done && "text-slate-500")}>{trialName(trial)}</h2>
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
-          <span className={cx("inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ring-1", TRIAL_STATUS_STYLE[trial.status])}>{TRIAL_STATUS_LABEL[trial.status]}</span>
+          {editable
+            ? <TrialStatusMenu t={trial} onSaved={changed} />
+            : <span className={cx("inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ring-1", TRIAL_STATUS_STYLE[trial.status])}>{TRIAL_STATUS_LABEL[trial.status]}</span>}
           {overdue && <span className="rounded-full bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700 ring-1 ring-red-200">Not run yet</span>}
           {late && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-800 ring-1 ring-amber-200">Ran late</span>}
         </div>
