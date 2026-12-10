@@ -175,7 +175,7 @@ export default function ProjectPage() {
 
       <ProjectForm open={editOpen} onClose={() => setEditOpen(false)} project={project} />
       <CopyProjectModal open={copyOpen} onClose={() => setCopyOpen(false)} project={project} />
-      <MoveCategoryModal open={moveOpen} onClose={() => setMoveOpen(false)} project={project} />
+      <MoveCategoryModal open={moveOpen} onClose={() => setMoveOpen(false)} projects={[project]} />
       <ImportTasksModal open={importOpen} onClose={() => setImportOpen(false)} project={project} />
     </div>
   );
