@@ -87,6 +87,9 @@ export function ProjectForm({ open, onClose, project, fromTemplate }: { open: bo
   // Editing: if the category or start year changed, offer the matching code (the old one is kept unless chosen).
   const moved = project && (d.category_id !== project.category_id || (d.start_date ?? "").slice(0, 4) !== (project.start_date ?? "").slice(0, 4));
   const newCode = moved ? codeFor(d) : "";
+  // Moving an existing project to another category is for Admin, Manager or Network Planner
+  // (a project still waiting for approval can be fixed by whoever made it).
+  const catLocked = !!project && !project.is_template && project.approval !== "pending" && !canApprove(me);
 
   function applyTemplate(id: string, base: Draft, recode = autoCode) {
     setTemplateId(id);
@@ -235,8 +238,8 @@ export function ProjectForm({ open, onClose, project, fromTemplate }: { open: bo
         <Field label="Project name"><Input autoFocus value={d.name} onChange={(e) => set("name", e.target.value)} placeholder="e.g. Smart irrigation sensor" /></Field>
       </div>
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
-        <Field label="Category" hint={store.categories.length ? undefined : "Admins can add categories in the Admin panel."}>
-          <Select value={d.category_id ?? ""} onChange={(e) => set("category_id", e.target.value || null)}>
+        <Field label="Category" hint={catLocked ? "Only an Admin, Manager or Network Planner can move a project to another category." : store.categories.length ? undefined : "Admins can add categories in the Admin panel."}>
+          <Select value={d.category_id ?? ""} disabled={catLocked} onChange={(e) => set("category_id", e.target.value || null)}>
             <option value="">No category</option>
             {store.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </Select>

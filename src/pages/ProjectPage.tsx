@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { addDays, differenceInCalendarDays, eachMonthOfInterval, eachWeekOfInterval, format, max as maxDate, min as minDate, startOfDay } from "date-fns";
-import { List, KanbanSquare, GanttChart, Users, Pencil, Trash2, Download, ArrowLeft, CalendarRange, X, Lock, ChevronLeft, ChevronRight, Copy as CopyIcon, GripVertical, Upload, Plus, ChevronDown, FileStack, Rocket, ListTree } from "lucide-react";
+import { List, KanbanSquare, GanttChart, Users, Pencil, Trash2, Download, ArrowLeft, CalendarRange, X, Lock, ChevronLeft, ChevronRight, Copy as CopyIcon, GripVertical, Upload, Plus, ChevronDown, FileStack, Rocket, ListTree, FolderInput } from "lucide-react";
 import { useStore } from "../lib/store";
 import { useAuth } from "../lib/auth";
 import { supabase } from "../lib/supabase";
@@ -20,6 +20,7 @@ import { TemplateForm } from "../components/TemplateForm";
 import { useToast } from "../components/Toast";
 import { planDays } from "./Templates";
 import { CopyProjectModal } from "../components/CopyProjectModal";
+import { MoveCategoryModal } from "../components/MoveCategoryModal";
 import { ImportTasksModal } from "../components/ImportTasksModal";
 import { TaskNumber, TaskRow, TaskTableHeader, TrialSubtaskRow } from "../components/TaskRow";
 import { DueBadge, QuickAdd, useOpenTask, useStatusChange } from "../components/TaskPanel";
@@ -42,6 +43,7 @@ export default function ProjectPage() {
   const setView = (v: View) => { const p = new URLSearchParams(params); p.set("view", v); p.delete("task"); setParams(p, { replace: true }); };
   const [editOpen, setEditOpen] = useState(false);
   const [copyOpen, setCopyOpen] = useState(false);
+  const [moveOpen, setMoveOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const onTemplatesPage = useLocation().pathname.startsWith("/templates");
   const [ownerFilter, setOwnerFilter] = useState("");
@@ -125,6 +127,7 @@ export default function ProjectPage() {
           <MoreMenu items={[
             { label: "Import tasks", icon: <Upload />, onClick: () => setImportOpen(true), hidden: !canAdd },
             { label: "Download Excel", icon: <Download />, onClick: () => exportToExcel(`${project.code}.xlsx`, [project], allTasks, store) },
+            { label: "Move to category", icon: <FolderInput />, onClick: () => setMoveOpen(true), hidden: !canApprove(me) },
             { label: "Copy project", icon: <CopyIcon />, onClick: () => setCopyOpen(true), hidden: !canContribute(me) },
             { label: "Delete project", icon: <Trash2 />, onClick: del, danger: true, hidden: !canDeleteProject(me) },
           ]} />
@@ -172,6 +175,7 @@ export default function ProjectPage() {
 
       <ProjectForm open={editOpen} onClose={() => setEditOpen(false)} project={project} />
       <CopyProjectModal open={copyOpen} onClose={() => setCopyOpen(false)} project={project} />
+      <MoveCategoryModal open={moveOpen} onClose={() => setMoveOpen(false)} project={project} />
       <ImportTasksModal open={importOpen} onClose={() => setImportOpen(false)} project={project} />
     </div>
   );
