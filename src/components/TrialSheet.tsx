@@ -251,9 +251,14 @@ function ResultChip({ s }: { s: Signoff }) {
 function SigCell({ s }: { s: Signoff }) {
   if (!s.signed_at) {
     return (
-      <td className="h-12 border border-line bg-slate-50/50 px-2 align-middle">
-        <span className="text-[11px] text-slate-500">{s.requested_name || ""}</span>
+      <td className="h-12 border border-line bg-slate-50/50 px-2 align-middle print:h-[26mm] print:py-1.5 print:align-top">
+        <span className="text-[11px] text-slate-500 print:font-semibold print:text-ink">{s.requested_name || ""}</span>
         <span className="no-print block text-[11px] text-slate-400">Waiting for the signature</span>
+        {/* on paper: room to sign by hand */}
+        <span className="hidden print:mt-[11mm] print:flex print:gap-3 print:text-[9px] print:text-slate-500">
+          <span className="flex-[3] border-t border-slate-400 pt-0.5">Signature</span>
+          <span className="flex-[2] border-t border-slate-400 pt-0.5">Date</span>
+        </span>
       </td>
     );
   }
@@ -290,6 +295,11 @@ function SignTable({ kind, title }: { kind: "mpt" | Trial["form_type"]; title: s
             <tr key={s.id} className="break-inside-avoid">
               <td className={cx("border border-line px-2 py-3", s.final ? "font-semibold" : "font-medium")}>{signoffName(k, s)}</td>
               <td className="border border-line px-2 py-1.5 align-top text-[12px]">
+                {!s.signed_at && (
+                  <span className="hidden text-[11px] text-slate-600 print:flex print:gap-4">
+                    <span>&#9744; OK</span><span>&#9744; Failed</span>
+                  </span>
+                )}
                 {s.signed_at && (s.remarks || s.result === "failed") && (
                   <p className={cx("whitespace-pre-wrap", s.result === "failed" ? "text-red-700" : "text-slate-700")}>
                     {s.result === "failed" && <span className="font-semibold">Failed. </span>}{s.remarks}
