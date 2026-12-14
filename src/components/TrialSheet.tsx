@@ -65,7 +65,7 @@ export function PrintButton({ files, urls }: { files: FormFile[]; urls: Record<s
 
 /**
  * A trial's digital form, laid out like the paper form. Opens full screen over the trial panel.
- * Values are saved to the trial with Save; Print gives a paper or PDF copy, with attached files after the form.
+ * Values save to the trial by themselves a moment after each change; Print gives a paper or PDF copy, with attached files after the form.
  */
 export function TrialSheet({ trial, onClose, onSaved }: { trial: Trial; onClose: () => void; onSaved: () => void }) {
   const store = useStore();
@@ -98,37 +98,71 @@ export function TrialSheet({ trial, onClose, onSaved }: { trial: Trial; onClose:
     [trial.id],
   );
   const [d, setD] = useState<FormData>(initial);
-  const [dirty, setDirty] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const change = useCallback((fn: (o: FormData) => FormData) => { setD(fn); setDirty(true); }, []);
+  // Autosave: every change is saved by itself shortly after typing stops. "rev" counts edits,
+  // "savedRev" the last edit stored, so typing during a save keeps the form marked unsaved.
+  const [rev, setRev] = useState(0);
+  const [savedRev, setSavedRev] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const dirty = rev !== savedRev;
+  const latest = useRef({ d, rev });
+  latest.current = { d, rev };
+  const savedAny = useRef(false);
+  const inFlight = useRef<Promise<boolean> | null>(null);
+  const change = useCallback((fn: (o: FormData) => FormData) => { setD(fn); setRev((r) => r + 1); }, []);
 
-  const save = useCallback(async () => {
-    setBusy(true);
-    const { error } = await supabase.rpc("save_trial_form", { p_trial: trial.id, p_data: { ...d, version: 1 } });
-    setBusy(false);
-    if (error) { toast.error(errorText(error)); return false; }
-    setDirty(false);
-    toast.success("Form saved");
-    onSaved();
-    return true;
-  }, [d, trial.id, toast, onSaved]);
+  /** Stores the latest values; waits for a save already running first. */
+  const save = useCallback(async (): Promise<boolean> => {
+    if (inFlight.current) await inFlight.current;
+    const { d: data, rev: at } = latest.current;
+    const run = (async () => {
+      setSaving(true);
+      const { error } = await supabase.rpc("save_trial_form", { p_trial: trial.id, p_data: { ...data, version: 1 } });
+      setSaving(false);
+      if (error) { setFailed(true); toast.error(`Form not saved: ${errorText(error)}`); return false; }
+      setFailed(false);
+      setSavedRev((s) => Math.max(s, at));
+      savedAny.current = true;
+      return true;
+    })();
+    inFlight.current = run;
+    const ok = await run;
+    if (inFlight.current === run) inFlight.current = null;
+    return ok;
+  }, [trial.id, toast]);
+
+  // save 1.2 s after the last change (not again after a failure until the next change)
+  useEffect(() => {
+    if (!dirty || !editable) return;
+    const t = window.setTimeout(() => { save(); }, 1200);
+    return () => window.clearTimeout(t);
+  }, [rev, dirty, editable, save]);
+
+  // warn before the browser tab closes with changes not yet stored
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
 
   const close = useCallback(async () => {
-    if (dirty) {
-      const ok = await confirm({ title: "Close without saving?", text: "Your changes to this form will be lost.", confirm: "Close without saving", danger: true });
+    if (dirty && editable && !(await save())) {
+      const ok = await confirm({ title: "Close without saving?", text: "The latest changes could not be saved and will be lost.", confirm: "Close without saving", danger: true });
       if (!ok) return;
     }
+    if (savedAny.current) onSaved();
     onClose();
-  }, [dirty, confirm, onClose]);
+  }, [dirty, editable, save, confirm, onClose, onSaved]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && document.querySelectorAll("[role=dialog][aria-modal=true]").length <= 2) { e.stopPropagation(); close(); }
-      if (e.key === "s" && (e.ctrlKey || e.metaKey) && editable) { e.preventDefault(); save(); }
+      if (e.key === "s" && (e.ctrlKey || e.metaKey) && editable) { e.preventDefault(); if (dirty) save(); }
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [close, save, editable]);
+  }, [close, save, editable, dirty]);
 
   const urls = useSignedUrls(supabase, [...(d.photos ?? []).map((p) => p.path), ...files.map((f) => f.path)]);
 
@@ -142,18 +176,25 @@ export function TrialSheet({ trial, onClose, onSaved }: { trial: Trial; onClose:
       added.push({ path, name: file.name, section });
     }
     if (!added.length) return;
-    const next = { ...d, photos: [...(d.photos ?? []), ...added] };
+    // build on the latest values (typing may have gone on during the upload) and wait for any autosave
+    if (inFlight.current) await inFlight.current;
+    const cur = latest.current.d;
+    const next = { ...cur, photos: [...(cur.photos ?? []), ...added] };
     setD(next);
+    latest.current = { d: next, rev: latest.current.rev };
     // keep the form in step with the stored photos straight away
     const { error } = await supabase.rpc("save_trial_form", { p_trial: trial.id, p_data: { ...next, version: 1 } });
     if (error) toast.error(errorText(error)); else { toast.success(added.length > 1 ? `${added.length} photos added` : "Photo added"); onSaved(); }
   }
   async function removePhoto(p: FormPhoto) {
     if (!(await confirm({ title: "Remove this photo?", confirm: "Remove", danger: true }))) return;
-    const next = { ...d, photos: (d.photos ?? []).filter((x) => x.path !== p.path) };
+    if (inFlight.current) await inFlight.current;
+    const cur = latest.current.d;
+    const next = { ...cur, photos: (cur.photos ?? []).filter((x) => x.path !== p.path) };
     const { error } = await supabase.rpc("save_trial_form", { p_trial: trial.id, p_data: { ...next, version: 1 } });
     if (error) { toast.error(errorText(error)); return; }
     setD(next);
+    latest.current = { d: next, rev: latest.current.rev };
     await supabase.storage.from("attachments").remove([p.path]);
     onSaved();
   }
@@ -187,10 +228,10 @@ export function TrialSheet({ trial, onClose, onSaved }: { trial: Trial; onClose:
   return (
     <SheetFrame
       title={`Trial form · ${formTitle(trial)}`}
-      subtitle={`${trial.mould || "Untitled trial"}${dirty ? " · Unsaved changes" : ""}`}
+      subtitle={`${trial.mould || "Untitled trial"}${!editable ? "" : saving ? " · Saving…" : failed && dirty ? " · Not saved" : dirty ? " · Editing…" : savedAny.current ? " · All changes saved" : ""}`}
       actions={<>
         <PrintButton files={files} urls={urls} />
-        {editable && <Button size="sm" variant="primary" loading={busy} disabled={!dirty} onClick={save}>Save</Button>}
+        {editable && failed && dirty && <Button size="sm" variant="primary" loading={saving} onClick={() => save()}>Retry save</Button>}
         <IconButton label="Close form" onClick={close}><X className="size-5" /></IconButton>
       </>}>
       <SheetCtx.Provider value={{ headers: store.settings.trial_form_headers ?? {}, signoffs }}>
