@@ -1,4 +1,4 @@
-import type { PrCategory, PrStatus, Profile, PurchaseRequest } from "./types";
+import type { PoStage, PoStatus, PrCategory, PrStatus, Profile, PurchaseOrder, PurchaseRequest } from "./types";
 import { canApprove, canContribute } from "./perms";
 
 export const PR_CATEGORIES: PrCategory[] = ["local", "capex", "import"];
@@ -33,4 +33,46 @@ export function canEditPr(me: Profile | null, pr: PurchaseRequest) {
 }
 export function canDeletePr(me: Profile | null, pr: PurchaseRequest) {
   return !!me && canContribute(me) && (pr.created_by === me.id || canApprove(me));
+}
+
+export const PO_STATUSES: PoStatus[] = ["open", "closed"];
+export const PO_STATUS_LABEL: Record<PoStatus, string> = { open: "Open", closed: "Closed" };
+export const PO_STATUS_STYLE: Record<PoStatus, string> = {
+  open: "bg-sky-50 text-sky-700 ring-sky-200",
+  closed: "bg-slate-100 text-slate-600 ring-slate-200",
+};
+export const PO_STAGES: PoStage[] = ["draft", "pending_approval", "partially_released", "fully_released", "closed"];
+export const PO_STAGE_LABEL: Record<PoStage, string> = {
+  draft: "Draft", pending_approval: "Pending approval", partially_released: "Partially released", fully_released: "Fully released", closed: "Closed",
+};
+export const PO_STAGE_STYLE: Record<PoStage, string> = {
+  draft: "bg-slate-100 text-slate-600 ring-slate-200",
+  pending_approval: "bg-amber-50 text-amber-800 ring-amber-200",
+  partially_released: "bg-sky-50 text-sky-700 ring-sky-200",
+  fully_released: "bg-emerald-50 text-emerald-700 ring-emerald-200",
+  closed: "bg-slate-100 text-slate-500 ring-slate-200",
+};
+/** Bar colour per release stage (summary card). */
+export const PO_STAGE_BAR: Record<PoStage, string> = {
+  draft: "bg-slate-400", pending_approval: "bg-amber-400", partially_released: "bg-sky-500", fully_released: "bg-emerald-500", closed: "bg-slate-300",
+};
+/** Not yet fully released (and not closed). */
+export const poPendingRelease = (po: PurchaseOrder) => po.release_stage === "draft" || po.release_stage === "pending_approval" || po.release_stage === "partially_released";
+
+/** Cost centers and GLs are typed by hand: compare them trimmed and without case. */
+export const norm = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
+
+/**
+ * Expense rule (Yash's default until he says otherwise): a PR counts as spent once it is not
+ * cancelled and is either Done or has a PO. Its PR value is the amount spent.
+ */
+export const isExpense = (pr: PurchaseRequest) => pr.pr_status !== "cancelled" && (pr.pr_status === "done" || !!pr.po_no.trim());
+
+/** Budgets are set by Admin, Manager and Network Planner. */
+export const canEditBudgets = (me: Profile | null) => canApprove(me);
+export function canEditPo(me: Profile | null, po: PurchaseOrder, pr?: PurchaseRequest) {
+  return !!me && canContribute(me) && (po.created_by === me.id || canApprove(me) || (!!pr && pr.responsible_id === me.id));
+}
+export function canDeletePo(me: Profile | null, po: PurchaseOrder) {
+  return !!me && canContribute(me) && (po.created_by === me.id || canApprove(me));
 }

@@ -265,3 +265,38 @@ export interface PurchaseRequest {
   created_at: string;
   updated_at: string;
 }
+
+export type PoStatus = "open" | "closed";
+export type PoStage = "draft" | "pending_approval" | "partially_released" | "fully_released" | "closed";
+/** A purchase order (Payment tracking). Linked to the PR it came from when there is one. */
+export interface PurchaseOrder {
+  id: string;
+  /** Financial year, from po_date. */
+  fy: number;
+  po_no: string;
+  po_date: string;
+  supplier: string;
+  pr_id: string | null;
+  cost_center: string;
+  gl: string;
+  amount: number | null;
+  status: PoStatus;
+  release_stage: PoStage;
+  notes: string;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+/** A yearly budget for one cost center + GL. */
+export interface Budget {
+  id: string;
+  fy: number;
+  cost_center: string;
+  gl: string;
+  gl_name: string;
+  amount: number;
+  notes: string;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}

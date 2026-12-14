@@ -1,30 +1,119 @@
 import { DateInput } from "../components/DatePicker";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { format, parseISO } from "date-fns";
-import { ChevronLeft, ChevronRight, Download, Plus, Search, X, Wallet, Clock, PackageCheck, Trash2, Receipt } from "lucide-react";
-import { Link } from "react-router-dom";
+import { ChevronLeft, ChevronRight, Download, Plus, Search, X, Wallet, Clock, PackageCheck, Trash2, Receipt, LayoutDashboard, ShoppingCart, PiggyBank } from "lucide-react";
+import { Link, useSearchParams } from "react-router-dom";
 import { useStore } from "../lib/store";
 import { useAuth } from "../lib/auth";
 import { supabase, errorText } from "../lib/supabase";
 import { canContribute } from "../lib/perms";
 import { fmtDate } from "../lib/format";
-import type { PrCategory, PrItem, PrStatus, PurchaseRequest } from "../lib/types";
+import type { Budget, PrCategory, PrItem, PrStatus, PurchaseOrder, PurchaseRequest } from "../lib/types";
 import {
   PR_CATEGORIES, PR_CATEGORY_LABEL, PR_CATEGORY_STYLE, PR_STATUSES, PR_STATUS_LABEL, PR_STATUS_STYLE,
-  canDeletePr, canEditPr, fyLabel, fyMonths, fyOf, money,
+  PO_STAGE_STYLE, canDeletePr, canEditPr, fyLabel, fyMonths, fyOf, money,
 } from "../lib/payments";
-import { Avatar, Button, FilterBar, Stat, Card, EmptyState, Field, Input, Modal, PageHeader, Select, Spinner, Textarea, cx, useConfirm } from "../components/ui";
+import PaymentsDashboard from "../components/payments/PaymentsDashboard";
+import PoList from "../components/payments/PoList";
+import Budgets from "../components/payments/Budgets";
+import { Chip, Dash } from "../components/payments/bits";
+import { Avatar, Button, FilterBar, Stat, Card, EmptyState, Field, Input, Modal, PageHeader, Select, Spinner, Tabs, Textarea, cx, useConfirm } from "../components/ui";
 import { PersonSelect, ProjectSearchSelect } from "../components/pickers";
 import { useToast } from "../components/Toast";
 
 const emptyItem = (): PrItem => ({ description: "", old_asset: "", new_asset: "", order_no: "" });
 const monthName = (m: string) => format(parseISO(m), "MMM").toUpperCase();
 
+type View = "dashboard" | "prs" | "pos" | "budgets";
+const VIEWS: View[] = ["dashboard", "prs", "pos", "budgets"];
+
+export interface PaymentsData {
+  prs: PurchaseRequest[];
+  pos: PurchaseOrder[];
+  budgets: Budget[];
+  /** Cost centers and GLs used before (any year), as suggestions. */
+  used: { cc: string[]; gl: string[] };
+}
+export interface PaymentsViewProps {
+  fy: number;
+  data: PaymentsData;
+  reload: () => void;
+  /** Page title, year switcher, the view's own buttons, and the tabs. */
+  header: (actions?: ReactNode) => ReactNode;
+  goTo: (v: View) => void;
+}
+
 export default function Payments() {
+  const [params, setParams] = useSearchParams();
+  const view: View = VIEWS.includes(params.get("view") as View) ? (params.get("view") as View) : "dashboard";
+  const goTo = (v: View) => setParams((p) => { if (v === "dashboard") p.delete("view"); else p.set("view", v); return p; }, { replace: true });
+  const [fy, setFy] = useState(() => fyOf(new Date()));
+  const [data, setData] = useState<PaymentsData | null>(null);
+
+  const load = useCallback(async () => {
+    const [prs, pos, budgets, a, b, c] = await Promise.all([
+      supabase.from("purchase_requests").select("*").eq("fy", fy).order("seq"),
+      supabase.from("purchase_orders").select("*").eq("fy", fy).order("po_date").order("po_no"),
+      supabase.from("budgets").select("*").eq("fy", fy).order("cost_center").order("gl"),
+      supabase.from("purchase_requests").select("cost_center, gl").limit(3000),
+      supabase.from("budgets").select("cost_center, gl").limit(3000),
+      supabase.from("purchase_orders").select("cost_center, gl").limit(3000),
+    ]);
+    const all = [...(a.data ?? []), ...(b.data ?? []), ...(c.data ?? [])] as { cost_center: string; gl: string }[];
+    const uniq = (xs: string[]) => [...new Set(xs.map((x) => x.trim()).filter(Boolean))].sort((x, y) => x.localeCompare(y));
+    setData({
+      prs: (prs.data ?? []) as PurchaseRequest[],
+      pos: ((pos.data ?? []) as PurchaseOrder[]).map((p) => ({ ...p, amount: p.amount == null ? null : Number(p.amount) })),
+      budgets: ((budgets.data ?? []) as Budget[]).map((x) => ({ ...x, amount: Number(x.amount) })),
+      used: { cc: uniq(all.map((r) => r.cost_center)), gl: uniq(all.map((r) => r.gl)) },
+    });
+  }, [fy]);
+  useEffect(() => { setData(null); load(); }, [load]);
+
+  const subtitle: Record<View, string> = {
+    dashboard: `Budget, spend, PRs and POs for ${fyLabel(fy)}.`,
+    prs: `R&D purchase requests for ${fyLabel(fy)}: PR and PO numbers, asset codes, values and GRN.`,
+    pos: `Purchase orders for ${fyLabel(fy)}: supplier, amount, status and release stage.`,
+    budgets: `Yearly budget per cost center and GL for ${fyLabel(fy)}.`,
+  };
+  const header = (actions?: ReactNode) => (<>
+    <PageHeader icon={<Wallet />} title="Payment tracking" subtitle={subtitle[view]}
+      actions={<>
+        <div className="flex items-center rounded-lg bg-white ring-1 ring-line shadow-card">
+          <button aria-label="Previous year" className="p-2 text-slate-500 hover:text-ink" onClick={() => setFy(fy - 1)}><ChevronLeft className="size-4" /></button>
+          <span className="px-1 text-sm font-semibold text-ink tabular-nums">FY {fyLabel(fy)}</span>
+          <button aria-label="Next year" className="p-2 text-slate-500 hover:text-ink" onClick={() => setFy(fy + 1)}><ChevronRight className="size-4" /></button>
+        </div>
+        {actions}
+      </>} />
+    <div className="mb-4">
+      <Tabs value={view} onChange={goTo} tabs={[
+        { id: "dashboard", label: "Dashboard", icon: <LayoutDashboard /> },
+        { id: "prs", label: "PRs", icon: <Receipt /> },
+        { id: "pos", label: "POs", icon: <ShoppingCart /> },
+        { id: "budgets", label: "Budgets", icon: <PiggyBank /> },
+      ]} />
+    </div>
+  </>);
+
+  const store = useStore();
+  if (!store.ready || !data) return <div className="mx-auto max-w-[1400px]">{header()}<Spinner /></div>;
+  const props: PaymentsViewProps = { fy, data, reload: load, header, goTo };
+  return (
+    <div className="mx-auto max-w-[1400px]">
+      {view === "dashboard" ? <PaymentsDashboard key={fy} {...props} />
+        : view === "pos" ? <PoList key={fy} {...props} />
+        : view === "budgets" ? <Budgets key={fy} {...props} />
+        : <PrList key={fy} {...props} />}
+    </div>
+  );
+}
+
+function PrList({ fy, data, reload: load, header }: PaymentsViewProps) {
   const store = useStore();
   const { me } = useAuth();
-  const [fy, setFy] = useState(() => fyOf(new Date()));
-  const [rows, setRows] = useState<PurchaseRequest[] | null>(null);
+  const rows = data.prs;
+  const used = data.used;
   const [q, setQ] = useState("");
   const [month, setMonth] = useState("");
   const [category, setCategory] = useState<"" | PrCategory>("");
@@ -34,19 +123,6 @@ export default function Payments() {
   const [grn, setGrn] = useState<"" | PrStatus | "none">("");
   const [project, setProject] = useState("");
   const [editing, setEditing] = useState<PurchaseRequest | "new" | null>(null);
-  /** Cost centers and GLs used before, as suggestions. */
-  const [used, setUsed] = useState<{ cc: string[]; gl: string[] }>({ cc: [], gl: [] });
-
-  const load = useCallback(async () => {
-    const [{ data }, { data: all }] = await Promise.all([
-      supabase.from("purchase_requests").select("*").eq("fy", fy).order("seq"),
-      supabase.from("purchase_requests").select("cost_center, gl").limit(2000),
-    ]);
-    setRows((data ?? []) as PurchaseRequest[]);
-    const uniq = (xs: string[]) => [...new Set(xs.map((x) => x.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
-    setUsed({ cc: uniq((all ?? []).map((r) => r.cost_center as string)), gl: uniq((all ?? []).map((r) => r.gl as string)) });
-  }, [fy]);
-  useEffect(() => { setRows(null); load(); }, [load]);
 
   const match = useCallback((r: PurchaseRequest) => {
     if (month && r.month !== month) return false;
@@ -66,16 +142,16 @@ export default function Payments() {
     }
     return true;
   }, [month, category, person, costCenter, prStatus, grn, project, q, store.projectById, store.profileById]);
-  const shown = useMemo(() => (rows ?? []).filter(match), [rows, match]);
+  const shown = useMemo(() => rows.filter(match), [rows, match]);
   const filtering = !!(q || month || category || person || costCenter || prStatus || grn || project);
   const clear = () => { setQ(""); setMonth(""); setCategory(""); setPerson(""); setCostCenter(""); setPrStatus(""); setGrn(""); setProject(""); };
 
   const people = useMemo(() => {
-    const ids = new Set((rows ?? []).map((r) => r.responsible_id).filter(Boolean) as string[]);
+    const ids = new Set(rows.map((r) => r.responsible_id).filter(Boolean) as string[]);
     if (person && person !== "none") ids.add(person);
     return [...ids].map((id) => [id, store.profileById.get(id)?.full_name ?? "Former member"] as const).sort((a, b) => a[1].localeCompare(b[1]));
   }, [rows, person, store.profileById]);
-  const costCenters = useMemo(() => [...new Set((rows ?? []).map((r) => r.cost_center.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [rows]);
+  const costCenters = useMemo(() => [...new Set(rows.map((r) => r.cost_center.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [rows]);
 
   const totals = useMemo(() => {
     const live = shown.filter((r) => r.pr_status !== "cancelled");
@@ -112,22 +188,15 @@ export default function Payments() {
       .toFile(`PR data for R&D ${fyLabel(fy).replace("/", "-")}${filtering ? " (filtered)" : ""}.xlsx`);
   }
 
-  if (!store.ready) return <Spinner />;
   const projects = [...store.projects].sort((a, b) => a.code.localeCompare(b.code));
 
   return (
-    <div className="mx-auto max-w-[1400px]">
-      <PageHeader icon={<Wallet />} title="Payment tracking" subtitle={`R&D purchase requests for ${fyLabel(fy)}: PR and PO numbers, asset codes, values and GRN.`}
-        actions={<>
-          <div className="flex items-center rounded-lg bg-white ring-1 ring-line shadow-card">
-            <button aria-label="Previous year" className="p-2 text-slate-500 hover:text-ink" onClick={() => { setFy(fy - 1); setMonth(""); }}><ChevronLeft className="size-4" /></button>
-            <span className="px-1 text-sm font-semibold text-ink tabular-nums">FY {fyLabel(fy)}</span>
-            <button aria-label="Next year" className="p-2 text-slate-500 hover:text-ink" onClick={() => { setFy(fy + 1); setMonth(""); }}><ChevronRight className="size-4" /></button>
-          </div>
+    <>
+      {header(<>
           <Button icon={<Download className="size-4" />} onClick={exportExcel} disabled={!shown.length}
             title={filtering ? "Exports only the PRs that match the filters" : "Exports every PR in this year"}>Excel</Button>
           {canContribute(me) && <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setEditing("new")}>New PR</Button>}
-        </>} />
+        </>)}
 
       <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Stat icon={<Wallet />} label={filtering ? "PR value (filtered)" : "PR value"} value={money(totals.value)}
@@ -181,7 +250,7 @@ export default function Payments() {
           </FilterBar>
         </div>
 
-        {rows === null ? <Spinner /> : shown.length === 0 ? (
+        {shown.length === 0 ? (
           <div className="p-4">
             <EmptyState icon={<Wallet className="size-8" />}
               title={rows.length ? "No PRs match these filters" : `No purchase requests for ${fyLabel(fy)}`}
@@ -233,17 +302,13 @@ export default function Payments() {
 
       {editing && (
         <PrForm pr={editing === "new" ? null : editing} fy={fy} costCenters={used.cc} gls={used.gl}
+          pos={data.pos.filter((p) => editing !== "new" && p.pr_id === editing.id)}
           onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }} />
       )}
-    </div>
+    </>
   );
 }
 
-
-const Chip = ({ label, style }: { label: string; style: string }) => (
-  <span className={cx("inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ring-1", style)}>{label}</span>
-);
-const Dash = () => <span className="text-slate-300">–</span>;
 
 function PrRow({ r, onOpen }: { r: PurchaseRequest; onOpen: () => void }) {
   const store = useStore();
@@ -283,8 +348,8 @@ function PrRow({ r, onOpen }: { r: PurchaseRequest; onOpen: () => void }) {
 
 const numOrNull = (v: string) => { const n = Number(v.replace(/[,\s$]/g, "")); return v.trim() && Number.isFinite(n) ? n : null; };
 
-function PrForm({ pr, fy, costCenters, gls, onClose, onSaved }: {
-  pr: PurchaseRequest | null; fy: number; costCenters: string[]; gls: string[]; onClose: () => void; onSaved: () => void;
+function PrForm({ pr, fy, costCenters, gls, pos, onClose, onSaved }: {
+  pr: PurchaseRequest | null; fy: number; costCenters: string[]; gls: string[]; pos: PurchaseOrder[]; onClose: () => void; onSaved: () => void;
 }) {
   const { me } = useAuth();
   const toast = useToast();
@@ -304,7 +369,6 @@ function PrForm({ pr, fy, costCenters, gls, onClose, onSaved }: {
     pr_date: pr?.pr_date ?? (pr ? "" : today),
     pr_no: pr?.pr_no ?? "",
     pr_status: pr?.pr_status ?? ("pending" as PrStatus),
-    po_no: pr?.po_no ?? "",
     grn_status: (pr?.grn_status ?? "") as PrStatus | "",
     project_id: pr?.project_id ?? "",
     notes: pr?.notes ?? "",
@@ -324,7 +388,7 @@ function PrForm({ pr, fy, costCenters, gls, onClose, onSaved }: {
     const row = {
       month: `${d.month}-01`, category: d.category, responsible_id: d.responsible_id || null,
       cost_center: d.cost_center.trim(), gl: d.gl.trim(), usd_amount: usd, pr_value: value,
-      pr_date: d.pr_date || null, pr_no: d.pr_no.trim(), pr_status: d.pr_status, po_no: d.po_no.trim(),
+      pr_date: d.pr_date || null, pr_no: d.pr_no.trim(), pr_status: d.pr_status,
       grn_status: d.grn_status, project_id: d.project_id || null, notes: d.notes.trim(), items: clean,
     };
     setBusy(true);
@@ -380,7 +444,13 @@ function PrForm({ pr, fy, costCenters, gls, onClose, onSaved }: {
             {PR_STATUSES.map((s) => <option key={s} value={s}>{PR_STATUS_LABEL[s]}</option>)}
           </Select>
         </Field>
-        <Field label="PO no"><Input value={d.po_no} onChange={(e) => set("po_no", e.target.value)} placeholder="1200001111" /></Field>
+        <Field label="PO no" hint="Add POs in the POs tab">
+          <div className="flex min-h-10 flex-wrap items-center gap-1.5 rounded-lg bg-slate-50 px-3 py-1.5 text-sm ring-1 ring-line-soft">
+            {pos.length ? pos.map((po) => <Chip key={po.id} label={po.po_no} style={PO_STAGE_STYLE[po.release_stage]} />)
+              : pr?.po_no ? <span className="tabular-nums text-slate-700">{pr.po_no}</span>
+              : <span className="text-slate-400">No PO yet</span>}
+          </div>
+        </Field>
         <Field label="GRN status">
           <Select value={d.grn_status} onChange={(e) => set("grn_status", e.target.value as PrStatus | "")}>
             <option value="">Not yet</option>

@@ -839,6 +839,32 @@ test("payments: numbered within the April-March year; only the right people edit
   assert.equal(ok(await people.cora.from("purchase_requests").delete().eq("id", b.id).select()).length, 1);
 });
 
+test("payments: budgets only by Admin/Manager/NP; POs keep the PR's PO no in step", async () => {
+  const fy = 2061 + Math.floor(Math.random() * 30);
+  const cc = "CC " + run;
+  // members and viewers can't set budgets; a Network Planner can, one per cost center + GL a year
+  assert.ok((await people.max.from("budgets").insert({ fy, cost_center: cc, gl: "1", amount: 10 })).error);
+  const bud = ok(await people.cora.from("budgets").insert({ fy, cost_center: cc, gl: "1", amount: 1200 }).select().single());
+  assert.ok((await people.cora.from("budgets").insert({ fy, cost_center: cc, gl: "1", amount: 5 })).error);
+  assert.equal(ok(await people.max.from("budgets").select("id").eq("id", bud.id)).length, 1);
+  assert.equal(ok(await people.max.from("budgets").update({ amount: 1 }).eq("id", bud.id).select()).length, 0);
+  // a PO takes its financial year from its date and lists itself on the PR
+  const pr = ok(await people.cora.from("purchase_requests").insert({ month: `${fy}-05-01`, responsible_id: ids.max, pr_value: 500 }).select().single());
+  const po = ok(await people.cora.from("purchase_orders").insert({ po_no: "PO-A" + run, po_date: `${fy + 1}-02-10`, pr_id: pr.id, amount: 500 }).select().single());
+  assert.deepEqual([po.fy, po.status, po.release_stage], [fy, "open", "draft"]);
+  await people.cora.from("purchase_orders").insert({ po_no: "PO-B" + run, po_date: `${fy + 1}-03-01`, pr_id: pr.id });
+  assert.equal(ok(await service.from("purchase_requests").select("po_no").eq("id", pr.id).single()).po_no, `PO-A${run}, PO-B${run}`.slice(0, 40));
+  // the PR's responsible person edits the PO but can't delete it; viewers can't add or edit
+  assert.equal(ok(await people.max.from("purchase_orders").update({ release_stage: "fully_released" }).eq("id", po.id).select()).length, 1);
+  assert.ok((await people.vic.from("purchase_orders").insert({ po_no: "X" })).error);
+  assert.equal(ok(await people.vic.from("purchase_orders").update({ notes: "x" }).eq("id", po.id).select()).length, 0);
+  assert.equal(ok(await people.max.from("purchase_orders").delete().eq("id", po.id).select()).length, 0);
+  assert.equal(ok(await people.cora.from("purchase_orders").delete().eq("pr_id", pr.id).select()).length, 2);
+  assert.equal(ok(await service.from("purchase_requests").select("po_no").eq("id", pr.id).single()).po_no, "");
+  await service.from("purchase_requests").delete().eq("id", pr.id);
+  await service.from("budgets").delete().eq("id", bud.id);
+});
+
 test("plant link: only that plant's trials, only with the right token", async () => {
   const anon = createClient(URL, ANON, { auth: { persistSession: false } });
   const plant = ok(await people.admin.from("plants").insert({ name: ("P" + run).slice(0, 40) }).select().single());
