@@ -44,7 +44,7 @@ input[type=text],input[type=password]{width:100%;box-sizing:border-box;padding:1
 button{margin-top:18px;width:100%;padding:11px;border:0;border-radius:8px;background:#ff6900;color:#fff;font:inherit;font-weight:600;cursor:pointer}
 .err{color:#b42318;margin:12px 0 0}.note{font-size:13px;margin:14px 0 0}</style></head><body>
 <form method="post" action="/oauth/authorize">${hidden}
-<h1>Connect to Idea2Launch</h1><p>${esc(appName || "Claude")} wants to read your Idea2Launch data. It sees only what you can see in the app, and cannot change anything.</p>
+<h1>Connect to Idea2Launch</h1><p>${esc(appName || "Claude")} wants to use your Idea2Launch data. It can read, add and edit only what you can in the app, and cannot delete anything.</p>
 <label for="u">Username</label><input id="u" type="text" name="username" autocomplete="username" autocapitalize="none" required autofocus>
 <label for="p">Password</label><input id="p" type="password" name="password" autocomplete="current-password" required>
 ${error ? `<p class="err">${esc(error)}</p>` : ""}<button type="submit">Sign in and allow</button>

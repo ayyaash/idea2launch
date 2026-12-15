@@ -1,7 +1,7 @@
-// Read-only MCP server (Streamable HTTP, JSON responses) for Idea2Launch data.
+// MCP server (Streamable HTTP, JSON responses) for Idea2Launch data: read, add and edit, never delete.
 // Every call runs as the signed-in person through Supabase row-level security,
-// so Claude sees exactly what that person can see in the app and can change nothing.
-import { authUser, origin, readBody, rest } from "./_lib.js";
+// so Claude can see and change exactly what that person can in the app.
+import { ANON_KEY, SUPABASE_URL, authUser, origin, readBody, rest } from "./_lib.js";
 
 const VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
@@ -26,8 +26,18 @@ const TABLES = {
   budgets: "Yearly budgets per cost center + GL",
 };
 
+// Tables Claude may add rows to and edit. People, categories, plants and settings stay app-only.
+const WRITABLE = [
+  "projects", "tasks", "task_collaborators", "task_dependencies", "comments", "trials", "trial_notes",
+  "trial_collaborators", "todos", "events", "event_invites", "purchase_requests", "purchase_orders", "budgets",
+];
+// Filled in from the signed-in person when left out, as the app does.
+const AUTHOR = { comments: "author_id", trial_notes: "author_id", events: "created_by" };
+const SYSTEM_COLS = ["id", "created_at", "updated_at", "created_by"];
+
 const OPS = ["eq", "neq", "gt", "gte", "lt", "lte", "like", "ilike", "in", "is"];
 const RO = { readOnlyHint: true, openWorldHint: false };
+const WRITE = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
 
 const TOOLS = [
   {
@@ -93,6 +103,38 @@ const TOOLS = [
     inputSchema: { type: "object", properties: { text: { type: "string", minLength: 2 } }, required: ["text"] },
     annotations: RO,
   },
+  {
+    name: "create_row",
+    description:
+      "Add one row to a table (you can only add what you could add in the app). Use describe_table first to see the columns. " +
+      "Projects: code is filled in (RD-YY-CC-NN) when left out; new projects from non-approvers wait for approval. " +
+      "Trial numbers, PR numbers and financial year are filled in by the database. Returns the saved row.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        table: { type: "string", enum: WRITABLE },
+        values: { type: "object", description: "Column: value pairs. Dates YYYY-MM-DD. People and links are ids (uuid)." },
+      },
+      required: ["table", "values"],
+    },
+    annotations: WRITE,
+  },
+  {
+    name: "update_row",
+    description:
+      "Edit one row by id: only the columns given change (you can only edit what you could edit in the app). " +
+      "Nothing can be deleted. Returns the saved row.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        table: { type: "string", enum: WRITABLE },
+        id: { type: "string", description: "The row's id (uuid)" },
+        values: { type: "object", description: "Columns to change" },
+      },
+      required: ["table", "id", "values"],
+    },
+    annotations: { ...WRITE, idempotentHint: true },
+  },
 ];
 
 const ident = (s) => {
@@ -118,6 +160,45 @@ function buildQuery(a) {
   p.set("limit", String(Math.min(Math.max(Number(a.limit) || 100, 1), 500)));
   if (a.offset) p.set("offset", String(Math.max(Number(a.offset) || 0, 0)));
   return `${a.table}?${p}`;
+}
+
+function cleanValues(table, values, keepCreatedBy) {
+  if (!WRITABLE.includes(table)) throw new Error(`Claude can't add or edit ${table}`);
+  if (!values || typeof values !== "object" || Array.isArray(values)) throw new Error("values must be an object");
+  const out = {};
+  for (const [k, v] of Object.entries(values)) {
+    ident(k);
+    if (SYSTEM_COLS.includes(k) && !(keepCreatedBy && k === "created_by")) continue;
+    out[k] = v;
+  }
+  if (!Object.keys(out).length) throw new Error("Nothing to save");
+  return out;
+}
+
+/** Next free project code RD-YY-CC-NN, the same way the app suggests it. */
+async function nextProjectCode(jwt, categoryId, startDate) {
+  const [codes, cats] = await Promise.all([
+    fetch(`${SUPABASE_URL}/rest/v1/rpc/project_codes`, {
+      method: "POST",
+      headers: { apikey: ANON_KEY, Authorization: `Bearer ${jwt}`, "Content-Type": "application/json" },
+      body: "{}",
+    }).then((r) => (r.ok ? r.json() : [])),
+    categoryId ? rest(jwt, `categories?id=eq.${encodeURIComponent(categoryId)}&select=name,short_code`) : { rows: [] },
+  ]);
+  const cat = cats.rows[0];
+  let cc = cat?.short_code?.trim().toUpperCase();
+  if (!cc) {
+    const words = (cat?.name || "").toUpperCase().replace(/[^A-Z0-9 ]/g, " ").split(/\s+/).filter(Boolean);
+    cc = !words.length ? "XX" : words.length === 1 ? words[0].slice(0, 2).padEnd(2, "X") : words[0][0] + words[1][0];
+  }
+  const yy = /^\d{4}/.test(startDate || "") ? startDate.slice(2, 4) : String(new Date().getFullYear()).slice(2);
+  const prefix = `RD-${yy}-${cc}-`;
+  const nums = (Array.isArray(codes) ? codes : [])
+    .map(String)
+    .filter((c) => c.toUpperCase().startsWith(prefix))
+    .map((c) => parseInt(c.slice(prefix.length), 10))
+    .filter((n) => !isNaN(n));
+  return `${prefix}${String((nums.length ? Math.max(...nums) : 0) + 1).padStart(2, "0")}`;
 }
 
 async function callTool(name, a, jwt, me) {
@@ -155,6 +236,22 @@ async function callTool(name, a, jwt, me) {
       ]);
       return { projects: projects.rows, tasks: tasks.rows, trials: trials.rows };
     }
+    case "create_row": {
+      const values = cleanValues(a.table, a.values);
+      const author = AUTHOR[a.table];
+      if (author && !values[author]) values[author] = me.id;
+      if (a.table === "projects" && !String(values.code || "").trim())
+        values.code = await nextProjectCode(jwt, values.category_id, values.start_date);
+      const { rows } = await rest(jwt, a.table, "POST", values);
+      return { saved: rows?.[0] ?? rows };
+    }
+    case "update_row": {
+      if (!/^[0-9a-f-]{36}$/i.test(String(a.id))) throw new Error("id must be a uuid");
+      const values = cleanValues(a.table, a.values);
+      const { rows } = await rest(jwt, `${a.table}?id=eq.${a.id}`, "PATCH", values);
+      if (!rows?.length) throw new Error("No row changed: it doesn't exist or you aren't allowed to edit it.");
+      return { saved: rows[0] };
+    }
     default:
       throw new Error(`Unknown tool: ${name}`);
   }
@@ -169,8 +266,9 @@ async function rpc(msg, jwt, me) {
       capabilities: { tools: {} },
       serverInfo: { name: "idea2launch", version: "1.0.0" },
       instructions:
-        "Idea2Launch is an R&D project tracker (projects, tasks, R&D trials, payments, to-dos, events). Read-only. " +
-        "Start with my_work or search; use list_tables / describe_table before writing a query.",
+        "Idea2Launch is an R&D project tracker (projects, tasks, R&D trials, payments, to-dos, events). " +
+        "You can read, add (create_row) and edit (update_row) as the signed-in person; nothing can be deleted. " +
+        "Start with my_work or search; use list_tables / describe_table before a query or a write. Look up ids (people, projects, categories) with query first.",
     });
   if (method === "ping") return ok({});
   if (method === "tools/list") return ok({ tools: TOOLS });

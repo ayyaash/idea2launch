@@ -52,14 +52,24 @@ export async function authUser(jwt) {
   return r.ok ? r.json() : null;
 }
 
-/** PostgREST GET as the signed-in user, so the app's row-level security applies. */
-export async function rest(jwt, path) {
+/** PostgREST call as the signed-in user, so the app's row-level security applies. */
+export async function rest(jwt, path, method = "GET", body) {
   const r = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
-    headers: { apikey: ANON_KEY, Authorization: `Bearer ${jwt}`, Prefer: "count=exact" },
+    method,
+    headers: {
+      apikey: ANON_KEY,
+      Authorization: `Bearer ${jwt}`,
+      Prefer: method === "GET" ? "count=exact" : "return=representation",
+      ...(body ? { "Content-Type": "application/json" } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
   });
   const text = await r.text();
   const data = text ? JSON.parse(text) : null;
-  if (!r.ok) throw new Error(data?.message || `Database error ${r.status}`);
+  if (!r.ok) {
+    const msg = data?.message || `Database error ${r.status}`;
+    throw new Error(/row-level security/.test(msg) ? `You aren't allowed to do that in Idea2Launch (${msg}).` : msg);
+  }
   const total = Number((r.headers.get("content-range") || "").split("/")[1]);
   return { rows: data, total: Number.isFinite(total) ? total : undefined };
 }

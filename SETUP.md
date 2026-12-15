@@ -99,11 +99,12 @@ npm run dev
 
 Tests for the database permission rules: `SUPABASE_ANON_KEY=... SUPABASE_SERVICE_ROLE_KEY=... npm run test:backend`.
 
-## Connect Claude (MCP server, read-only)
+## Connect Claude (MCP server)
 
 Claude (claude.ai, desktop and mobile) can read Idea2Launch data through `/api/mcp`.
 Each person signs in with their own Idea2Launch username and password, so Claude sees
-exactly what they see in the app (row-level security) and cannot change anything.
+and changes exactly what they could in the app (row-level security). Claude can read, add
+and edit, but never delete. People, categories, plants and settings stay app-only.
 
 One-time setup:
 1. Vercel > idea2launch > Settings > Environment Variables: add `MCP_SECRET` (Production),
@@ -113,4 +114,5 @@ One-time setup:
    `https://idea2launch-theta.vercel.app/api/mcp`. Click Connect, sign in on the Idea2Launch page.
 
 Tools: `whoami`, `my_work`, `search`, `list_tables`, `describe_table`, `query` (any listed table,
-filters, sort, related rows). Only Claude (claude.ai / claude.com) and localhost callbacks may receive sign-in codes.
+filters, sort, related rows), `create_row` and `update_row` (projects, tasks, comments, trials, to-dos,
+events, payments, budgets and their link tables). New projects get their RD-YY-CC-NN code automatically. Only Claude (claude.ai / claude.com) and localhost callbacks may receive sign-in codes.
