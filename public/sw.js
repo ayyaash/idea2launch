@@ -24,7 +24,7 @@ self.addEventListener("fetch", (e) => {
   if (req.mode === "navigate") {
     e.respondWith(
       fetch(req)
-        .then((res) => { if (res.ok) keepPage(res.clone()); return res; })
+        .then((res) => { if (res.ok && !/^\/(oauth|api)\//.test(url.pathname)) keepPage(res.clone()); return res; })
         .catch(() => caches.match("/")),
     );
     return;
